@@ -1,8 +1,7 @@
 use std::net::IpAddr;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::str::FromStr;
 #[allow(unused_imports)]
-use std::sync::Arc;
 #[allow(unused_imports)]
 use std::{io, vec};
 
@@ -10,15 +9,16 @@ use url::Url;
 
 use super::{ClientInnerOptions, ClientOptions};
 use crate::config::Config;
+use crate::ClientError;
 use crate::retry::Standard as StandardRetryer;
 use crate::signer::{SignerV1, SignerV4};
 use crate::transport::{self, TransportConfig};
 #[allow(unused_imports)]
 use crate::utils::{
-    add_endpoint_scheme, endpoint_from_region, is_valid_region, BwTokenBucket, EndpointType,
-    BW_TOKEN_BUCKET_SLOT_RX, BW_TOKEN_BUCKET_SLOT_TX, DEFAULT_USER_AGENT,
+    add_endpoint_scheme, endpoint_from_region, is_valid_region, EndpointKind,
+    DEFAULT_USER_AGENT,
 };
-use crate::{FeatureFlagsType, SignatureVersionType, UrlStyleType, DEFAULT_SIGNATURE_VERSION};
+use crate::{FeatureFlags, SignatureVersion, UrlStyle, DEFAULT_SIGNATURE_VERSION};
 
 /// Resolves the endpoint based on the provided configuration and updates the
 /// client options. If a custom endpoint is specified, it is used. Otherwise,
@@ -36,13 +36,13 @@ pub fn resolve_endpoint(config: &Config, client_options: &mut ClientOptions) {
             &region,
             disable_ssl,
             if config.use_internal_endpoint.unwrap_or(false) {
-                EndpointType::Internal
+                EndpointKind::Internal
             } else if config.use_dual_stack_endpoint.unwrap_or(false) {
-                EndpointType::DualStack
+                EndpointKind::DualStack
             } else if config.use_accelerate_endpoint.unwrap_or(false) {
-                EndpointType::Accelerate
+                EndpointKind::Accelerate
             } else {
-                EndpointType::Public
+                EndpointKind::Public
             },
         );
     }
@@ -59,7 +59,7 @@ pub fn resolve_endpoint(config: &Config, client_options: &mut ClientOptions) {
 /// default `StandardRetryer` is created and set.
 pub fn resolve_retryer(_config: &Config, client_options: &mut ClientOptions) {
     if client_options.retryer.is_none() {
-        client_options.retryer = Some(Rc::new(StandardRetryer::new()));
+        client_options.retryer = Some(Arc::new(StandardRetryer::new()));
     }
 }
 
@@ -71,57 +71,41 @@ pub fn resolve_http_client(
     config: &Config,
     client_options: &mut ClientOptions,
     #[allow(unused)] inner_options: &mut ClientInnerOptions,
-) {
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if client_options.http_client.is_some() {
-        return;
+        return Ok(());
     }
 
     let transport_config = TransportConfig {
         connect_timeout: config.connect_timeout,
         read_write_timeout: config.read_write_timeout,
         enabled_redirect: config.enabled_redirect,
-        post_write: Some(Vec::new()),
-        post_read: Some(Vec::new()),
         insecure_skip_verify: config.insecure_skip_verify,
         use_env_proxy: config.proxy_from_environment,
-        all_proxy: config
-            .proxy_host
-            .as_ref()
-            .map(|proxy_string| proxy_string.parse().expect("Invalid proxy string")),
+        all_proxy: match &config.proxy_host {
+            Some(proxy_string) => Some(proxy_string.parse().map_err(|e| {
+                ClientError::new(
+                    "InvalidConfiguration",
+                    &format!("invalid proxy host {}: {}", proxy_string, e),
+                )
+            })?),
+            None => None,
+        },
         ..Default::default()
     };
 
-    // if let Some(upload_bandwidth_limit) = config.upload_bandwidth_limit {
-    //     let value = upload_bandwidth_limit * 1024;
-    //     let bandwidth_token_bucket = BwTokenBucket::new(value);
-    //     transport_config
-    //         .post_write
-    //         .as_mut()
-    //         .unwrap_or(&mut vec![])
-    //         .push(Arc::new(move |_: &io::Result<usize>| {
-    //             bandwidth_token_bucket.limit_bandwidth(value);
-    //         }));
-    //     inner_options.bw_token_buckets[BW_TOKEN_BUCKET_SLOT_TX] =
-    // Some(bandwidth_token_bucket); }
-
-    // if let Some(download_bandwidth_limit) = config.download_bandwidth_limit {
-    //     let value = download_bandwidth_limit * 1024;
-    //     let bandwidth_token_bucket = BwTokenBucket::new(value);
-    //     transport_config
-    //         .post_read
-    //         .as_mut()
-    //         .unwrap_or(&mut vec![])
-    //         .push(Arc::new(move |_: &io::Result<usize>| {
-    //             bandwidth_token_bucket.limit_bandwidth(value);
-    //         }));
-    //     inner_options.bw_token_buckets[BW_TOKEN_BUCKET_SLOT_RX] =
-    // Some(bandwidth_token_bucket); }
 
     client_options.http_client = Some(
-        transport::new_http_client_builder(&transport_config, &[])
+        transport::new_http_client_builder(&transport_config, &[])?
             .build()
-            .expect("Failed to create HTTP client"),
+            .map_err(|e| {
+                ClientError::new(
+                    "InvalidConfiguration",
+                    &format!("failed to create HTTP client: {}", e),
+                )
+            })?,
     );
+    Ok(())
 }
 
 /// Resolves the signer based on the provided configuration and updates the
@@ -137,8 +121,8 @@ pub fn resolve_signer(config: &Config, client_options: &mut ClientOptions) {
     } else {
         DEFAULT_SIGNATURE_VERSION
     } {
-        SignatureVersionType::V1 => client_options.signer = Some(Rc::new(SignerV1 {})),
-        SignatureVersionType::V4 => client_options.signer = Some(Rc::new(SignerV4 {})),
+        SignatureVersion::V1 => client_options.signer = Some(Arc::new(SignerV1 {})),
+        SignatureVersion::V4 => client_options.signer = Some(Arc::new(SignerV4 {})),
     }
 }
 
@@ -148,18 +132,18 @@ pub fn resolve_signer(config: &Config, client_options: &mut ClientOptions) {
 /// URL style is set to Path.
 pub fn resolve_url_style(config: &Config, client_options: &mut ClientOptions) {
     if config.use_cname.unwrap_or(false) {
-        client_options.url_style = UrlStyleType::CName;
+        client_options.url_style = UrlStyle::CName;
     } else if config.use_path_style.unwrap_or(false) {
-        client_options.url_style = UrlStyleType::Path;
+        client_options.url_style = UrlStyle::Path;
     } else {
-        client_options.url_style = UrlStyleType::VirtualHosted;
+        client_options.url_style = UrlStyle::VirtualHosted;
     }
 
     // if the endpoint is ip, set to path-style
     if let Some(endpoint) = &client_options.endpoint {
         if let Some(host_str) = endpoint.host_str() {
             if host_str.parse::<IpAddr>().is_ok() {
-                client_options.url_style = UrlStyleType::Path;
+                client_options.url_style = UrlStyle::Path;
             }
         }
     }
@@ -168,12 +152,15 @@ pub fn resolve_url_style(config: &Config, client_options: &mut ClientOptions) {
 /// Resolves the feature flags based on the provided configuration and updates
 /// the client options. The feature flags control various features of the
 /// client, such as CRC64 check for uploads and downloads.
+///
+/// Note: the CRC64 check flags are resolved here, but enforcement is not yet
+/// implemented in the executor stack.
 pub fn resolve_feature_flags(config: &Config, client_options: &mut ClientOptions) {
     if config.disable_download_crc64_check.unwrap_or(false) {
-        client_options.feature_flags &= !FeatureFlagsType::ENABLE_CRC64_CHECK_DOWNLOAD;
+        client_options.feature_flags &= !FeatureFlags::ENABLE_CRC64_CHECK_DOWNLOAD;
     }
     if config.disable_upload_crc64_check.unwrap_or(false) {
-        client_options.feature_flags &= !FeatureFlagsType::ENABLE_CRC64_CHECK_UPLOAD;
+        client_options.feature_flags &= !FeatureFlags::ENABLE_CRC64_CHECK_UPLOAD;
     }
 }
 
@@ -221,7 +208,7 @@ mod tests {
     fn test_resolve_retryer_with_existing_retryer() {
         let config = Config::default();
         let mut client_options = ClientOptions {
-            retryer: Some(Rc::new(StandardRetryer::new())),
+            retryer: Some(Arc::new(StandardRetryer::new())),
             ..Default::default()
         };
 
@@ -246,6 +233,7 @@ mod tests {
         let mut client_options = ClientOptions {
             http_client: Some(
                 transport::new_http_client_builder(&TransportConfig::default(), &[])
+                    .unwrap()
                     .build()
                     .unwrap(),
             ),
@@ -256,7 +244,8 @@ mod tests {
             &config,
             &mut client_options,
             &mut ClientInnerOptions::default(),
-        );
+        )
+        .unwrap();
 
         assert!(client_options.http_client.is_some());
     }
@@ -270,7 +259,8 @@ mod tests {
             &config,
             &mut client_options,
             &mut ClientInnerOptions::default(),
-        );
+        )
+        .unwrap();
 
         assert!(client_options.http_client.is_some());
     }
@@ -279,7 +269,7 @@ mod tests {
     fn test_resolve_signer_with_existing_signer() {
         let config = Config::default();
         let mut client_options = ClientOptions {
-            signer: Some(Rc::new(SignerV1 {})),
+            signer: Some(Arc::new(SignerV1 {})),
             ..Default::default()
         };
 
@@ -305,7 +295,7 @@ mod tests {
 
         resolve_url_style(&config, &mut client_options);
 
-        assert_eq!(client_options.url_style, UrlStyleType::CName);
+        assert_eq!(client_options.url_style, UrlStyle::CName);
     }
 
     #[test]
@@ -315,7 +305,7 @@ mod tests {
 
         resolve_url_style(&config, &mut client_options);
 
-        assert_eq!(client_options.url_style, UrlStyleType::Path);
+        assert_eq!(client_options.url_style, UrlStyle::Path);
     }
 
     #[test]
@@ -325,7 +315,7 @@ mod tests {
 
         resolve_url_style(&config, &mut client_options);
 
-        assert_eq!(client_options.url_style, UrlStyleType::VirtualHosted);
+        assert_eq!(client_options.url_style, UrlStyle::VirtualHosted);
     }
 
     #[test]
@@ -336,14 +326,14 @@ mod tests {
         resolve_endpoint(&config, &mut client_options); // resolve endpoint first
         resolve_url_style(&config, &mut client_options);
 
-        assert_eq!(client_options.url_style, UrlStyleType::Path);
+        assert_eq!(client_options.url_style, UrlStyle::Path);
     }
 
     #[test]
     fn test_resolve_feature_flags_with_disabled_download_crc64_check() {
         let config = Config::default().with_disable_download_crc64_check(true);
         let mut client_options = ClientOptions {
-            feature_flags: FeatureFlagsType::ENABLE_CRC64_CHECK_DOWNLOAD,
+            feature_flags: FeatureFlags::ENABLE_CRC64_CHECK_DOWNLOAD,
             ..Default::default()
         };
 
@@ -356,7 +346,7 @@ mod tests {
     fn test_resolve_feature_flags_with_disabled_upload_crc64_check() {
         let config = Config::default().with_disable_upload_crc64_check(true);
         let mut client_options = ClientOptions {
-            feature_flags: FeatureFlagsType::ENABLE_CRC64_CHECK_UPLOAD,
+            feature_flags: FeatureFlags::ENABLE_CRC64_CHECK_UPLOAD,
             ..Default::default()
         };
 

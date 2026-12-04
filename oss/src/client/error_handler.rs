@@ -3,135 +3,160 @@ use std::time::SystemTime;
 use base64::{self, Engine};
 use chrono::DateTime;
 
+use crate::transport::{ResponseBody, ResponseMessage};
 use crate::{ServiceError, HEADER_OSS_ERR, HEADER_OSS_REQUEST_ID};
-use crate::client::OssResponse;
 
-/// Convert a response to a service error by parsing the response body.
-/// 
-/// **Note**: This function consumes the response, so it should be used carefully
-/// to avoid conflicts with other response consumption.
+/// Converts an error response into a `ServiceError` by parsing the response
+/// body (XML), falling back to the base64-encoded `x-oss-err` header when the
+/// body is empty.
+///
+/// Successful responses pass through untouched. This function is registered
+/// as the first response handler in the execute context.
 pub fn try_convert_service_error(
-    oss_response: &OssResponse ,
+    response: &ResponseMessage,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    match oss_response {
-        OssResponse::ErrResponse { status, body, headers, url } => {
-            let timestamp: SystemTime = headers
-                .get("Date")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| DateTime::parse_from_rfc2822(v).ok())
-                .map(|datetime| datetime.into())
-                .unwrap_or_else(SystemTime::now);
+    if response.is_success() {
+        return Ok(());
+    }
 
-            // let response_headers = errResponse.headers;
-            // let response_status = response.status();
-            // let response_url = response.url().clone();
-            //
-            // let body = response.bytes().await?;
-            // let mut resp_body = body.to_vec();
-            //
-            // if body.is_empty() && response_headers.contains_key(HEADER_OSS_ERR) {
-            //     if let Some(encoded_err) = response_headers.get(HEADER_OSS_ERR) {
-            //         if let Ok(decoded) =
-            //             base64::engine::general_purpose::STANDARD.decode(encoded_err.to_str()?)
-            //         {
-            //             resp_body = decoded;
-            //         }
-            //     }
-            // }
+    let timestamp: SystemTime = response
+        .header("Date")
+        .and_then(|v| DateTime::parse_from_rfc2822(v).ok())
+        .map(|datetime| datetime.into())
+        .unwrap_or_else(SystemTime::now);
 
+    let mut snapshot: Vec<u8> = match &response.body {
+        ResponseBody::Buffered(bytes) => bytes.to_vec(),
+        ResponseBody::Stream(_) => Vec::new(),
+    };
 
-
-            let mut service_error = ServiceError {
-                status_code: status.clone(),
-                code: "BadErrorResponse".to_string(),
-                request_id: headers
-                    .get(HEADER_OSS_REQUEST_ID)
-                    .map(|v| v.to_str().unwrap_or("").to_string())
-                    .unwrap_or_default(),
-                timestamp: Some(timestamp),
-                request_target: format!("{}", url), // TODO request method
-                snapshot: body.as_bytes().clone().into(),
-                headers: headers.clone(),
-                message: String::new(),
-                ec: String::new(),
-            };
-
-            match quick_xml::de::from_str::<ServiceError>(&String::from_utf8_lossy(&body.as_bytes())) {
-                Ok(parsed) => {
-                    service_error.code = parsed.code;
-                    service_error.message = parsed.message;
-                    service_error.request_id = parsed.request_id;
-                    service_error.ec = parsed.ec;
-                }
-                Err(err) => {
-                    let len = body.as_bytes().len().min(256);
-                    service_error.message = format!(
-                        "Failed to parse xml from response body due to: {}. With part response body {}.",
-                        err,
-                        String::from_utf8_lossy(&body.as_bytes()[..len])
-                    );
-                }
+    if snapshot.is_empty() {
+        if let Some(encoded_err) = response.header(HEADER_OSS_ERR) {
+            if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(encoded_err) {
+                snapshot = decoded;
             }
-            return Err(service_error.into())
-        }
-        _ => {
-            panic!("it will not go to this point")
         }
     }
+
+    let mut headers = http::HeaderMap::new();
+    for (key, value) in &response.headers {
+        if let (Ok(name), Ok(val)) = (
+            http::HeaderName::from_bytes(key.as_bytes()),
+            http::HeaderValue::from_str(value),
+        ) {
+            headers.insert(name, val);
+        }
+    }
+
+    let mut service_error = ServiceError {
+        status_code: response.status,
+        code: "BadErrorResponse".to_string(),
+        request_id: response
+            .header(HEADER_OSS_REQUEST_ID)
+            .unwrap_or_default()
+            .to_string(),
+        timestamp: Some(timestamp),
+        request_target: response.request_target.clone(),
+        snapshot: snapshot.clone(),
+        headers,
+        message: String::new(),
+        ec: String::new(),
+    };
+
+    match quick_xml::de::from_str::<ServiceError>(&String::from_utf8_lossy(&snapshot)) {
+        Ok(parsed) => {
+            service_error.code = parsed.code;
+            service_error.message = parsed.message;
+            service_error.request_id = parsed.request_id;
+            service_error.ec = parsed.ec;
+        }
+        Err(err) => {
+            let len = snapshot.len().min(256);
+            service_error.message = format!(
+                "Failed to parse xml from response body due to: {}. With part response body {}.",
+                err,
+                String::from_utf8_lossy(&snapshot[..len])
+            );
+        }
+    }
+    Err(service_error.into())
 }
 
-// Helper function to convert HashMap to HeaderMap
-fn convert_hashmap_to_headermap(
-    hashmap: std::collections::HashMap<String, String>,
-) -> Result<http::HeaderMap, Box<dyn std::error::Error + Send + Sync>> {
-    use http::HeaderMap;
-    let mut header_map = HeaderMap::new();
-    
-    for (key, value) in hashmap {
-        if let (Ok(header_name), Ok(header_value)) = (
-            http::HeaderName::from_bytes(key.as_bytes()),
-            http::HeaderValue::from_str(&value)
-        ) {
-            header_map.insert(header_name, header_value);
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use bytes::Bytes;
+    use http::StatusCode;
+
+    use super::*;
+
+    fn error_response(status: StatusCode, body: &str) -> ResponseMessage {
+        let mut headers = HashMap::new();
+        headers.insert("x-oss-request-id".to_string(), "req-123".to_string());
+        headers.insert(
+            "date".to_string(),
+            "Wed, 28 Dec 2022 10:27:41 GMT".to_string(),
+        );
+        ResponseMessage {
+            status,
+            headers,
+            body: ResponseBody::Buffered(Bytes::from(body.to_string())),
+            request_target: "GET https://bucket.oss-cn-hangzhou.aliyuncs.com/key".to_string(),
         }
     }
-    
-    Ok(header_map)
+
+    #[test]
+    fn test_success_response_passes_through() {
+        let response = error_response(StatusCode::OK, "");
+        assert!(try_convert_service_error(&response).is_ok());
+    }
+
+    #[test]
+    fn test_parse_xml_error_body() {
+        let body = r#"<?xml version="1.0" encoding="UTF-8"?>
+<Error>
+  <Code>NoSuchKey</Code>
+  <Message>The specified key does not exist.</Message>
+  <RequestId>6499D7FE3520D334339F8907</RequestId>
+  <EC>0026-00000001</EC>
+</Error>"#;
+        let response = error_response(StatusCode::NOT_FOUND, body);
+        let err = try_convert_service_error(&response).unwrap_err();
+        let service_error = err.downcast_ref::<ServiceError>().unwrap();
+        assert_eq!(service_error.status_code, StatusCode::NOT_FOUND);
+        assert_eq!(service_error.code, "NoSuchKey");
+        assert_eq!(service_error.message, "The specified key does not exist.");
+        assert_eq!(service_error.request_id, "6499D7FE3520D334339F8907");
+        assert_eq!(service_error.ec, "0026-00000001");
+        assert!(service_error.timestamp.is_some());
+        assert_eq!(
+            service_error.request_target,
+            "GET https://bucket.oss-cn-hangzhou.aliyuncs.com/key"
+        );
+    }
+
+    #[test]
+    fn test_parse_invalid_xml_body() {
+        let response = error_response(StatusCode::BAD_REQUEST, "not xml");
+        let err = try_convert_service_error(&response).unwrap_err();
+        let service_error = err.downcast_ref::<ServiceError>().unwrap();
+        assert_eq!(service_error.code, "BadErrorResponse");
+        assert!(service_error.message.starts_with("Failed to parse xml"));
+        // Request id falls back to the response header.
+        assert_eq!(service_error.request_id, "req-123");
+    }
+
+    #[test]
+    fn test_parse_base64_err_header() {
+        let body = r#"<Error><Code>AccessDenied</Code><Message>denied</Message><RequestId>rid</RequestId><EC></EC></Error>"#;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(body);
+        let mut response = error_response(StatusCode::FORBIDDEN, "");
+        response.headers.insert("x-oss-err".to_string(), encoded);
+
+        let err = try_convert_service_error(&response).unwrap_err();
+        let service_error = err.downcast_ref::<ServiceError>().unwrap();
+        assert_eq!(service_error.code, "AccessDenied");
+        assert_eq!(service_error.message, "denied");
+    }
 }
-//
-// #[cfg(test)]
-// mod tests {
-//     use super::*;
-//
-//     #[tokio::test]
-//     async fn test_try_convert_service_error_xml() {
-//         let response = reqwest::ClientBuilder::new()
-//             .build()
-//             .unwrap()
-//             .get("https://oss-cn-hangzhou.aliyuncs.com/")
-//             .send()
-//             .await
-//             .unwrap();
-//
-//         let service_error = try_convert_service_error(OssResponse::from_response_and_context(response)).await.unwrap();
-//
-//         println!("{:?}", service_error);
-//         assert!(!service_error.message.starts_with("Failed to parse xml"));
-//     }
-//
-//     #[tokio::test]
-//     async fn test_try_convert_service_error_parse_failed() {
-//         let response = reqwest::ClientBuilder::new()
-//             .build()
-//             .unwrap()
-//             .get("https://www.aliyun.com/")
-//             .send()
-//             .await
-//             .unwrap();
-//
-//         let service_error = try_convert_service_error(response).await.unwrap();
-//
-//         println!("{:?}", service_error);
-//         assert!(service_error.message.starts_with("Failed to parse xml"));
-//     }
-// }

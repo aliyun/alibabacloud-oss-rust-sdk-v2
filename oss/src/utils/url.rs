@@ -1,6 +1,6 @@
 use crate::client::ClientOptions;
 use crate::utils::escape_path;
-use crate::{OperationInput, UrlStyleType};
+use crate::{OperationInput, UrlStyle};
 
 pub(crate) fn build_url(input: &OperationInput, opts: &ClientOptions) -> (String, String) {
     if opts.endpoint.is_none() {
@@ -19,14 +19,14 @@ pub(crate) fn build_url(input: &OperationInput, opts: &ClientOptions) -> (String
 
     let host = if let Some(bucket) = input.bucket.as_ref() {
         match opts.url_style {
-            UrlStyleType::VirtualHosted => {
+            UrlStyle::VirtualHosted => {
                 format!("{}.{}", bucket, endpoint_string)
             }
-            UrlStyleType::Path => {
+            UrlStyle::Path => {
                 paths.push(bucket.clone());
                 endpoint_string
             }
-            UrlStyleType::CName => endpoint_string,
+            UrlStyle::CName => endpoint_string,
         }
     } else {
         endpoint_string

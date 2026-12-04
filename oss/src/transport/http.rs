@@ -4,6 +4,8 @@ use std::sync::Arc;
 use reqwest::{redirect, Client, ClientBuilder, Proxy};
 use url::Url;
 
+use crate::ClientError;
+
 use super::{
     TransportConfig, DEFAULT_CONNECT_TIMEOUT, DEFAULT_IDLE_CONNECTION_TIMEOUT,
     DEFAULT_KEEP_ALIVE_TIMEOUT, DEFAULT_MAX_CONNECTIONS, DEFAULT_READ_WRITE_TIMEOUT,
@@ -21,12 +23,13 @@ use super::{
 ///
 /// # Returns
 ///
-/// A `ClientBuilder` configured with the provided options.
+/// A `ClientBuilder` configured with the provided options, or an error if a
+/// proxy URL is invalid.
 #[allow(clippy::type_complexity)]
 pub fn new_http_client_builder(
     config: &TransportConfig,
     transport_modifiers: &[Arc<dyn Fn(&mut ClientBuilder) + Send + Sync>],
-) -> ClientBuilder {
+) -> Result<ClientBuilder, Box<dyn std::error::Error + Send + Sync>> {
     let mut builder = Client::builder()
         .connect_timeout(config.connect_timeout.unwrap_or(DEFAULT_CONNECT_TIMEOUT))
         .timeout(
@@ -55,7 +58,12 @@ pub fn new_http_client_builder(
     }
 
     if let Some(all_proxy) = &config.all_proxy {
-        builder = builder.proxy(Proxy::all(all_proxy.as_str()).expect("Invalid proxy URL"));
+        builder = builder.proxy(Proxy::all(all_proxy.as_str()).map_err(|e| {
+            ClientError::new(
+                "InvalidConfiguration",
+                &format!("invalid proxy URL {}: {}", all_proxy, e),
+            )
+        })?);
     } else if let Some(env_proxy) = config.use_env_proxy {
         // Only when config.http_proxy is not set
         let get_proxy_url = |env_str: &str| -> Option<Url> {
@@ -66,14 +74,29 @@ pub fn new_http_client_builder(
         };
         if env_proxy {
             if let Some(proxy_url) = get_proxy_url("all_proxy") {
-                builder = builder.proxy(Proxy::all(proxy_url).expect("Invalid proxy URL"));
+                builder = builder.proxy(Proxy::all(proxy_url.as_str()).map_err(|e| {
+                    ClientError::new(
+                        "InvalidConfiguration",
+                        &format!("invalid proxy URL {}: {}", proxy_url, e),
+                    )
+                })?);
             } else {
                 // Only when "all_proxy" is not set
                 if let Some(proxy_url) = get_proxy_url("http_proxy") {
-                    builder = builder.proxy(Proxy::http(proxy_url).expect("Invalid proxy URL"));
+                    builder = builder.proxy(Proxy::http(proxy_url.as_str()).map_err(|e| {
+                        ClientError::new(
+                            "InvalidConfiguration",
+                            &format!("invalid proxy URL {}: {}", proxy_url, e),
+                        )
+                    })?);
                 }
                 if let Some(proxy_url) = get_proxy_url("https_proxy") {
-                    builder = builder.proxy(Proxy::https(proxy_url).expect("Invalid proxy URL"));
+                    builder = builder.proxy(Proxy::https(proxy_url.as_str()).map_err(|e| {
+                        ClientError::new(
+                            "InvalidConfiguration",
+                            &format!("invalid proxy URL {}: {}", proxy_url, e),
+                        )
+                    })?);
                 }
             }
         }
@@ -83,7 +106,7 @@ pub fn new_http_client_builder(
         modifier(&mut builder);
     }
 
-    builder
+    Ok(builder)
 }
 
 #[cfg(test)]

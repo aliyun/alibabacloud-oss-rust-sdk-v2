@@ -9,7 +9,7 @@ pub use self::output::*;
 pub use self::printer::*;
 
 /// The `Logger` trait defines the behavior of a logger.
-pub trait Logger {
+pub trait Logger: Send + Sync {
     /// Logs a debug message with the specified format.
     fn debug(&self, format: &str);
 

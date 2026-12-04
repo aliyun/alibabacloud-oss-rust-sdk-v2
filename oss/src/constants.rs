@@ -85,26 +85,26 @@ pub const HTTP_HEADER_IF_MATCH: &str = "If-Match";
 pub const HTTP_HEADER_IF_NONE_MATCH: &str = "If-None-Match";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum UrlStyleType {
+pub enum UrlStyle {
     #[default]
     VirtualHosted,
     Path,
     CName,
 }
 
-impl UrlStyleType {
+impl UrlStyle {
     pub fn as_str(&self) -> &'static str {
         match self {
-            UrlStyleType::VirtualHosted => "virtual-hosted-style",
-            UrlStyleType::Path => "path-style",
-            UrlStyleType::CName => "cname-style",
+            UrlStyle::VirtualHosted => "virtual-hosted-style",
+            UrlStyle::Path => "path-style",
+            UrlStyle::CName => "cname-style",
         }
     }
 }
 
 bitflags::bitflags! {
     #[derive(Clone)]
-    pub struct FeatureFlagsType: u32 {
+    pub struct FeatureFlags: u32 {
         /// If the client time is different from server time by more than about 15 minutes, the
         /// requests your application makes will be signed with the incorrect time, and the server
         /// will reject them. The feature to help to identify this case, and SDK will correct for
@@ -127,38 +127,38 @@ bitflags::bitflags! {
     }
 }
 
-impl Default for FeatureFlagsType {
+impl Default for FeatureFlags {
     fn default() -> Self {
-        FeatureFlagsType::DEFAULT
+        FeatureFlags::DEFAULT
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SignatureVersionType {
+pub enum SignatureVersion {
     V1,
     V4,
 }
 
-impl SignatureVersionType {
+impl SignatureVersion {
     pub fn as_str(&self) -> &'static str {
         match self {
-            SignatureVersionType::V4 => "OSS Signature Version 4",
-            SignatureVersionType::V1 => "OSS Signature Version 1",
+            SignatureVersion::V4 => "OSS Signature Version 4",
+            SignatureVersion::V1 => "OSS Signature Version 1",
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AuthMethodType {
+pub enum AuthMethod {
     Header,
     Query,
 }
 
-impl AuthMethodType {
+impl AuthMethod {
     pub fn as_str(&self) -> &'static str {
         match self {
-            AuthMethodType::Query => "authentication in query",
-            AuthMethodType::Header => "authentication in header",
+            AuthMethod::Query => "authentication in query",
+            AuthMethod::Header => "authentication in header",
         }
     }
 }
@@ -179,20 +179,20 @@ mod tests {
 
     #[test]
     fn test_utl_style_type_as_str() {
-        assert_eq!(UrlStyleType::VirtualHosted.as_str(), "virtual-hosted-style");
-        assert_eq!(UrlStyleType::Path.as_str(), "path-style");
-        assert_eq!(UrlStyleType::CName.as_str(), "cname-style");
+        assert_eq!(UrlStyle::VirtualHosted.as_str(), "virtual-hosted-style");
+        assert_eq!(UrlStyle::Path.as_str(), "path-style");
+        assert_eq!(UrlStyle::CName.as_str(), "cname-style");
     }
 
     #[test]
     fn test_signature_version_type_as_str() {
-        assert_eq!(SignatureVersionType::V1.as_str(), "OSS Signature Version 1");
-        assert_eq!(SignatureVersionType::V4.as_str(), "OSS Signature Version 4");
+        assert_eq!(SignatureVersion::V1.as_str(), "OSS Signature Version 1");
+        assert_eq!(SignatureVersion::V4.as_str(), "OSS Signature Version 4");
     }
 
     #[test]
     fn test_auth_method_type_as_str() {
-        assert_eq!(AuthMethodType::Header.as_str(), "authentication in header");
-        assert_eq!(AuthMethodType::Query.as_str(), "authentication in query");
+        assert_eq!(AuthMethod::Header.as_str(), "authentication in header");
+        assert_eq!(AuthMethod::Query.as_str(), "authentication in query");
     }
 }

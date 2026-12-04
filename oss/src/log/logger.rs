@@ -1,4 +1,4 @@
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::{LogLevel, LogPrinter, Logger, StandardLogPrinter};
 
@@ -10,7 +10,7 @@ use super::{LogLevel, LogPrinter, Logger, StandardLogPrinter};
 /// # Example
 ///
 /// ```
-/// # use std::rc::Rc;
+/// # use std::sync::Arc;
 /// #
 /// # use alibabacloud_oss_sdk_rust_v2::log::{
 /// #     LogLevel, LogOutput, LogPrinter, Logger, StandardLogPrinter, StandardLogger,
@@ -18,7 +18,7 @@ use super::{LogLevel, LogPrinter, Logger, StandardLogPrinter};
 /// #
 /// // Create a new `StandardLogger` instance with a specific output and log level
 /// let logger = StandardLogger::new(
-///     Rc::new(StandardLogPrinter::new(LogOutput::Stdout)),
+///     Arc::new(StandardLogPrinter::new(LogOutput::Stdout)),
 ///     LogLevel::Debug,
 /// );
 ///
@@ -39,7 +39,7 @@ use super::{LogLevel, LogPrinter, Logger, StandardLogPrinter};
 /// levels, depending on the configured log level. The `level` method returns
 /// the current log level of the logger.
 pub struct StandardLogger {
-    printer: Rc<dyn LogPrinter>,
+    printer: Arc<dyn LogPrinter>,
     level: LogLevel,
 }
 
@@ -56,14 +56,14 @@ impl StandardLogger {
     /// # Returns
     ///
     /// A new `StandardLogger` instance.
-    pub fn new(printer: Rc<dyn LogPrinter>, level: LogLevel) -> Self {
+    pub fn new(printer: Arc<dyn LogPrinter>, level: LogLevel) -> Self {
         Self { printer, level }
     }
 }
 
 impl Default for StandardLogger {
     fn default() -> Self {
-        Self::new(Rc::new(StandardLogPrinter::default()), LogLevel::Info)
+        Self::new(Arc::new(StandardLogPrinter::default()), LogLevel::Info)
     }
 }
 
@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn test_logger_impl_stdout_single_level() {
         let logger = StandardLogger::new(
-            Rc::new(StandardLogPrinter::new(LogOutput::Stdout)),
+            Arc::new(StandardLogPrinter::new(LogOutput::Stdout)),
             LogLevel::Error,
         );
         logger.debug("test debug");
@@ -163,7 +163,7 @@ mod tests {
 
         // write content
         let logger = StandardLogger::new(
-            Rc::new(StandardLogPrinter::new(LogOutput::File(path.to_string()))),
+            Arc::new(StandardLogPrinter::new(LogOutput::File(path.to_string()))),
             LogLevel::Debug,
         );
         logger.debug("test debug");
@@ -196,7 +196,7 @@ mod tests {
 
         // write content
         let logger = StandardLogger::new(
-            Rc::new(StandardLogPrinter::new(LogOutput::File(path.to_string()))),
+            Arc::new(StandardLogPrinter::new(LogOutput::File(path.to_string()))),
             LogLevel::Warn,
         );
         logger.debug("test debug");
@@ -218,7 +218,7 @@ mod tests {
     fn test_logger_impl_string_writer() {
         let writer = Arc::new(RwLock::new(StringWriter::new()));
         let logger = StandardLogger::new(
-            Rc::new(StandardLogPrinter::new(LogOutput::Custom(writer.clone()))),
+            Arc::new(StandardLogPrinter::new(LogOutput::Custom(writer.clone()))),
             LogLevel::Info,
         );
         logger.debug("test debug");
@@ -234,7 +234,7 @@ mod tests {
 
     #[test]
     fn test_get_level() {
-        let logger = StandardLogger::new(Rc::new(StandardLogPrinter::default()), LogLevel::Debug);
+        let logger = StandardLogger::new(Arc::new(StandardLogPrinter::default()), LogLevel::Debug);
         assert_eq!(logger.level(), LogLevel::Debug);
     }
 

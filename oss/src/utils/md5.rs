@@ -34,14 +34,14 @@ pub fn update_content_md5(
     //     general_purpose::STANDARD.encode(result),
     // );
     if let Some(body) = &input.body {
-        // 1. 优先使用用户提供的 MD5
+        // 1. Prefer the user-provided MD5
         let md5_bytes = match body {
             BodyContent::File { md5: Some(m), .. } => Some(*m),
             BodyContent::Bytes { md5: Some(m), .. } => Some(*m),
             BodyContent::Text { md5: Some(m), .. } => Some(*m),
             BodyContent::Stream { md5: Some(m), .. } => Some(*m),
 
-            // 2. 未提供时，仅 Bytes 和 Text 自动计算
+            // 2. Otherwise, compute automatically for Bytes and Text only
             BodyContent::Bytes { data, .. } => {
                 let mut hasher = Md5::new();
                 hasher.update(data.as_ref());
@@ -52,18 +52,21 @@ pub fn update_content_md5(
                 hasher.update(data.as_bytes());
                 Some(hasher.finalize().into())
             }
-            // Stream 类型不自动计算MD5，因为它是流式数据
+            // Streams are not hashed automatically because they are streamed
             BodyContent::Stream { .. } => None,
 
-            // 3. File 不自动计算
+            // 3. Files are not hashed automatically
             BodyContent::File { .. } => None,
         };
 
-        // 4. 设置 Content-MD5 头（如果存在）
+        // 4. Set the Content-MD5 header if present
         if let Some(md5) = md5_bytes {
-            let md5_b64 =general_purpose::STANDARD.encode(md5);
+            let md5_b64 = general_purpose::STANDARD.encode(md5);
             // let md5_b64 = BASE64_STANDARD.encode(md5);
-            input.headers.insert(HTTP_HEADER_CONTENT_MD5.to_string(), md5_b64.parse().unwrap());
+            input.headers.insert(
+                HTTP_HEADER_CONTENT_MD5.to_string(),
+                md5_b64.parse().unwrap(),
+            );
         }
     }
 
@@ -72,9 +75,6 @@ pub fn update_content_md5(
 
 #[cfg(test)]
 mod tests {
-    use std::io::Cursor;
-    use std::sync::{Arc, Mutex};
-
     use super::*;
 
     #[test]

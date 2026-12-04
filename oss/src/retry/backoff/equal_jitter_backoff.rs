@@ -8,10 +8,9 @@ use crate::retry::traits::BackoffDelayer;
 
 /// Represents an equal jitter backoff strategy.
 ///
-/// The equal jitter backoff strategy introduces randomness to the backoff delay
-/// in order to prevent synchronization between concurrent retries. It
-/// calculates the backoff delay using the base delay and the maximum backoff
-/// value provided.
+/// The equal jitter backoff strategy introduces randomness to the backoff
+/// delay. It calculates the backoff delay using the base delay and the maximum
+/// backoff value provided.
 ///
 /// # Examples
 ///
@@ -61,8 +60,7 @@ impl BackoffDelayer for EqualJitterBackoff {
     /// Calculates the backoff delay for the given attempt.
     ///
     /// The backoff delay is calculated using the base delay and the maximum
-    /// backoff value. It introduces randomness to prevent synchronization
-    /// between concurrent retries.
+    /// backoff value. It introduces randomness to the delay.
     ///
     /// # Arguments
     ///

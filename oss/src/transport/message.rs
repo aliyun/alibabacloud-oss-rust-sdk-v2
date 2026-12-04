@@ -1,0 +1,248 @@
+use std::collections::HashMap;
+use std::fmt;
+
+use bytes::Bytes;
+use http::{Method, StatusCode};
+use url::Url;
+
+use crate::types::operation::{BodyContent, BodyStream};
+
+/// The HTTP request message passed through the executor stack.
+///
+/// Header names are normalized to lowercase so that lookups are
+/// case-insensitive, matching the behavior of HTTP header maps.
+pub struct RequestMessage {
+    pub method: Method,
+    pub uri: Url,
+    pub headers: HashMap<String, String>,
+    pub body: Option<BodyContent>,
+}
+
+impl RequestMessage {
+    pub fn new(method: Method, uri: Url) -> Self {
+        Self {
+            method,
+            uri,
+            headers: HashMap::new(),
+            body: None,
+        }
+    }
+
+    /// Inserts a header, normalizing the name to lowercase.
+    pub fn insert_header(&mut self, name: &str, value: impl Into<String>) {
+        self.headers.insert(name.to_lowercase(), value.into());
+    }
+
+    /// Gets a header value by name (case-insensitive).
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .get(name.to_lowercase().as_str())
+            .map(|v| v.as_str())
+    }
+
+    /// Returns true if the request body can be sent more than once,
+    /// which is required for retrying the request.
+    pub fn is_body_replayable(&self) -> bool {
+        self.body.as_ref().map_or(true, |b| b.is_replayable())
+    }
+
+    /// The request target used for error reporting, e.g. `GET https://...`.
+    pub fn request_target(&self) -> String {
+        format!("{} {}", self.method, self.uri)
+    }
+}
+
+impl fmt::Debug for RequestMessage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RequestMessage")
+            .field("method", &self.method)
+            .field("uri", &self.uri)
+            .field("headers", &self.headers)
+            .field("body", &self.body)
+            .finish()
+    }
+}
+
+/// The response body, either streamed or buffered in memory.
+///
+/// Error responses (non-2xx) and 203 responses are buffered by the transport
+/// middleware.
+pub enum ResponseBody {
+    Stream(BodyStream),
+    Buffered(Bytes),
+}
+
+/// The HTTP response message returned by the executor stack.
+pub struct ResponseMessage {
+    pub status: StatusCode,
+    pub headers: HashMap<String, String>,
+    pub body: ResponseBody,
+    /// The request target for error reporting, e.g. `GET https://...`.
+    pub request_target: String,
+}
+
+impl ResponseMessage {
+    pub fn is_success(&self) -> bool {
+        self.status.is_success()
+    }
+
+    /// Gets a response header value by name (case-insensitive).
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let lowercase = name.to_lowercase();
+        self.headers
+            .iter()
+            .find(|(k, _)| k.to_lowercase() == lowercase)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// Returns the buffered body bytes, reading the stream into memory if
+    /// necessary. The buffered content is kept for subsequent calls.
+    pub async fn body_bytes(&mut self) -> Result<Bytes, Box<dyn std::error::Error + Send + Sync>> {
+        use futures_util::StreamExt;
+
+        if let ResponseBody::Stream(stream) = &mut self.body {
+            let mut data = Vec::new();
+            while let Some(chunk) = stream.next().await {
+                data.extend_from_slice(&chunk?);
+            }
+            self.body = ResponseBody::Buffered(Bytes::from(data));
+        }
+        match &self.body {
+            ResponseBody::Buffered(bytes) => Ok(bytes.clone()),
+            ResponseBody::Stream(_) => unreachable!(),
+        }
+    }
+
+    /// Converts the body into a stream for streaming consumption.
+    pub fn into_body_stream(&mut self) -> Option<BodyStream> {
+        match std::mem::replace(&mut self.body, ResponseBody::Buffered(Bytes::new())) {
+            ResponseBody::Stream(stream) => Some(stream),
+            ResponseBody::Buffered(bytes) => {
+                if bytes.is_empty() {
+                    None
+                } else {
+                    Some(Box::pin(futures_util::stream::once(async { Ok(bytes) })))
+                }
+            }
+        }
+    }
+}
+
+impl fmt::Debug for ResponseMessage {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResponseMessage")
+            .field("status", &self.status)
+            .field("headers", &self.headers)
+            .field("body", &"<body>")
+            .field("request_target", &self.request_target)
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_request_message_headers_case_insensitive() {
+        let mut request = RequestMessage::new(
+            Method::GET,
+            Url::parse("https://bucket.oss-cn-hangzhou.aliyuncs.com/key").unwrap(),
+        );
+        request.insert_header("Content-Type", "text/plain");
+        request.insert_header("X-Oss-Meta-Author", "alice");
+
+        assert_eq!(request.header("content-type"), Some("text/plain"));
+        assert_eq!(request.header("CONTENT-TYPE"), Some("text/plain"));
+        assert_eq!(request.header("x-oss-meta-author"), Some("alice"));
+        assert_eq!(request.header("x-oss-not-exist"), None);
+        assert!(request.headers.contains_key("content-type"));
+    }
+
+    #[test]
+    fn test_request_message_body_replayable() {
+        let mut request = RequestMessage::new(
+            Method::PUT,
+            Url::parse("https://bucket.oss-cn-hangzhou.aliyuncs.com/key").unwrap(),
+        );
+        // No body is replayable.
+        assert!(request.is_body_replayable());
+
+        request.body = Some(BodyContent::from_text("hello".to_string(), None));
+        assert!(request.is_body_replayable());
+
+        request.body = Some(BodyContent::from_bytes(Bytes::from("hello"), None));
+        assert!(request.is_body_replayable());
+    }
+
+    #[test]
+    fn test_request_message_request_target() {
+        let request = RequestMessage::new(
+            Method::GET,
+            Url::parse("https://bucket.oss-cn-hangzhou.aliyuncs.com/key").unwrap(),
+        );
+        assert_eq!(
+            request.request_target(),
+            "GET https://bucket.oss-cn-hangzhou.aliyuncs.com/key"
+        );
+    }
+
+    #[tokio::test]
+    async fn test_response_message_body_bytes_from_stream() {
+        let stream =
+            futures_util::stream::iter(vec![Ok(Bytes::from("hello ")), Ok(Bytes::from("world"))]);
+        let mut response = ResponseMessage {
+            status: StatusCode::OK,
+            headers: HashMap::new(),
+            body: ResponseBody::Stream(Box::pin(stream)),
+            request_target: "GET https://example.com".to_string(),
+        };
+
+        assert_eq!(
+            response.body_bytes().await.unwrap(),
+            Bytes::from("hello world")
+        );
+        // Second call returns the buffered content.
+        assert_eq!(
+            response.body_bytes().await.unwrap(),
+            Bytes::from("hello world")
+        );
+    }
+
+    #[tokio::test]
+    async fn test_response_message_into_body_stream() {
+        use futures_util::StreamExt;
+
+        let mut response = ResponseMessage {
+            status: StatusCode::OK,
+            headers: HashMap::new(),
+            body: ResponseBody::Buffered(Bytes::from("hello")),
+            request_target: "GET https://example.com".to_string(),
+        };
+        let mut stream = response.into_body_stream().unwrap();
+        assert_eq!(stream.next().await.unwrap().unwrap(), Bytes::from("hello"));
+        assert!(stream.next().await.is_none());
+
+        let mut empty = ResponseMessage {
+            status: StatusCode::OK,
+            headers: HashMap::new(),
+            body: ResponseBody::Buffered(Bytes::new()),
+            request_target: "GET https://example.com".to_string(),
+        };
+        assert!(empty.into_body_stream().is_none());
+    }
+
+    #[test]
+    fn test_response_message_header_case_insensitive() {
+        let mut headers = HashMap::new();
+        headers.insert("X-Oss-Request-Id".to_string(), "req-id".to_string());
+        let response = ResponseMessage {
+            status: StatusCode::OK,
+            headers,
+            body: ResponseBody::Buffered(Bytes::new()),
+            request_target: String::new(),
+        };
+        assert_eq!(response.header("x-oss-request-id"), Some("req-id"));
+        assert_eq!(response.header("X-OSS-REQUEST-ID"), Some("req-id"));
+    }
+}

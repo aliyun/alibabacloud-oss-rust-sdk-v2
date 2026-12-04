@@ -5,13 +5,15 @@ pub struct ServiceErrorCodeRetryable;
 // TODO fix RequestTimeTooSkewed by client
 static RETRY_SERVICE_ERROR_CODES: &[&str] = &[
     "RequestTimeTooSkewed", // AWS S3
-    "BadRequest"
+    "BadRequest",
 ];
 
 impl ErrorRetryable for ServiceErrorCodeRetryable {
     fn is_error_retryable(&self, err: &(dyn std::error::Error + 'static)) -> bool {
-        let err_code = err.to_string();  
-        let res = RETRY_SERVICE_ERROR_CODES.iter().any(|code| err_code.contains(code));
+        let err_code = err.to_string();
+        let res = RETRY_SERVICE_ERROR_CODES
+            .iter()
+            .any(|code| err_code.contains(code));
         res
     }
 }

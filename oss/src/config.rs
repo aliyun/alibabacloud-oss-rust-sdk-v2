@@ -1,19 +1,19 @@
-use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::credential::CredentialsProvider;
 use crate::log::{LogLevel, LogPrinter};
 use crate::retry::Retryer;
-use crate::{SignatureVersionType, ENV_OSS_SDK_LOG_LEVEL};
+use crate::{SignatureVersion, ENV_OSS_SDK_LOG_LEVEL};
 
 #[derive(Default)]
 pub struct Config {
     pub region: Option<String>,
     pub endpoint: Option<String>,
     pub retry_max_attempts: Option<u32>,
-    pub retryer: Option<Rc<dyn Retryer>>,
+    pub retryer: Option<Arc<dyn Retryer>>,
     pub http_client: Option<reqwest::Client>,
-    pub credentials_provider: Option<Rc<dyn CredentialsProvider>>,
+    pub credentials_provider: Option<Arc<dyn CredentialsProvider>>,
     pub use_path_style: Option<bool>,
     pub use_cname: Option<bool>,
     pub connect_timeout: Option<Duration>,
@@ -22,13 +22,9 @@ pub struct Config {
     pub enabled_redirect: Option<bool>,
     pub proxy_host: Option<String>,
     pub proxy_from_environment: Option<bool>,
-    /// in KBps
-    pub upload_bandwidth_limit: Option<u64>,
-    /// in KBps
-    pub download_bandwidth_limit: Option<u64>,
-    pub signature_version: Option<SignatureVersionType>,
+    pub signature_version: Option<SignatureVersion>,
     pub log_level: Option<LogLevel>,
-    pub log_printer: Option<Rc<dyn LogPrinter>>,
+    pub log_printer: Option<Arc<dyn LogPrinter>>,
     pub disable_ssl: Option<bool>,
     pub use_dual_stack_endpoint: Option<bool>,
     pub use_accelerate_endpoint: Option<bool>,
@@ -71,7 +67,7 @@ impl Config {
         self
     }
 
-    pub fn with_retryer(mut self, retryer: Rc<dyn Retryer>) -> Self {
+    pub fn with_retryer(mut self, retryer: Arc<dyn Retryer>) -> Self {
         self.retryer = Some(retryer);
         self
     }
@@ -83,7 +79,7 @@ impl Config {
 
     pub fn with_credentials_provider(
         mut self,
-        credentials_provider: Rc<dyn CredentialsProvider>,
+        credentials_provider: Arc<dyn CredentialsProvider>,
     ) -> Self {
         self.credentials_provider = Some(credentials_provider);
         self
@@ -129,17 +125,7 @@ impl Config {
         self
     }
 
-    pub fn with_upload_bandwidth_limit(mut self, upload_bandwidth_limit: u64) -> Self {
-        self.upload_bandwidth_limit = Some(upload_bandwidth_limit);
-        self
-    }
-
-    pub fn with_download_bandwidth_limit(mut self, download_bandwidth_limit: u64) -> Self {
-        self.download_bandwidth_limit = Some(download_bandwidth_limit);
-        self
-    }
-
-    pub fn with_signature_version(mut self, signature_version: SignatureVersionType) -> Self {
+    pub fn with_signature_version(mut self, signature_version: SignatureVersion) -> Self {
         self.signature_version = Some(signature_version);
         self
     }
@@ -149,7 +135,7 @@ impl Config {
         self
     }
 
-    pub fn with_log_printer(mut self, log_printer: Rc<dyn LogPrinter>) -> Self {
+    pub fn with_log_printer(mut self, log_printer: Arc<dyn LogPrinter>) -> Self {
         self.log_printer = Some(log_printer);
         self
     }
@@ -216,8 +202,6 @@ mod tests {
         assert!(config.enabled_redirect.is_none());
         assert!(config.proxy_host.is_none());
         assert!(config.proxy_from_environment.is_none());
-        assert!(config.upload_bandwidth_limit.is_none());
-        assert!(config.download_bandwidth_limit.is_none());
         assert!(config.signature_version.is_none());
         assert!(config.log_level.is_none());
         assert!(config.log_printer.is_none());
@@ -262,7 +246,7 @@ mod tests {
 
     #[test]
     fn test_with_retryer() {
-        let config = Config::new().with_retryer(Rc::new(crate::retry::NopRetryer::new()));
+        let config = Config::new().with_retryer(Arc::new(crate::retry::NopRetryer::new()));
         assert!(config.retryer.is_some());
     }
 
@@ -275,7 +259,7 @@ mod tests {
     #[test]
     fn test_with_credentials_provider() {
         let config = Config::new()
-            .with_credentials_provider(Rc::new(crate::credential::AnonymousCredentialsProvider));
+            .with_credentials_provider(Arc::new(crate::credential::AnonymousCredentialsProvider));
         assert!(config.credentials_provider.is_some());
     }
 
@@ -328,20 +312,9 @@ mod tests {
     }
 
     #[test]
-    fn test_with_upload_bandwidth_limit() {
-        let config = Config::new().with_upload_bandwidth_limit(1024);
-        assert_eq!(config.upload_bandwidth_limit, Some(1024));
-    }
-    #[test]
-    fn test_with_download_bandwidth_limit() {
-        let config = Config::new().with_download_bandwidth_limit(1024);
-        assert_eq!(config.download_bandwidth_limit, Some(1024));
-    }
-
-    #[test]
     fn test_with_signature_version() {
-        let config = Config::new().with_signature_version(SignatureVersionType::V4);
-        assert_eq!(config.signature_version, Some(SignatureVersionType::V4));
+        let config = Config::new().with_signature_version(SignatureVersion::V4);
+        assert_eq!(config.signature_version, Some(SignatureVersion::V4));
     }
 
     #[test]
@@ -352,7 +325,7 @@ mod tests {
 
     #[test]
     fn test_with_log_printer() {
-        let config = Config::new().with_log_printer(Rc::new(StandardLogPrinter::default()));
+        let config = Config::new().with_log_printer(Arc::new(StandardLogPrinter::default()));
         assert!(config.log_printer.is_some());
     }
 

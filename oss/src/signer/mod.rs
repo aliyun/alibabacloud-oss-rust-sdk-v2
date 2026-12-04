@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
 use crate::credential::Credentials;
+use crate::transport::RequestMessage;
 
 pub const SUB_RESOURCE: &str = "SubResource";
 pub const SIGN_TIME: &str = "SignTime";
@@ -36,7 +37,6 @@ pub struct SigningContext {
     pub region: Option<String>,
     pub bucket: Option<String>,
     pub key: Option<String>,
-    pub request: Option<reqwest::Request>,
     pub sub_resource: Vec<String>,
     pub additional_headers: Vec<String>,
     pub credentials: Option<Credentials>,
@@ -52,11 +52,12 @@ pub struct SigningContext {
 }
 
 /// The trait for signers.
-pub trait Signer {
+pub trait Signer: Send + Sync {
     /// Signs the request using the provided signing context.
     fn sign(
         &self,
         ctx: &mut SigningContext,
+        request: &mut RequestMessage,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 }
 
@@ -67,6 +68,7 @@ impl Signer for NopSigner {
     fn sign(
         &self,
         _ctx: &mut SigningContext,
+        _request: &mut RequestMessage,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(())
     }
@@ -79,8 +81,12 @@ mod tests {
     #[test]
     fn test_nop_signer() {
         let mut ctx = SigningContext::default();
+        let mut request = RequestMessage::new(
+            http::Method::GET,
+            url::Url::parse("https://example.com").unwrap(),
+        );
         let signer = NopSigner;
-        let result = signer.sign(&mut ctx);
+        let result = signer.sign(&mut ctx, &mut request);
         assert!(result.is_ok());
     }
 
@@ -91,7 +97,6 @@ mod tests {
         assert_eq!(ctx.region, None);
         assert_eq!(ctx.bucket, None);
         assert_eq!(ctx.key, None);
-        assert!(ctx.request.is_none());
         assert_eq!(ctx.sub_resource, Vec::<String>::new());
         assert_eq!(ctx.additional_headers, Vec::<String>::new());
         assert_eq!(ctx.credentials, None);

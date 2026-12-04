@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 /// Trait for determining if an error is retryable.
-pub trait ErrorRetryable {
+pub trait ErrorRetryable: Send + Sync {
     /// Checks if the given error is retryable.
     ///
     /// # Arguments
@@ -15,7 +15,7 @@ pub trait ErrorRetryable {
 }
 
 /// Trait for providing backoff delay between retries.
-pub trait BackoffDelayer {
+pub trait BackoffDelayer: Send + Sync {
     /// Calculates the backoff delay for the given retry attempt.
     ///
     /// # Arguments
@@ -34,7 +34,7 @@ pub trait BackoffDelayer {
 }
 
 /// Trait for implementing retry logic.
-pub trait Retryer {
+pub trait Retryer: Send + Sync {
     /// Checks if the given error is retryable.
     ///
     /// # Arguments

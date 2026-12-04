@@ -13,6 +13,8 @@ use super::{
     Signer, SigningContext, ACCESS_KEY_ID_QUERY, DEFAULT_EXPIRES_DURATION, EXPIRES_QUERY,
     SECURITY_TOKEN_QUERY, SIGNATURE_QUERY,
 };
+use crate::transport::RequestMessage;
+use crate::ClientError;
 use crate::{
     HEADER_OSS_PREFIX, HEADER_OSS_SECURITY_TOKEN, HTTP_HEADER_AUTHORIZATION,
     HTTP_HEADER_CONTENT_MD5, HTTP_HEADER_CONTENT_TYPE, HTTP_HEADER_DATE,
@@ -74,15 +76,6 @@ pub struct SignerV1;
 
 impl SignerV1 {
     /// Checks if a given key is a sub-resource.
-    ///
-    /// # Arguments
-    ///
-    /// * `list` - A list of sub-resources.
-    /// * `key` - The key to check.
-    ///
-    /// # Returns
-    ///
-    /// Returns true if the key is a sub-resource, false otherwise.
     fn is_sub_resource(list: &[String], key: &str) -> bool {
         list.contains(&key.to_string())
     }
@@ -90,45 +83,21 @@ impl SignerV1 {
     /// Calculates the string to sign for the request based on the date and the
     /// signing context.
     ///
-    /// # Arguments
-    ///
-    /// * `date` - The date string in RFC2822 format.
-    /// * `signing_ctx` - The signing context containing the request and other
-    ///   information.
-    ///
-    /// # Returns
-    ///
-    /// Returns the string to sign.
-    ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// let date = "Tue, 21 Sep 2021 10:00:00 GMT";
-    /// let signing_ctx = SigningContext { ... };
-    /// let string_to_sign = signer_v1.calc_string_to_sign(date, &signing_ctx);
-    /// ```
-    ///
-    /// # Note
-    ///
     /// This method follows the algorithm described in the [Aliyun OSS documentation](https://help.aliyun.com/oss/developer-reference/include-signatures-in-the-authorization-header) for including signatures in the authorization header.
-    fn calc_string_to_sign(&self, date: &str, signing_ctx: &SigningContext) -> String {
-        let request = signing_ctx.request.as_ref().expect("Request is None");
-        let content_md5 = request
-            .headers()
-            .get(HTTP_HEADER_CONTENT_MD5)
-            .map(|v| v.to_str().unwrap_or(""))
-            .unwrap_or("");
-        let content_type = request
-            .headers()
-            .get(HTTP_HEADER_CONTENT_TYPE)
-            .map(|v| v.to_str().unwrap_or(""))
-            .unwrap_or_default();
+    fn calc_string_to_sign(
+        &self,
+        date: &str,
+        signing_ctx: &SigningContext,
+        request: &RequestMessage,
+    ) -> String {
+        let content_md5 = request.header(HTTP_HEADER_CONTENT_MD5).unwrap_or("");
+        let content_type = request.header(HTTP_HEADER_CONTENT_TYPE).unwrap_or("");
 
         let mut headers: Vec<String> = request
-            .headers()
-            .iter()
-            .filter_map(|(k, _)| {
-                let lowercase_key = k.as_str().to_lowercase();
+            .headers
+            .keys()
+            .filter_map(|k| {
+                let lowercase_key = k.to_lowercase();
                 if lowercase_key.starts_with(HEADER_OSS_PREFIX.to_lowercase().as_str()) {
                     Some(lowercase_key)
                 } else {
@@ -141,20 +110,15 @@ impl SignerV1 {
         let header_items: Vec<String> = headers
             .iter()
             .map(|k| {
-                let header_values: Vec<String> = request
-                    .headers()
-                    .get_all(k)
-                    .iter()
-                    .map(|v| v.to_str().unwrap_or("").trim().to_string())
-                    .collect();
-                format!("{}:{}\n", k, header_values.join(","))
+                let value = request.headers.get(k).map(|v| v.trim()).unwrap_or("");
+                format!("{}:{}\n", k, value)
             })
             .collect();
 
         let canonicalized_oss_headers = header_items.join("");
 
         let query_pairs: Vec<(String, String)> = request
-            .url()
+            .uri
             .query_pairs()
             .filter_map(|(k, v)| {
                 let key = k.into_owned();
@@ -202,7 +166,7 @@ impl SignerV1 {
 
         format!(
             "{}\n{}\n{}\n{}\n{}{}", // No LF between oss headers and resource
-            request.method(),
+            request.method,
             content_md5,
             content_type,
             date.replace("+0000", "GMT"),
@@ -214,40 +178,22 @@ impl SignerV1 {
     /// Generates the authorization header for the request based on the signing
     /// context.
     ///
-    /// # Arguments
-    ///
-    /// * `ctx` - The signing context containing the request and other
-    ///   information.
-    ///
-    /// # Returns
-    ///
-    /// Returns Ok(()) if the authorization header is generated successfully, or
-    /// an error if there is a failure.
-    ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// let mut signing_ctx = SigningContext { ... };
-    /// signer_v1.auth_header(&mut signing_ctx)?;
-    /// ```
-    ///
-    /// # Note
-    ///
     /// This method calculates the string to sign, generates the signature using
     /// HMAC-SHA1, and adds the authorization header to the request.
     fn auth_header(
         &self,
         ctx: &mut SigningContext,
+        request: &mut RequestMessage,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let cred = ctx.credentials.as_ref().expect("Credentials is None");
+        let cred = ctx.credentials.as_ref().ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
         if ctx.time.is_none() {
             ctx.time = Some(SystemTime::now() + ctx.clock_offset);
         }
-        let datetime: DateTime<Utc> = DateTime::from(ctx.time.expect("Time is None"));
+        let datetime: DateTime<Utc> = DateTime::from(ctx.time.ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?);
         let datetime_string = datetime.to_rfc2822();
 
-        let string_to_sign = self.calc_string_to_sign(datetime_string.as_str(), ctx);
+        let string_to_sign = self.calc_string_to_sign(datetime_string.as_str(), ctx, request);
         ctx.string_to_sign.clone_from(&string_to_sign);
 
         let mut hmac = Hmac::<Sha1>::new_from_slice(cred.access_key_secret.as_bytes())?;
@@ -255,20 +201,14 @@ impl SignerV1 {
         let signature =
             base64::engine::general_purpose::STANDARD.encode(hmac.finalize().into_bytes());
 
-        let request = ctx.request.as_mut().expect("Request is None");
-
-        request
-            .headers_mut()
-            .insert(HTTP_HEADER_DATE, datetime_string.parse()?);
+        request.insert_header(HTTP_HEADER_DATE, datetime_string);
 
         if !cred.security_token.is_empty() {
-            request
-                .headers_mut()
-                .insert(HEADER_OSS_SECURITY_TOKEN, cred.security_token.parse()?);
+            request.insert_header(HEADER_OSS_SECURITY_TOKEN, cred.security_token.clone());
         }
-        request.headers_mut().insert(
+        request.insert_header(
             HTTP_HEADER_AUTHORIZATION,
-            format!("OSS {}:{}", cred.access_key_id, signature).parse()?,
+            format!("OSS {}:{}", cred.access_key_id, signature),
         );
 
         Ok(())
@@ -277,33 +217,15 @@ impl SignerV1 {
     /// Generates the authorization query string for the request based on the
     /// signing context.
     ///
-    /// # Arguments
-    ///
-    /// * `ctx` - The signing context containing the request and other
-    ///   information.
-    ///
-    /// # Returns
-    ///
-    /// Returns Ok(()) if the authorization query string is generated
-    /// successfully, or an error if there is a failure.
-    ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// let mut signing_ctx = SigningContext { ... };
-    /// signer_v1.auth_query(&mut signing_ctx)?;
-    /// ```
-    ///
-    /// # Note
-    ///
     /// This method calculates the string to sign, generates the signature using
     /// HMAC-SHA1, and adds the authorization query parameters to the request
     /// URL.
     fn auth_query(
         &self,
         ctx: &mut SigningContext,
+        request: &mut RequestMessage,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let cred = ctx.credentials.as_ref().expect("Credentials is None");
+        let cred = ctx.credentials.as_ref().ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
         if ctx.time.is_none() {
             ctx.time = Some(SystemTime::now() + DEFAULT_EXPIRES_DURATION);
@@ -311,23 +233,23 @@ impl SignerV1 {
         let datetime = format!(
             "{}",
             ctx.time
-                .expect("Time is None")
+                .ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?
                 .duration_since(SystemTime::UNIX_EPOCH)?
                 .as_secs()
         );
 
-        let mut query = get_query(ctx.request.as_ref().expect("Request is None"));
+        let mut query = get_query(&request.uri);
         if !cred.security_token.is_empty() {
             query.insert(
                 SECURITY_TOKEN_QUERY.to_string(),
                 cred.security_token.clone(),
             );
-            // Add "security-token=xxx" to `ctx.request.url.query` for later signature
+            // Add "security-token=xxx" to the request query for later signature
             // calculation
-            set_query(ctx.request.as_mut().expect("Request is None"), &query)
+            set_query(&mut request.uri, &query);
         }
 
-        let string_to_sign = self.calc_string_to_sign(&datetime, ctx);
+        let string_to_sign = self.calc_string_to_sign(&datetime, ctx, request);
         ctx.string_to_sign.clone_from(&string_to_sign);
 
         let mut hmac = Hmac::<Sha1>::new_from_slice(cred.access_key_secret.as_bytes())?;
@@ -339,38 +261,13 @@ impl SignerV1 {
         query.insert(ACCESS_KEY_ID_QUERY.to_string(), cred.access_key_id.clone());
         query.insert(SIGNATURE_QUERY.to_string(), signature);
 
-        let url = Url::parse_with_params(
-            ctx.request
-                .as_ref()
-                .expect("Request is None")
-                .url()
-                .as_str(),
-            query.iter(),
-        )?;
-
-        *ctx.request.as_mut().expect("Request is None").url_mut() = url;
+        let url = Url::parse_with_params(request.uri.as_str(), query.iter())?;
+        request.uri = url;
 
         Ok(())
     }
 
     /// Checks if a given header is a signed header.
-    ///
-    /// # Arguments
-    ///
-    /// * `header` - The header to check.
-    ///
-    /// # Returns
-    ///
-    /// Returns true if the header is a signed header, false otherwise.
-    ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// let header = "x-oss-meta-custom-header";
-    /// let is_signed = signer_v1.is_signed_header(header);
-    /// ```
-    ///
-    /// # Note
     ///
     /// This method checks if the header starts with the HEADER_OSS_PREFIX or if
     /// it is one of the predefined headers.
@@ -386,47 +283,26 @@ impl SignerV1 {
 impl Signer for SignerV1 {
     /// Signs the request using the OSS V1 authentication method.
     ///
-    /// # Arguments
-    ///
-    /// * `ctx` - The signing context containing the request and other
-    ///   information.
-    ///
-    /// # Returns
-    ///
-    /// Returns Ok(()) if the request is signed successfully, or an error if
-    /// there is a failure.
-    ///
-    /// # Example
-    ///
-    /// ```ignore
-    /// let mut signing_ctx = SigningContext { ... };
-    /// signer_v1.sign(&mut signing_ctx)?;
-    /// ```
-    ///
-    /// # Note
-    ///
-    /// This method first checks if the signing context has valid credentials
-    /// and a request. It then calls either the auth_header or auth_query
-    /// method based on the auth_method_query flag in the signing context.
+    /// This method first checks if the signing context has valid credentials.
+    /// It then calls either the auth_header or auth_query method based on the
+    /// auth_method_query flag in the signing context.
     fn sign(
         &self,
         ctx: &mut SigningContext,
+        request: &mut RequestMessage,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let Some(credentials) = ctx.credentials.as_ref() {
             if !credentials.has_keys() {
-                return Err("SigningContext.Credentials is empty.".into());
+                return Err(Box::new(ClientError::new("InvalidParameter", "SigningContext.Credentials is empty.")));
             }
         } else {
-            return Err("SigningContext.Credentials is None.".into());
-        }
-        if ctx.request.is_none() {
-            return Err("SigningContext.Request is None.".into());
+            return Err(Box::new(ClientError::new("InvalidParameter", "SigningContext.Credentials is None.")));
         }
 
         if ctx.auth_method_query {
-            self.auth_query(ctx)
+            self.auth_query(ctx, request)
         } else {
-            self.auth_header(ctx)
+            self.auth_header(ctx, request)
         }
     }
 }
@@ -434,7 +310,7 @@ impl Signer for SignerV1 {
 #[cfg(test)]
 mod tests {
     use http::Method;
-    use reqwest::Request;
+    use url::Url;
 
     use super::*;
     use crate::credential::{self, Credentials, CredentialsProvider};
@@ -464,43 +340,28 @@ mod tests {
     async fn test_auth_header_case_1() {
         let cred = get_cred("ak", "sk", &[]).await;
 
-        let mut request = Request::new(
+        let mut request = RequestMessage::new(
             Method::PUT,
-            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com"
-                .parse()
-                .unwrap(),
+            Url::parse("http://examplebucket.oss-cn-hangzhou.aliyuncs.com").unwrap(),
         );
-        request.headers_mut().insert(
-            HTTP_HEADER_CONTENT_MD5,
-            "eB5eJF1ptWaXm4bijSPyxw==".parse().unwrap(),
-        );
-        request
-            .headers_mut()
-            .insert(HTTP_HEADER_CONTENT_TYPE, "text/html".parse().unwrap());
-        request
-            .headers_mut()
-            .insert(OSS_META_AUTHOR_HEADER, "alice".parse().unwrap());
-        request
-            .headers_mut()
-            .insert(OSS_META_MAGIC_HEADER, "abracadabra".parse().unwrap());
-        request.headers_mut().insert(
-            HEADER_OSS_DATE,
-            "Wed, 28 Dec 2022 10:27:41 GMT".parse().unwrap(),
-        );
+        request.insert_header(HTTP_HEADER_CONTENT_MD5, "eB5eJF1ptWaXm4bijSPyxw==");
+        request.insert_header(HTTP_HEADER_CONTENT_TYPE, "text/html");
+        request.insert_header(OSS_META_AUTHOR_HEADER, "alice");
+        request.insert_header(OSS_META_MAGIC_HEADER, "abracadabra");
+        request.insert_header(HEADER_OSS_DATE, "Wed, 28 Dec 2022 10:27:41 GMT");
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
         let sign_time: SystemTime = sign_datetime.into();
         let mut sign_ctx = SigningContext {
             bucket: Some("examplebucket".into()),
             key: Some("nelson".into()),
-            request: request.try_clone().unwrap().into(),
             credentials: cred.into(),
             time: sign_time.into(),
             ..Default::default()
         };
 
         let signer = SignerV1 {};
-        let _ = signer.sign(&mut sign_ctx);
+        let _ = signer.sign(&mut sign_ctx, &mut request);
 
         let sign_to_string = "PUT\neB5eJF1ptWaXm4bijSPyxw==\ntext/html\nWed, 28 Dec 2022 10:27:41 \
                               GMT\nx-oss-date:Wed, 28 Dec 2022 10:27:41 \
@@ -511,14 +372,7 @@ mod tests {
 
         assert_eq!(
             "OSS ak:kSHKmLxlyEAKtZPkJhG9bZb5k7M=",
-            sign_ctx
-                .request
-                .unwrap()
-                .headers()
-                .get(HTTP_HEADER_AUTHORIZATION.to_lowercase())
-                .unwrap()
-                .to_str()
-                .unwrap()
+            request.header(HTTP_HEADER_AUTHORIZATION).unwrap()
         );
     }
 
@@ -526,42 +380,27 @@ mod tests {
     async fn test_auth_header_case_2() {
         let cred = get_cred("ak", "sk", &[]).await;
 
-        let mut request = Request::new(
+        let mut request = RequestMessage::new(
             Method::PUT,
-            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?acl"
-                .parse()
-                .unwrap(),
+            Url::parse("http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?acl").unwrap(),
         );
-        request.headers_mut().insert(
-            HTTP_HEADER_CONTENT_MD5,
-            "eB5eJF1ptWaXm4bijSPyxw==".parse().unwrap(),
-        );
-        request
-            .headers_mut()
-            .insert(HTTP_HEADER_CONTENT_TYPE, "text/html".parse().unwrap());
-        request
-            .headers_mut()
-            .insert(OSS_META_AUTHOR_HEADER, "alice".parse().unwrap());
-        request
-            .headers_mut()
-            .insert(OSS_META_MAGIC_HEADER, "abracadabra".parse().unwrap());
-        request.headers_mut().insert(
-            HEADER_OSS_DATE,
-            "Wed, 28 Dec 2022 10:27:41 GMT".parse().unwrap(),
-        );
+        request.insert_header(HTTP_HEADER_CONTENT_MD5, "eB5eJF1ptWaXm4bijSPyxw==");
+        request.insert_header(HTTP_HEADER_CONTENT_TYPE, "text/html");
+        request.insert_header(OSS_META_AUTHOR_HEADER, "alice");
+        request.insert_header(OSS_META_MAGIC_HEADER, "abracadabra");
+        request.insert_header(HEADER_OSS_DATE, "Wed, 28 Dec 2022 10:27:41 GMT");
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
         let sign_time: SystemTime = sign_datetime.into();
         let mut sign_ctx = SigningContext {
             bucket: Some("examplebucket".into()),
             key: Some("nelson".into()),
-            request: request.try_clone().unwrap().into(),
             credentials: cred.into(),
             time: sign_time.into(),
             ..Default::default()
         };
 
-        let _ = SignerV1 {}.sign(&mut sign_ctx);
+        let _ = SignerV1 {}.sign(&mut sign_ctx, &mut request);
 
         let sign_to_string = "PUT\neB5eJF1ptWaXm4bijSPyxw==\ntext/html\nWed, 28 Dec 2022 10:27:41 \
                               GMT\nx-oss-date:Wed, 28 Dec 2022 10:27:41 \
@@ -571,12 +410,7 @@ mod tests {
         assert_eq!(sign_time, sign_ctx.time.unwrap());
         assert_eq!(
             "OSS ak:/afkugFbmWDQ967j1vr6zygBLQk=",
-            sign_ctx
-                .request
-                .unwrap()
-                .headers()
-                .get(HTTP_HEADER_AUTHORIZATION.to_lowercase())
-                .unwrap()
+            request.header(HTTP_HEADER_AUTHORIZATION).unwrap()
         );
     }
 
@@ -584,29 +418,26 @@ mod tests {
     async fn test_auth_header_case_3() {
         let cred = get_cred("ak", "sk", &[]).await;
 
-        let mut request = Request::new(
+        let mut request = RequestMessage::new(
             Method::GET,
-            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?resourceGroup&non-resousce=null"
-                .parse()
-                .unwrap(),
+            Url::parse(
+                "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?resourceGroup&non-resousce=null",
+            )
+            .unwrap(),
         );
-        request.headers_mut().insert(
-            HEADER_OSS_DATE,
-            "Wed, 28 Dec 2022 10:27:41 GMT".parse().unwrap(),
-        );
+        request.insert_header(HEADER_OSS_DATE, "Wed, 28 Dec 2022 10:27:41 GMT");
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
         let sign_time: SystemTime = sign_datetime.into();
         let sign_ctx = &mut SigningContext {
             bucket: Some("examplebucket".into()),
-            request: request.try_clone().unwrap().into(),
             credentials: cred.into(),
             time: sign_time.into(),
             sub_resource: vec!["resourceGroup".to_string()],
             ..Default::default()
         };
 
-        let _ = SignerV1 {}.sign(sign_ctx);
+        let _ = SignerV1 {}.sign(sign_ctx, &mut request);
 
         let sign_to_string = "GET\n\n\nWed, 28 Dec 2022 10:27:41 GMT\nx-oss-date:Wed, 28 Dec 2022 \
                               10:27:41 GMT\n/examplebucket/?resourceGroup";
@@ -614,13 +445,7 @@ mod tests {
         assert_eq!(sign_time, sign_ctx.time.unwrap());
         assert_eq!(
             "OSS ak:vkQmfuUDyi1uDi3bKt67oemssIs=",
-            sign_ctx
-                .request
-                .as_ref()
-                .unwrap()
-                .headers()
-                .get(HTTP_HEADER_AUTHORIZATION.to_lowercase())
-                .unwrap()
+            request.header(HTTP_HEADER_AUTHORIZATION).unwrap()
         );
     }
 
@@ -628,10 +453,9 @@ mod tests {
     async fn test_auth_query_case_1() {
         let cred = get_cred("ak", "sk", &[]).await;
 
-        let request = Request::new(
+        let mut request = RequestMessage::new(
             Method::GET,
-            "http://bucket.oss-cn-hangzhou.aliyuncs.com/key?versionId=versionId"
-                .parse()
+            Url::parse("http://bucket.oss-cn-hangzhou.aliyuncs.com/key?versionId=versionId")
                 .unwrap(),
         );
 
@@ -640,17 +464,16 @@ mod tests {
         let sign_ctx = &mut SigningContext {
             bucket: Some("bucket".into()),
             key: Some("key".into()),
-            request: request.try_clone().unwrap().into(),
             credentials: cred.into(),
             time: sign_time.into(),
             auth_method_query: true,
             ..Default::default()
         };
 
-        let _ = SignerV1 {}.sign(sign_ctx);
+        let _ = SignerV1 {}.sign(sign_ctx, &mut request);
 
         // http://bucket.oss-cn-hangzhou.aliyuncs.com/key?Expires=1699807420&OSSAccessKeyId=ak&Signature=dcLTea%2BYh9ApirQ8o8dOPqtvJXQ%3D&versionId=versionId
-        let sign_url = sign_ctx.request.as_ref().unwrap().url();
+        let sign_url = &request.uri;
         assert_eq!(
             sign_url.domain().unwrap(),
             "bucket.oss-cn-hangzhou.aliyuncs.com"
@@ -686,10 +509,9 @@ mod tests {
     async fn test_auth_query_case_2() {
         let cred = get_cred("ak", "sk", &["token"]).await;
 
-        let request = Request::new(
+        let mut request = RequestMessage::new(
             Method::GET,
-            "http://bucket.oss-cn-hangzhou.aliyuncs.com/key%2B123?versionId=versionId"
-                .parse()
+            Url::parse("http://bucket.oss-cn-hangzhou.aliyuncs.com/key%2B123?versionId=versionId")
                 .unwrap(),
         );
 
@@ -698,17 +520,16 @@ mod tests {
         let sign_ctx = &mut SigningContext {
             bucket: Some("bucket".into()),
             key: Some("key+123".into()),
-            request: request.try_clone().unwrap().into(),
             credentials: cred.into(),
             time: sign_time.into(),
             auth_method_query: true,
             ..Default::default()
         };
 
-        let _ = SignerV1 {}.sign(sign_ctx);
+        let _ = SignerV1 {}.sign(sign_ctx, &mut request);
 
-        // http://bucket.oss-cn-hangzhou.aliyuncs.com/key%2B123?Expires=1699808204&OSSAccessKeyId=ak&Signature=jzKYRrM5y6Br0dRFPaTGOsbrDhY%3D&security-token=token&versionId=versionI
-        let sign_url = sign_ctx.request.as_ref().unwrap().url();
+        // http://bucket.oss-cn-hangzhou.aliyuncs.com/key%2B123?Expires=1699808204&OSSAccessKeyId=ak&Signature=jzKYRrM5y6Br0dRFPaTGOsbrDhY%3D&security-token=token&versionId=versionId
+        let sign_url = &request.uri;
         assert_eq!(
             sign_url.domain().unwrap(),
             "bucket.oss-cn-hangzhou.aliyuncs.com"
@@ -751,12 +572,16 @@ mod tests {
     #[test]
     fn test_invalid_argument() {
         let signer = SignerV1;
+        let mut request = RequestMessage::new(
+            Method::GET,
+            Url::parse("http://bucket.oss-cn-hangzhou.aliyuncs.com").unwrap(),
+        );
 
         let mut sign_ctx = SigningContext {
             credentials: None,
             ..Default::default()
         };
-        let err = signer.sign(&mut sign_ctx).unwrap_err();
+        let err = signer.sign(&mut sign_ctx, &mut request).unwrap_err();
         assert!(err
             .to_string()
             .contains("SigningContext.Credentials is None"));
@@ -766,17 +591,9 @@ mod tests {
             access_key_secret: "sk".to_string(),
             ..Default::default()
         });
-        let err = signer.sign(&mut sign_ctx).unwrap_err();
+        let err = signer.sign(&mut sign_ctx, &mut request).unwrap_err();
         assert!(err
             .to_string()
             .contains("SigningContext.Credentials is empty"));
-
-        sign_ctx.credentials = Some(Credentials {
-            access_key_id: "ak".to_string(),
-            access_key_secret: "sk".to_string(),
-            ..Default::default()
-        });
-        let err = signer.sign(&mut sign_ctx).unwrap_err();
-        assert!(err.to_string().contains("SigningContext.Request is None"));
     }
 }

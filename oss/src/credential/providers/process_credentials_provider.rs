@@ -1,9 +1,8 @@
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json;
-use wait_timeout::ChildExt;
+use tokio::process::Command;
 
 use crate::credential::{
     new_credentials_fetcher_provider, Credentials, CredentialsFetcher, CredentialsProvider,
@@ -35,52 +34,38 @@ impl ProcessCredentialsProvider {
         }
     }
 
-    /// Executes the process command and returns the output as a byte vector.
-    /// If the command is empty, an error is returned.
-    /// The command is executed with a timeout, and if it succeeds, the output
-    /// is returned. If the command times out, an error is returned.
-
+    /// Executes the process command asynchronously and returns its stdout.
+    /// If the command is empty, an error is returned. The command is run
+    /// under a timeout; on timeout the child is killed and an error returned.
     async fn execute_process(&self) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
         if self.args.is_empty() {
             return Err("Command must not be empty".into());
         }
 
-        // Execute the command with a timeout
-        let mut child = Command::new(if cfg!(target_os = "windows") {
+        let mut command = Command::new(if cfg!(target_os = "windows") {
             "cmd.exe"
         } else {
             "sh"
-        })
-        .arg(if cfg!(target_os = "windows") {
-            "/C"
-        } else {
-            "-c"
-        })
-        .arg(&self.args.join(" "))
-        .envs(std::env::vars())
-        .stdout(Stdio::piped())
-        .spawn()?;
+        });
+        command
+            .arg(if cfg!(target_os = "windows") { "/C" } else { "-c" })
+            .arg(self.args.join(" "))
+            .envs(std::env::vars())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            // Kill the child if the timeout future is dropped.
+            .kill_on_drop(true);
 
-        // Wait for timeout
-        match child
-            .wait_timeout(self.timeout)
-            .expect("Failed to wait for child process")
-        {
-            Some(status) => {
-                if status.success() {
-                    // get success output
-                    let output = child.wait_with_output()?;
+        match tokio::time::timeout(self.timeout, command.output()).await {
+            Ok(Ok(output)) => {
+                if output.status.success() {
                     Ok(output.stdout)
                 } else {
-                    Err(format!("Error running command: {}", status).into())
+                    Err(format!("Error running command: {}", output.status).into())
                 }
             }
-            None => {
-                // Kill timeout process
-                child.kill()?;
-                child.wait()?; // Make sure resources are cleaned up
-                Err("Command timeout".into())
-            }
+            Ok(Err(e)) => Err(e.into()),
+            Err(_) => Err("Command timeout".into()),
         }
     }
 }

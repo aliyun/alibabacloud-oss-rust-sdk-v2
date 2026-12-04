@@ -16,10 +16,6 @@ pub fn modify_request(
         input.parameters.insert(k.clone(), v.clone());
     });
 
-    // if let Some(body_reader) = &mut input.body {
-    //     input.body_content = Some(read_to_string(body_reader.clone())?);
-    // }
-
     for modifier in modifiers {
         modifier(input)?;
     }

@@ -1,4 +1,4 @@
-use crate::SignatureVersionType;
+use crate::SignatureVersion;
 
 pub const MAX_UPLOAD_PARTS: i32 = 10000;
 
@@ -67,6 +67,6 @@ pub const DEFAULT_ENDPOINT_SCHEME: &str = "https";
 
 // Default signature version is v4
 // Assuming `SIGNATURE_VERSION_V4` is defined elsewhere in the code
-pub const DEFAULT_SIGNATURE_VERSION: SignatureVersionType = SignatureVersionType::V4;
+pub const DEFAULT_SIGNATURE_VERSION: SignatureVersion = SignatureVersion::V4;
 
 pub const DEFAULT_CONTENT_TYPE: &str = "application/octet-stream";

@@ -72,7 +72,7 @@ pub mod option_time_rfc2822_serde {
 pub mod bucket_properties_de {
     use serde::{Deserialize, Deserializer};
 
-    use crate::api::bucket::BucketProperties;
+    use crate::models::BucketProperties;
 
     pub fn deserialize<'de, D>(deserializer: D) -> Result<Vec<BucketProperties>, D::Error>
     where
@@ -105,18 +105,5 @@ pub mod acl_grant_de {
         }
 
         Wrapper::deserialize(deserializer).map(|w| w.grant.and_then(|s| s.parse().ok()))
-    }
-}
-
-pub mod xml_escape_str_ser {
-    use serde::Serializer;
-
-    use crate::utils::escape_xml;
-
-    pub fn serialize<S>(s: &str, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        serializer.serialize_str(&escape_xml(s))
     }
 }

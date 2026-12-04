@@ -70,6 +70,18 @@ pub struct ClientError {
     pub err: Box<dyn std::error::Error + Send + Sync>,
 }
 
+impl ClientError {
+    /// Creates a client error with the given code and message. The message
+    /// is also used as the inner error.
+    pub fn new(code: &str, message: &str) -> Self {
+        Self {
+            code: code.to_string(),
+            message: message.to_string(),
+            err: message.to_string().into(),
+        }
+    }
+}
+
 impl fmt::Display for ClientError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "client error: {}, {}", self.message, self.err)
@@ -85,7 +97,7 @@ impl Error for ClientError {
 #[derive(Debug)]
 pub struct OperationError {
     pub name: String,
-    pub err: Box<dyn std::error::Error>,
+    pub err: Box<dyn std::error::Error + Send + Sync>,
 }
 
 impl OperationError {
@@ -108,7 +120,7 @@ impl Error for OperationError {
 
 #[derive(Debug)]
 pub struct DeserializationError {
-    pub err: Box<dyn std::error::Error>,
+    pub err: Box<dyn std::error::Error + Send + Sync>,
     pub snapshot: Vec<u8>,
 }
 
@@ -126,7 +138,7 @@ impl Error for DeserializationError {
 
 #[derive(Debug)]
 pub struct SerializationError {
-    pub err: Box<dyn std::error::Error>,
+    pub err: Box<dyn std::error::Error + Send + Sync>,
 }
 
 impl fmt::Display for SerializationError {
@@ -143,7 +155,7 @@ impl Error for SerializationError {
 
 #[derive(Debug)]
 pub struct CanceledError {
-    pub err: Box<dyn std::error::Error>,
+    pub err: Box<dyn std::error::Error + Send + Sync>,
 }
 
 impl CanceledError {
@@ -164,7 +176,7 @@ impl Error for CanceledError {
     }
 }
 
-pub trait InvalidParamErrorTrait: Error {
+pub trait InvalidParamErrorTrait: Error + Send + Sync {
     fn field(&self) -> String;
     fn set_context(&mut self, context: String);
 }

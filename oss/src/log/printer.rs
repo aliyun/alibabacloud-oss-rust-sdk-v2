@@ -7,7 +7,7 @@ use std::sync::RwLock;
 use super::LogOutput;
 
 /// The `LogPrinter` trait defines the behavior of a log printer.
-pub trait LogPrinter: Any {
+pub trait LogPrinter: Any + Send + Sync {
     /// Prints the log message with the specified format.
     ///
     /// # Arguments
@@ -45,10 +45,7 @@ impl LogPrinter for StandardLogPrinter {
     ///
     /// # Note
     ///
-    /// We use `println!` to print to stdout instead of `std::io::stdout()` to
-    /// avoid too many output during the tests. This is a known issue of rust,
-    /// check [#12309](https://github.com/rust-lang/rust/issues/12309) and
-    /// [#90785](https://github.com/rust-lang/rust/issues/90785) for more.
+    /// We use `println!` to print to stdout.
     fn print(&self, message: &str) {
         let mut output_lock = self
             .output

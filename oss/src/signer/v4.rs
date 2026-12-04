@@ -1,10 +1,9 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::time::SystemTime;
 
 use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
-use http::header::HeaderMap;
 use md5::digest::InvalidLength;
 use sha2::{Digest, Sha256};
 
@@ -14,6 +13,8 @@ use super::{
     ISO8601_DATE_FORMAT, UNSIGNED_PAYLOAD,
 };
 use crate::signer::utils::get_encoded_query_from_str;
+use crate::transport::RequestMessage;
+use crate::ClientError;
 use crate::utils::escape_path;
 use crate::{
     HEADER_OSS_ADDITIONAL_HEADERS, HEADER_OSS_CONTENT_SHA256, HEADER_OSS_CREDENTIAL,
@@ -25,12 +26,12 @@ use crate::{
 fn is_default_signed_header(header: &str) -> bool {
     let lowercase_header = header.to_lowercase();
     lowercase_header.starts_with(HEADER_OSS_PREFIX.to_lowercase().as_str())
-        || lowercase_header.to_lowercase() == HTTP_HEADER_CONTENT_TYPE.to_lowercase()
-        || lowercase_header.to_lowercase() == HTTP_HEADER_CONTENT_MD5.to_lowercase()
+        || lowercase_header == HTTP_HEADER_CONTENT_TYPE.to_lowercase()
+        || lowercase_header == HTTP_HEADER_CONTENT_MD5.to_lowercase()
 }
 
 fn get_common_additional_headers<'a>(
-    headers: &HeaderMap,
+    headers: &HashMap<String, String>,
     additional_headers: &'a [&'a str],
 ) -> Vec<String> {
     let mut keys = Vec::new();
@@ -61,9 +62,12 @@ impl SignerV4 {
         )
     }
 
-    fn calc_canonical_request(&self, ctx: &SigningContext, additional_headers: &[&str]) -> String {
-        let request = ctx.request.as_ref().expect("Request is None");
-
+    fn calc_canonical_request(
+        &self,
+        ctx: &SigningContext,
+        request: &RequestMessage,
+        additional_headers: &[&str],
+    ) -> String {
         // Canonical URI
         let mut uri = "/".to_string();
         if let Some(bucket) = ctx.bucket.as_ref() {
@@ -75,7 +79,7 @@ impl SignerV4 {
         let canonical_uri = escape_path(&uri, false);
 
         // Canonical Query
-        let query_str = request.url().query().unwrap_or_default();
+        let query_str = request.uri.query().unwrap_or_default();
         let query = get_encoded_query_from_str(query_str);
         let mut keys: Vec<&String> = query.keys().collect();
         keys.sort();
@@ -99,13 +103,10 @@ impl SignerV4 {
             add_headers_set.insert(k.to_lowercase());
         }
         let mut headers = Vec::<(String, String)>::new();
-        for (k, v) in request.headers().iter() {
-            let lowercase_k = k.as_str().to_lowercase();
+        for (k, v) in request.headers.iter() {
+            let lowercase_k = k.to_lowercase();
             if is_default_signed_header(&lowercase_k) || add_headers_set.contains(&lowercase_k) {
-                headers.push((
-                    lowercase_k,
-                    v.to_str().expect("Non-ASCII chars found").to_string(),
-                ));
+                headers.push((lowercase_k, v.clone()));
             }
         }
         headers.sort_by(|a, b| a.0.cmp(&b.0));
@@ -119,14 +120,13 @@ impl SignerV4 {
 
         // Hashed Payload
         let hash_payload = request
-            .headers()
-            .get(HEADER_OSS_CONTENT_SHA256)
-            .map(|v| v.to_str().expect("None-ASCII chars found").to_string())
-            .unwrap_or_else(|| UNSIGNED_PAYLOAD.to_string());
+            .header(HEADER_OSS_CONTENT_SHA256)
+            .unwrap_or(UNSIGNED_PAYLOAD)
+            .to_string();
 
         format!(
             "{}\n{}\n{}\n{}\n{}\n{}",
-            request.method(),
+            request.method,
             canonical_uri,
             canonical_query,
             canonical_headers,
@@ -174,35 +174,27 @@ impl SignerV4 {
     fn auth_header(
         &self,
         ctx: &mut SigningContext,
+        request: &mut RequestMessage,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let request = ctx.request.as_mut().ok_or("Request is None")?;
-        let cred = ctx.credentials.as_ref().ok_or("Credentials is None")?;
+        let cred = ctx.credentials.as_ref().ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
         // Date
         if ctx.time.is_none() {
             ctx.time = Some(SystemTime::now() + ctx.clock_offset);
         }
-        let utc_datetime: DateTime<Utc> = ctx.time.ok_or("Time is None")?.into();
+        let utc_datetime: DateTime<Utc> = ctx.time.ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?.into();
         let datetime = utc_datetime.format(ISO8601_DATETIME_FORMAT).to_string();
         let date = utc_datetime.format(ISO8601_DATE_FORMAT).to_string();
-        request
-            .headers_mut()
-            .insert(HEADER_OSS_DATE, datetime.parse()?);
-        request
-            .headers_mut()
-            .insert(HTTP_HEADER_DATE, utc_datetime.to_rfc2822().parse()?);
+        request.insert_header(HEADER_OSS_DATE, datetime.clone());
+        request.insert_header(HTTP_HEADER_DATE, utc_datetime.to_rfc2822());
 
         // Credentials information
         if !cred.security_token.is_empty() {
-            request
-                .headers_mut()
-                .insert(HEADER_OSS_SECURITY_TOKEN, cred.security_token.parse()?);
+            request.insert_header(HEADER_OSS_SECURITY_TOKEN, cred.security_token.clone());
         }
 
         // Other Headers
-        request
-            .headers_mut()
-            .insert(HEADER_OSS_CONTENT_SHA256, UNSIGNED_PAYLOAD.parse()?);
+        request.insert_header(HEADER_OSS_CONTENT_SHA256, UNSIGNED_PAYLOAD);
 
         // Scope
         let region = ctx.region.as_deref().unwrap_or_default();
@@ -215,11 +207,12 @@ impl SignerV4 {
             .map(|s| s.as_str())
             .collect::<Vec<&str>>();
         let additional_headers =
-            get_common_additional_headers(request.headers(), &additional_headers);
+            get_common_additional_headers(&request.headers, &additional_headers);
 
         // CanonicalRequest
         let canonical_request = self.calc_canonical_request(
             ctx,
+            request,
             &additional_headers
                 .iter()
                 .map(AsRef::as_ref)
@@ -250,11 +243,7 @@ impl SignerV4 {
             "{} Credential={}/{},{}Signature={}",
             ALGORITHM_V4, cred.access_key_id, scope, additional_headers_str, signature
         );
-        ctx.request
-            .as_mut()
-            .unwrap()
-            .headers_mut()
-            .insert(HTTP_HEADER_AUTHORIZATION, authorization.parse()?);
+        request.insert_header(HTTP_HEADER_AUTHORIZATION, authorization);
 
         Ok(())
     }
@@ -262,9 +251,12 @@ impl SignerV4 {
     fn auth_query(
         &self,
         signing_ctx: &mut SigningContext,
+        request: &mut RequestMessage,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let request = &mut signing_ctx.request.as_mut().unwrap();
-        let cred = &signing_ctx.credentials.as_ref().unwrap();
+        let cred = signing_ctx
+            .credentials
+            .as_ref()
+            .ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
         let datetime_now = if signing_ctx.sign_time.is_none() {
             Utc::now()
@@ -295,10 +287,10 @@ impl SignerV4 {
             .map(|s| s.as_str())
             .collect::<Vec<&str>>();
         let additional_headers =
-            get_common_additional_headers(request.headers(), &additional_headers);
+            get_common_additional_headers(&request.headers, &additional_headers);
 
         // Credentials information
-        let mut query = get_decoded_query_from_str(request.url().query().unwrap());
+        let mut query = get_decoded_query_from_str(request.uri.query().unwrap_or_default());
         if !cred.security_token.is_empty() {
             query.insert(
                 HEADER_OSS_SECURITY_TOKEN.to_lowercase(),
@@ -322,11 +314,12 @@ impl SignerV4 {
             );
         }
 
-        set_query(signing_ctx.request.as_mut().unwrap(), &query);
+        set_query(&mut request.uri, &query);
 
         // CanonicalRequest
         let canonical_request = self.calc_canonical_request(
             signing_ctx,
+            request,
             &additional_headers
                 .iter()
                 .map(AsRef::as_ref)
@@ -349,21 +342,7 @@ impl SignerV4 {
         // Authorization Query
         query.insert(HEADER_OSS_SIGNATURE.to_lowercase(), signature);
 
-        signing_ctx.request.as_mut().unwrap().url_mut().set_query(
-            query
-                .iter()
-                .map(|(k, v)| {
-                    if !v.is_empty() {
-                        format!("{}={}", k, v)
-                    } else {
-                        k.to_string()
-                    }
-                })
-                .collect::<Vec<String>>()
-                .join("&")
-                .as_str()
-                .into(),
-        );
+        set_query(&mut request.uri, &query);
 
         Ok(())
     }
@@ -377,6 +356,7 @@ impl Signer for SignerV4 {
     fn sign(
         &self,
         signing_ctx: &mut SigningContext,
+        request: &mut RequestMessage,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if signing_ctx
             .credentials
@@ -384,16 +364,13 @@ impl Signer for SignerV4 {
             .and_then(|credentials| credentials.has_keys().then_some(()))
             .is_none()
         {
-            return Err("SigningContext.Credentials is null or empty.".into());
-        }
-        if signing_ctx.request.is_none() {
-            return Err("SigningContext.Request is null.".into());
+            return Err(Box::new(ClientError::new("InvalidParameter", "SigningContext.Credentials is null or empty.")));
         }
 
         if signing_ctx.auth_method_query {
-            self.auth_query(signing_ctx)
+            self.auth_query(signing_ctx, request)
         } else {
-            self.auth_header(signing_ctx)
+            self.auth_header(signing_ctx, request)
         }
     }
 }
@@ -403,11 +380,11 @@ mod tests {
     use std::time::{Duration, UNIX_EPOCH};
 
     use http::Method;
-    use reqwest::Request;
+    use url::Url;
 
     use super::*;
     use crate::credential::{self, Credentials, CredentialsProvider};
-    use crate::signer::utils::{get_query, set_query};
+    use crate::signer::utils::get_query;
     use crate::*;
 
     async fn get_cred(id: &str, secret: &str, tokens: &[&str]) -> Credentials {
@@ -415,41 +392,40 @@ mod tests {
         credentials_provider.get_credentials().await.unwrap()
     }
 
+    fn build_request() -> RequestMessage {
+        let mut request = RequestMessage::new(
+            Method::PUT,
+            Url::parse("http://bucket.oss-cn-hangzhou.aliyuncs.com").unwrap(),
+        );
+        request.insert_header("x-oss-head1", "value");
+        request.insert_header("abc", "value");
+        request.insert_header("ZAbc", "value");
+        request.insert_header("XYZ", "value");
+        request.insert_header(HTTP_HEADER_CONTENT_TYPE, "text/plain");
+        request.insert_header(HEADER_OSS_CONTENT_SHA256, "UNSIGNED-PAYLOAD");
+        request
+    }
+
+    fn add_test_queries(request: &mut RequestMessage) {
+        let mut query = get_query(&request.uri);
+        query.insert("param1".into(), "value1".into());
+        query.insert("+param1".into(), "value3".into());
+        query.insert("|param1".into(), "value4".into());
+        query.insert("+param2".into(), "".into());
+        query.insert("|param2".into(), "".into());
+        query.insert("param2".into(), "".into());
+        set_query(&mut request.uri, &query);
+    }
+
     #[tokio::test]
     async fn test_v4_auth_header() {
         let cred = get_cred("ak", "sk", &[]).await;
-
-        let mut request = Request::new(
-            Method::PUT,
-            "http://bucket.oss-cn-hangzhou.aliyuncs.com"
-                .parse()
-                .unwrap(),
-        );
-        request
-            .headers_mut()
-            .insert("x-oss-head1", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("abc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("ZAbc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("XYZ", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert(HTTP_HEADER_CONTENT_TYPE, "text/plain".parse().unwrap());
-        request.headers_mut().insert(
-            HEADER_OSS_CONTENT_SHA256,
-            "UNSIGNED-PAYLOAD".parse().unwrap(),
-        );
+        let mut request = build_request();
 
         let sign_time = UNIX_EPOCH + Duration::from_secs(1702743657);
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
-            request: request.into(),
             credentials: cred.into(),
             product: Some("oss".into()),
             region: Some("cn-hangzhou".into()),
@@ -457,69 +433,26 @@ mod tests {
             ..Default::default()
         };
 
-        let mut query = get_query(sign_ctx.request.as_ref().unwrap());
-        query.insert("param1".into(), "value1".into());
-        query.insert("+param1".into(), "value3".into());
-        query.insert("|param1".into(), "value4".into());
-        query.insert("+param2".into(), "".into());
-        query.insert("|param2".into(), "".into());
-        query.insert("param2".into(), "".into());
-        set_query(sign_ctx.request.as_mut().unwrap(), &query);
+        add_test_queries(&mut request);
 
-        let _ = SignerV4 {}.sign(&mut sign_ctx);
+        let _ = SignerV4 {}.sign(&mut sign_ctx, &mut request);
 
         let auth_pat = "OSS4-HMAC-SHA256 \
                         Credential=ak/20231216/cn-hangzhou/oss/aliyun_v4_request,\
                         Signature=e21d18daa82167720f9b1047ae7e7f1ce7cb77a31e8203a7d5f4624fa0284afe";
 
-        assert_eq!(
-            auth_pat,
-            sign_ctx
-                .request
-                .unwrap()
-                .headers()
-                .get(HTTP_HEADER_AUTHORIZATION)
-                .unwrap()
-                .to_str()
-                .unwrap()
-        );
+        assert_eq!(auth_pat, request.header(HTTP_HEADER_AUTHORIZATION).unwrap());
     }
 
     #[tokio::test]
     async fn test_v4_auth_header_token() {
         let cred = get_cred("ak", "sk", &["token"]).await;
-
-        let mut request = Request::new(
-            Method::PUT,
-            "http://bucket.oss-cn-hangzhou.aliyuncs.com"
-                .parse()
-                .unwrap(),
-        );
-        request
-            .headers_mut()
-            .insert("x-oss-head1", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("abc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("ZAbc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("XYZ", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert(HTTP_HEADER_CONTENT_TYPE, "text/plain".parse().unwrap());
-        request.headers_mut().insert(
-            HEADER_OSS_CONTENT_SHA256,
-            "UNSIGNED-PAYLOAD".parse().unwrap(),
-        );
+        let mut request = build_request();
 
         let sign_time = UNIX_EPOCH + Duration::from_secs(1702784856);
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
-            request: request.into(),
             credentials: cred.into(),
             product: Some("oss".into()),
             region: Some("cn-hangzhou".into()),
@@ -527,69 +460,26 @@ mod tests {
             ..Default::default()
         };
 
-        let mut query = get_query(sign_ctx.request.as_ref().unwrap());
-        query.insert("param1".into(), "value1".into());
-        query.insert("+param1".into(), "value3".into());
-        query.insert("|param1".into(), "value4".into());
-        query.insert("+param2".into(), "".into());
-        query.insert("|param2".into(), "".into());
-        query.insert("param2".into(), "".into());
-        set_query(sign_ctx.request.as_mut().unwrap(), &query);
+        add_test_queries(&mut request);
 
-        let _ = SignerV4 {}.sign(&mut sign_ctx);
+        let _ = SignerV4 {}.sign(&mut sign_ctx, &mut request);
 
         let auth_pat = "OSS4-HMAC-SHA256 \
                         Credential=ak/20231217/cn-hangzhou/oss/aliyun_v4_request,\
                         Signature=b94a3f999cf85bcdc00d332fbd3734ba03e48382c36fa4d5af5df817395bd9ea";
 
-        assert_eq!(
-            auth_pat,
-            sign_ctx
-                .request
-                .unwrap()
-                .headers()
-                .get(HTTP_HEADER_AUTHORIZATION)
-                .unwrap()
-                .to_str()
-                .unwrap()
-        );
+        assert_eq!(auth_pat, request.header(HTTP_HEADER_AUTHORIZATION).unwrap());
     }
 
     #[tokio::test]
     async fn test_v4_auth_header_with_additional_headers_case_1() {
         let cred = get_cred("ak", "sk", &[]).await;
-
-        let mut request = Request::new(
-            Method::PUT,
-            "http://bucket.oss-cn-hangzhou.aliyuncs.com"
-                .parse()
-                .unwrap(),
-        );
-        request
-            .headers_mut()
-            .insert("x-oss-head1", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("abc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("ZAbc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("XYZ", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert(HTTP_HEADER_CONTENT_TYPE, "text/plain".parse().unwrap());
-        request.headers_mut().insert(
-            HEADER_OSS_CONTENT_SHA256,
-            "UNSIGNED-PAYLOAD".parse().unwrap(),
-        );
+        let mut request = build_request();
 
         let sign_time = UNIX_EPOCH + Duration::from_secs(1702747512);
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
-            request: request.into(),
             credentials: cred.into(),
             product: Some("oss".into()),
             region: Some("cn-hangzhou".into()),
@@ -598,70 +488,27 @@ mod tests {
             ..Default::default()
         };
 
-        let mut query = get_query(sign_ctx.request.as_ref().unwrap());
-        query.insert("param1".into(), "value1".into());
-        query.insert("+param1".into(), "value3".into());
-        query.insert("|param1".into(), "value4".into());
-        query.insert("+param2".into(), "".into());
-        query.insert("|param2".into(), "".into());
-        query.insert("param2".into(), "".into());
-        set_query(sign_ctx.request.as_mut().unwrap(), &query);
+        add_test_queries(&mut request);
 
-        let _ = SignerV4 {}.sign(&mut sign_ctx);
+        let _ = SignerV4 {}.sign(&mut sign_ctx, &mut request);
 
         let auth_pat = "OSS4-HMAC-SHA256 \
                         Credential=ak/20231216/cn-hangzhou/oss/aliyun_v4_request,\
                         AdditionalHeaders=abc;zabc,\
                         Signature=4a4183c187c07c8947db7620deb0a6b38d9fbdd34187b6dbaccb316fa251212f";
 
-        assert_eq!(
-            auth_pat,
-            sign_ctx
-                .request
-                .unwrap()
-                .headers()
-                .get(HTTP_HEADER_AUTHORIZATION)
-                .unwrap()
-                .to_str()
-                .unwrap()
-        );
+        assert_eq!(auth_pat, request.header(HTTP_HEADER_AUTHORIZATION).unwrap());
     }
 
     #[tokio::test]
     async fn test_v4_auth_header_with_additional_headers_case_2() {
         let cred = get_cred("ak", "sk", &[]).await;
-
-        let mut request = Request::new(
-            Method::PUT,
-            "http://bucket.oss-cn-hangzhou.aliyuncs.com"
-                .parse()
-                .unwrap(),
-        );
-        request
-            .headers_mut()
-            .insert("x-oss-head1", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("abc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("ZAbc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("XYZ", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert(HTTP_HEADER_CONTENT_TYPE, "text/plain".parse().unwrap());
-        request.headers_mut().insert(
-            HEADER_OSS_CONTENT_SHA256,
-            "UNSIGNED-PAYLOAD".parse().unwrap(),
-        );
+        let mut request = build_request();
 
         let sign_time = UNIX_EPOCH + Duration::from_secs(1702747512);
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
-            request: request.into(),
             credentials: cred.into(),
             product: Some("oss".into()),
             region: Some("cn-hangzhou".into()),
@@ -675,68 +522,41 @@ mod tests {
             ..Default::default()
         };
 
-        let mut query = get_query(sign_ctx.request.as_ref().unwrap());
-        query.insert("param1".into(), "value1".into());
-        query.insert("+param1".into(), "value3".into());
-        query.insert("|param1".into(), "value4".into());
-        query.insert("+param2".into(), "".into());
-        query.insert("|param2".into(), "".into());
-        query.insert("param2".into(), "".into());
-        set_query(sign_ctx.request.as_mut().unwrap(), &query);
+        add_test_queries(&mut request);
 
-        let _ = SignerV4 {}.sign(&mut sign_ctx);
+        let _ = SignerV4 {}.sign(&mut sign_ctx, &mut request);
 
         let auth_pat = "OSS4-HMAC-SHA256 \
                         Credential=ak/20231216/cn-hangzhou/oss/aliyun_v4_request,\
                         AdditionalHeaders=abc;zabc,\
                         Signature=4a4183c187c07c8947db7620deb0a6b38d9fbdd34187b6dbaccb316fa251212f";
 
-        assert_eq!(
-            auth_pat,
-            sign_ctx
-                .request
-                .unwrap()
-                .headers()
-                .get(HTTP_HEADER_AUTHORIZATION)
-                .unwrap()
-                .to_str()
-                .unwrap()
+        assert_eq!(auth_pat, request.header(HTTP_HEADER_AUTHORIZATION).unwrap());
+    }
+
+    fn build_query_request() -> RequestMessage {
+        let mut request = RequestMessage::new(
+            Method::PUT,
+            Url::parse("http://bucket.oss-cn-hangzhou.aliyuncs.com").unwrap(),
         );
+        request.insert_header("x-oss-head1", "value");
+        request.insert_header("abc", "value");
+        request.insert_header("ZAbc", "value");
+        request.insert_header("XYZ", "value");
+        request.insert_header(HTTP_HEADER_CONTENT_TYPE, "application/octet-stream");
+        request
     }
 
     #[tokio::test]
     async fn test_v4_auth_query() {
         let cred = get_cred("ak", "sk", &[]).await;
-
-        let mut request = Request::new(
-            Method::PUT,
-            "http://bucket.oss-cn-hangzhou.aliyuncs.com"
-                .parse()
-                .unwrap(),
-        );
-        request
-            .headers_mut()
-            .insert("x-oss-head1", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("abc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("ZAbc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("XYZ", "value".parse().unwrap());
-        request.headers_mut().insert(
-            HTTP_HEADER_CONTENT_TYPE,
-            "application/octet-stream".parse().unwrap(),
-        );
+        let mut request = build_query_request();
 
         let time = UNIX_EPOCH + Duration::from_secs(1702782276);
         let sign_time = UNIX_EPOCH + Duration::from_secs(1702781677);
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
-            request: request.into(),
             credentials: cred.into(),
             product: Some("oss".into()),
             region: Some("cn-hangzhou".into()),
@@ -746,18 +566,11 @@ mod tests {
             ..Default::default()
         };
 
-        let mut query = get_query(sign_ctx.request.as_ref().unwrap());
-        query.insert("param1".into(), "value1".into());
-        query.insert("+param1".into(), "value3".into());
-        query.insert("|param1".into(), "value4".into());
-        query.insert("+param2".into(), "".into());
-        query.insert("|param2".into(), "".into());
-        query.insert("param2".into(), "".into());
-        set_query(sign_ctx.request.as_mut().unwrap(), &query);
+        add_test_queries(&mut request);
 
-        let _ = SignerV4 {}.sign(&mut sign_ctx);
+        let _ = SignerV4 {}.sign(&mut sign_ctx, &mut request);
 
-        let sign_url = sign_ctx.request.as_ref().unwrap().url();
+        let sign_url = &request.uri;
         assert_eq!(
             sign_url
                 .query_pairs()
@@ -803,36 +616,13 @@ mod tests {
     #[tokio::test]
     async fn test_v4_auth_query_with_additional_headers_case_1() {
         let cred = get_cred("ak", "sk", &[]).await;
-
-        let mut request = Request::new(
-            Method::PUT,
-            "http://bucket.oss-cn-hangzhou.aliyuncs.com"
-                .parse()
-                .unwrap(),
-        );
-        request
-            .headers_mut()
-            .insert("x-oss-head1", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("abc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("ZAbc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("XYZ", "value".parse().unwrap());
-        request.headers_mut().insert(
-            HTTP_HEADER_CONTENT_TYPE,
-            "application/octet-stream".parse().unwrap(),
-        );
+        let mut request = build_query_request();
 
         let time = UNIX_EPOCH + Duration::from_secs(1702784408);
         let sign_time = UNIX_EPOCH + Duration::from_secs(1702783809);
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
-            request: request.into(),
             credentials: cred.into(),
             product: Some("oss".into()),
             region: Some("cn-hangzhou".into()),
@@ -843,21 +633,11 @@ mod tests {
             ..Default::default()
         };
 
-        let mut query = get_query(sign_ctx.request.as_ref().unwrap());
-        query.insert("param1".into(), "value1".into());
-        query.insert("+param1".into(), "value3".into());
-        query.insert("|param1".into(), "value4".into());
-        query.insert("+param2".into(), "".into());
-        query.insert("|param2".into(), "".into());
-        query.insert("param2".into(), "".into());
-        set_query(sign_ctx.request.as_mut().unwrap(), &query);
+        add_test_queries(&mut request);
 
-        let _ = SignerV4 {}.sign(&mut sign_ctx);
+        let _ = SignerV4 {}.sign(&mut sign_ctx, &mut request);
 
-        let sign_url = sign_ctx.request.as_ref().unwrap().url();
-
-        print!("{:?}", sign_url.query_pairs().collect::<Vec<_>>());
-
+        let sign_url = &request.uri;
         assert_eq!(
             sign_url
                 .query_pairs()
@@ -911,36 +691,13 @@ mod tests {
     #[tokio::test]
     async fn test_v4_auth_query_with_additional_headers_case_2() {
         let cred = get_cred("ak", "sk", &[]).await;
-
-        let mut request = Request::new(
-            Method::PUT,
-            "http://bucket.oss-cn-hangzhou.aliyuncs.com"
-                .parse()
-                .unwrap(),
-        );
-        request
-            .headers_mut()
-            .insert("x-oss-head1", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("abc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("ZAbc", "value".parse().unwrap());
-        request
-            .headers_mut()
-            .insert("XYZ", "value".parse().unwrap());
-        request.headers_mut().insert(
-            HTTP_HEADER_CONTENT_TYPE,
-            "application/octet-stream".parse().unwrap(),
-        );
+        let mut request = build_query_request();
 
         let time = UNIX_EPOCH + Duration::from_secs(1702784408);
         let sign_time = UNIX_EPOCH + Duration::from_secs(1702783809);
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
-            request: request.into(),
             credentials: cred.into(),
             product: Some("oss".into()),
             region: Some("cn-hangzhou".into()),
@@ -956,18 +713,11 @@ mod tests {
             ..Default::default()
         };
 
-        let mut query = get_query(sign_ctx.request.as_ref().unwrap());
-        query.insert("param1".into(), "value1".into());
-        query.insert("+param1".into(), "value3".into());
-        query.insert("|param1".into(), "value4".into());
-        query.insert("+param2".into(), "".into());
-        query.insert("|param2".into(), "".into());
-        query.insert("param2".into(), "".into());
-        set_query(sign_ctx.request.as_mut().unwrap(), &query);
+        add_test_queries(&mut request);
 
-        let _ = SignerV4 {}.sign(&mut sign_ctx);
+        let _ = SignerV4 {}.sign(&mut sign_ctx, &mut request);
 
-        let sign_url = sign_ctx.request.as_ref().unwrap().url();
+        let sign_url = &request.uri;
         assert_eq!(
             sign_url
                 .query_pairs()

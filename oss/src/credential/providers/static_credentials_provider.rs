@@ -1,14 +1,12 @@
 use crate::credential::{Credentials, CredentialsProvider};
 
-/// Struct equivalent to the StaticCredentialsProvider in Go
+/// A credentials provider that returns static credentials.
 pub struct StaticCredentialsProvider {
     credentials: Credentials,
 }
 
 impl StaticCredentialsProvider {
-    /// Function to create a new StaticCredentialsProvider. Rust does not
-    /// support variadic parameters similar to Go, so we use Option to
-    /// handle the optional token.
+    /// Creates a new StaticCredentialsProvider.
     ///
     /// # Arguments
     ///

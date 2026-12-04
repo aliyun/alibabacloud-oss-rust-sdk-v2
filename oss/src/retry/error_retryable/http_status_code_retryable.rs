@@ -13,13 +13,14 @@ impl ErrorRetryable for HTTPStatusCodeRetryable {
     fn is_error_retryable(&self, err: &(dyn std::error::Error + 'static)) -> bool {
         if let Some(http_error) = err.downcast_ref::<reqwest::Error>() {
             if let Some(status) = http_error.status() {
-                RETRY_ERROR_CODES.contains(&status)
-            } else {
-                false
+                return RETRY_ERROR_CODES.contains(&status);
             }
-        } else {
-            false
         }
+        // Service errors carry the HTTP status code of the error response.
+        if let Some(service_error) = err.downcast_ref::<crate::ServiceError>() {
+            return RETRY_ERROR_CODES.contains(&service_error.status_code);
+        }
+        false
     }
 }
 
@@ -48,5 +49,25 @@ mod tests {
         let retryable = HTTPStatusCodeRetryable;
         let err = std::io::Error::new(std::io::ErrorKind::Other, "Some error");
         assert!(!retryable.is_error_retryable(&err));
+    }
+
+    #[test]
+    fn test_is_error_retryable_with_service_error() {
+        let retryable = HTTPStatusCodeRetryable;
+        let mut service_error = crate::ServiceError {
+            code: "Throttling".to_string(),
+            message: String::new(),
+            request_id: String::new(),
+            ec: String::new(),
+            status_code: http::StatusCode::TOO_MANY_REQUESTS,
+            snapshot: Vec::new(),
+            timestamp: None,
+            request_target: String::new(),
+            headers: http::HeaderMap::new(),
+        };
+        assert!(retryable.is_error_retryable(&service_error));
+
+        service_error.status_code = http::StatusCode::NOT_FOUND;
+        assert!(!retryable.is_error_retryable(&service_error));
     }
 }

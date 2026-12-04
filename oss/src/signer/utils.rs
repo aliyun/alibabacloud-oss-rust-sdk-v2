@@ -1,7 +1,9 @@
 use std::collections::HashMap;
 
-pub fn get_query(request: &reqwest::Request) -> HashMap<String, String> {
-    request.url().query_pairs().into_owned().collect()
+use url::Url;
+
+pub fn get_query(uri: &Url) -> HashMap<String, String> {
+    uri.query_pairs().into_owned().collect()
 }
 
 // TODO impl trait for url query
@@ -41,8 +43,8 @@ pub fn get_encoded_query_from_str(query: &str) -> HashMap<String, String> {
     params
 }
 
-pub fn set_query(request: &mut reqwest::Request, query: &HashMap<String, String>) {
-    request.url_mut().set_query(
+pub fn set_query(uri: &mut Url, query: &HashMap<String, String>) {
+    uri.set_query(
         query
             .iter()
             .map(|(k, v)| {

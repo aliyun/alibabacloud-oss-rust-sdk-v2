@@ -1,37 +1,47 @@
 use std::any::{Any, TypeId};
-use std::rc::Rc;
-use std::time::SystemTime;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
-use reqwest::Response;
+use url::Url;
 
-use super::{apply_operation_metadata, apply_operation_opt, Client, ClientOptions, OssResponse};
+use super::internal::{ExecuteContext, ResponseHandler};
+use super::{
+    apply_operation_metadata, apply_operation_opt, try_convert_service_error, Client, ClientOptions,
+};
 use crate::credential::AnonymousCredentialsProvider;
 use crate::retry::DEFAULT_MAX_ATTEMPTS;
 use crate::signer::{SigningContext, SIGN_TIME, SUB_RESOURCE};
-use crate::utils::{build_url, header_map_to_hash_map, is_valid_endpoint, sleep_with_context};
-use crate::{AuthMethodType, OperationInput, OperationMetadata, OperationOutput, ServiceError, ClientError, HEADER_OSS_DATE, HTTP_HEADER_USER_AGENT, BodyStream, BodyContent};
+use crate::transport::RequestMessage;
+use crate::utils::{build_url, is_valid_endpoint};
+use crate::{
+    AuthMethod, ClientError, OperationInput, OperationMetadata, OperationOutput,
+    HEADER_OSS_DATE, HTTP_HEADER_USER_AGENT,
+};
+
+/// The result of presigning a request: a URL carrying the signature in query
+/// parameters, valid until `expiration`.
+pub struct PresignResult {
+    pub url: Url,
+    pub method: http::Method,
+    pub expiration: Option<SystemTime>,
+    pub signed_headers: HashMap<String, String>,
+}
 
 impl Client {
     /// Invokes an operation on the Alibaba Cloud OSS service.
     ///
-    /// This method takes an [OperationInput] object and a vector of closure
-    /// functions that modify the [ClientOptions] for the operation. It
-    /// sends an HTTP request to the OSS service with the specified input
-    /// and options, and returns the operation output or an error.
+    /// Builds the request message and execute context from the operation
+    /// input, then runs them through the executor stack
+    /// (Retryer -> Signer -> ResponseChecker -> Transport).
     ///
     /// # Arguments
     ///
     /// * `input` - The [OperationInput] object containing the input parameters
     ///   for the operation.
-    /// * `option_modifiers` - A vector of closure functions that modify the
+    /// * `option_modifiers` - A vector of functions that modify the
     ///   [ClientOptions] for the operation.
-    ///
-    /// # Returns
-    ///
-    /// Returns a `Result` containing the [OperationOutput] if the operation is
-    /// successful, or a `Box<dyn std::error::Error + Send + Sync>` if an
-    /// error occurs.
     #[allow(clippy::type_complexity)]
     pub(crate) async fn invoke_operation_inner(
         &self,
@@ -40,167 +50,184 @@ impl Client {
     ) -> Result<OperationOutput, Box<dyn std::error::Error + Send + Sync>> {
         let logger = self.inner_options.logger.as_ref().expect("Logger not set");
 
-        // 提前获取需要在后面使用的值，避免在移动input后访问
         let input_op_name = input.op_name.clone();
         let input_bucket = input.bucket.clone();
         let input_key = input.key.clone();
 
         logger.info(
             format!(
-                "InvokeOperation Start\ninput: {:#?}\nOpName: {}\nBucket: {:#?}\nKey: {:#?}",
-                input, input_op_name, input_bucket, input_key
+                "InvokeOperation Start\nOpName: {}\nBucket: {:#?}\nKey: {:#?}",
+                input_op_name, input_bucket, input_key
             )
             .as_str(),
         );
 
         let mut options = self.options.clone();
         let mut modified_options = ClientOptions::default();
-
         for option_modifier in option_modifiers {
             option_modifier(&mut modified_options);
         }
-
         apply_operation_opt(&mut options, &modified_options);
-        apply_operation_metadata(&input, &mut options);  // 使用 &input 而不是 input
-        // apply_operation_context()
 
-        let request_result = self.send_request(input, Some(&options)).await;  // 传递所有权给send_request
+        let input_clone = input.clone();
+        let (mut request, mut context) =
+            self.build_request_context(input, &options, &modified_options)?;
+
+        let result = self.execute_stack.execute(&mut request, &mut context).await;
 
         logger.info(
             format!(
-                "InvokeOperation End\ninput_op_name: {}\ninput_bucket: {:#?}\ninput_key: {:#?}\nResult<Output, Err>: {:#?}",
-                input_op_name,  // 使用预先保存的值
-                input_bucket,   // 使用预先保存的值
-                input_key,      // 使用预先保存的值
-                request_result.as_ref()
+                "InvokeOperation End\nOpName: {}\nBucket: {:#?}\nKey: {:#?}\nResult: {:#?}",
+                input_op_name,
+                input_bucket,
+                input_key,
+                result.as_ref().map(|_| "Ok").map_err(|e| e.to_string())
             )
             .as_str(),
         );
 
-        request_result
+        let mut response = result?;
+        let body = response.into_body_stream();
+        Ok(OperationOutput {
+            input: Some(input_clone),
+            status: response.status,
+            headers: response.headers,
+            body,
+            op_metadata: OperationMetadata::default(),
+        })
     }
 
-    /// Asynchronously sends a request to a specified endpoint.
-    ///
-    /// # Arguments
-    ///
-    /// * `&self` - A reference to the current instance of the class.
-    /// * `input` - A reference to an instance of [OperationInput] which
-    ///   contains the details of the operation to be performed.
-    /// * `options` - An optional reference to [ClientOptions] which contains
-    ///   additional options for the client.
-    async fn send_request(
+    /// Presigns the operation input, returning a URL with the signature in
+    /// query parameters. The request is signed directly without going through
+    /// the executor stack (no retry, no transport).
+    #[allow(dead_code)]
+    pub(crate) async fn presign_inner(
         &self,
-        input: OperationInput,  // 接收所有权
-        options: Option<&ClientOptions>,
-    ) -> Result<OperationOutput, Box<dyn std::error::Error + Send + Sync>> {
-        let logger = self.inner_options.logger.as_ref().expect("Logger not set");
+        input: OperationInput,
+        expiration: Option<SystemTime>,
+    ) -> Result<PresignResult, Box<dyn std::error::Error + Send + Sync>> {
+        let mut options = self.options.clone();
+        options.auth_method = Some(AuthMethod::Query);
+        let modified_options = ClientOptions::default();
 
-        let client = reqwest::Client::new();
+        let (mut request, mut context) =
+            self.build_request_context(input, &options, &modified_options)?;
 
-        // 提前获取需要在后面使用的值，避免在移动input后访问
-        let input_op_name = input.op_name.clone();
-        let input_bucket = input.bucket.clone();
-        let input_key = input.key.clone();
-        let input_clone = input.clone(); // 创建完整副本用于最终的OperationOutput
+        let now = SystemTime::now() + self.inner_options.clock_offset;
+        let expiration = expiration.unwrap_or(now + Duration::from_secs(15 * 60));
 
-        logger.info(format!("sendRequest Start:\ninput: {:#?}", &input).as_str());  // 使用引用
+        // V4 presigned URLs are valid for at most 7 days.
+        if Self::is_v4_signer(&options) {
+            let duration = expiration
+                .duration_since(now)
+                .map_err(|_| {
+                    ClientError::new(
+                        "InvalidParameter",
+                        "expiration is before the current time",
+                    )
+                })?;
+            if duration > Duration::from_secs(7 * 24 * 3600) {
+                return Err(Box::new(ClientError::new(
+                    "InvalidParameter",
+                    "expiration exceeds the maximum of 7 days for V4 signature",
+                )));
+            }
+        }
 
-        // Validate client options and input parameters to catch client errors early
-        
-        // Check for invalid retry_max_attempts
-        if let Some(max_attempts) = options.and_then(|o| o.retry_max_attempts) {
-            if max_attempts <= 0 {
-                let client_error = ClientError {
+        context.signing_context.sign_time = Some(now);
+        context.signing_context.time = Some(expiration);
+
+        if let Some(provider) = &options.credentials_provider {
+            if provider.as_ref().type_id() != TypeId::of::<AnonymousCredentialsProvider>() {
+                let credentials = provider.get_credentials().await?;
+                if !credentials.has_keys() {
+                    return Err(Box::new(ClientError::new(
+                    "CredentialsException",
+                    "credentials is empty",
+                )));
+                }
+                context.signing_context.credentials = Some(credentials);
+            }
+        }
+
+        options
+            .signer
+            .as_ref()
+            .ok_or_else(|| ClientError::new("InvalidConfiguration", "Signer is not set"))?
+            .sign(&mut context.signing_context, &mut request)?;
+
+        Ok(PresignResult {
+            url: request.uri,
+            method: request.method,
+            expiration: Some(expiration),
+            signed_headers: request.headers,
+        })
+    }
+
+    /// Validates options/input and builds the request message and execute
+    /// context for one operation.
+    fn build_request_context(
+        &self,
+        mut input: OperationInput,
+        options: &ClientOptions,
+        modified_options: &ClientOptions,
+    ) -> Result<(RequestMessage, ExecuteContext), Box<dyn std::error::Error + Send + Sync>> {
+        // Validate client options and input parameters to catch client errors early.
+        if let Some(max_attempts) = options.retry_max_attempts {
+            if max_attempts == 0 {
+                return Err(Box::new(ClientError {
                     code: "InvalidParameter".to_string(),
                     message: "retry_max_attempts must be greater than zero".to_string(),
-                    err: Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, "retry_max_attempts must be greater than zero")),
-                };
-                return Err(Box::new(client_error));
+                    err: "retry_max_attempts must be greater than zero".into(),
+                }));
             }
         }
 
-        // Validate input parameters early to catch client errors
-        if let Some(ref bucket) = input.bucket {
+        if let Some(bucket) = &input.bucket {
             if bucket.is_empty() {
-                let client_error = ClientError {
+                return Err(Box::new(ClientError {
                     code: "InvalidParameter".to_string(),
                     message: "bucket parameter cannot be empty".to_string(),
-                    err: Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, "bucket parameter cannot be empty")),
-                };
-                return Err(Box::new(client_error));
+                    err: "bucket parameter cannot be empty".into(),
+                }));
             }
         }
-        
-        if let Some(ref key) = input.key {
+
+        if let Some(key) = &input.key {
             if key.is_empty() {
-                let client_error = ClientError {
+                return Err(Box::new(ClientError {
                     code: "InvalidParameter".to_string(),
                     message: "key parameter cannot be empty".to_string(),
-                    err: Box::new(std::io::Error::new(std::io::ErrorKind::InvalidInput, "key parameter cannot be empty")),
-                };
-                return Err(Box::new(client_error));
+                    err: "key parameter cannot be empty".into(),
+                }));
             }
         }
 
-        // Endpoint validation
-        let endpoint_option = options.and_then(|options| options.endpoint.as_ref());
-        if endpoint_option.is_none() {
-            let client_error = ClientError {
-                code: "InvalidConfiguration".to_string(),
-                message: "endpoint is not set".to_string(),
-                err: Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, "endpoint is not set")),
-            };
-            return Err(Box::new(client_error));
-        }
-        
-        let endpoint = endpoint_option.unwrap();
+        let endpoint = options.endpoint.as_ref().ok_or_else(|| ClientError {
+            code: "InvalidConfiguration".to_string(),
+            message: "endpoint is not set".to_string(),
+            err: "endpoint is not set".into(),
+        })?;
         if !is_valid_endpoint(endpoint.as_str()) {
-            let client_error = ClientError {
+            return Err(Box::new(ClientError {
                 code: "InvalidConfiguration".to_string(),
                 message: format!("endpoint {} is invalid", endpoint),
-                err: Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("endpoint {} is invalid", endpoint))),
-            };
-            return Err(Box::new(client_error));
+                err: format!("endpoint {} is invalid", endpoint).into(),
+            }));
         }
 
-        // Region validation - only required for V4 signature version
-        let region = &options.as_ref().expect("Options not set").region;
-        
-        // Determine if we're using V4 signature which requires region by checking the signer type
-        let current_signer = options
-            .and_then(|opt| opt.signer.as_ref())
-            .or(self.options.signer.as_ref());
-        
-        // Check if the current signer is a V4 signer by comparing TypeIds
-        let is_v4_signer = current_signer.map_or(false, |signer| {
-            // Import the concrete signer types to compare
-            use crate::signer::v4::SignerV4;
-            
-            // Get the TypeId of the concrete signers
-            let v4_signer_type = TypeId::of::<SignerV4>();
-            let current_signer_type = signer.as_ref().type_id();
-            
-            // Compare the types to determine if it's a V4 signer
-            current_signer_type == v4_signer_type
-        });
-        
-        // Only validate region if we're using V4 signature
-        if is_v4_signer && region.is_empty() {
-            let client_error = ClientError {
+        // Region is required for the V4 signature.
+        if Self::is_v4_signer(options) && options.region.is_empty() {
+            return Err(Box::new(ClientError {
                 code: "InvalidConfiguration".to_string(),
                 message: "region is not set (required for V4 signature)".to_string(),
-                err: Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, "region is not set (required for V4 signature)")),
-            };
-            return Err(Box::new(client_error));
+                err: "region is not set (required for V4 signature)".into(),
+            }));
         }
 
-        // 为了避免部分移动，在创建 URL 前先提取需要的值
-        let method = input.method.clone();  // 复制或克隆 method
-        let (host, path) = build_url(&input, options.as_ref().expect("Options not set"));  // 使用引用
+        // URL
+        let (host, path) = build_url(&input, options);
         let mut url = format!("{}://{}{}", endpoint.scheme(), host, path);
-
-        // Queries
         if !input.parameters.is_empty() {
             url = format!(
                 "{}?{}",
@@ -217,390 +244,108 @@ impl Client {
                     .join("&")
             );
         }
+        let uri = Url::parse(&url)?;
 
-        // New request
-        let mut request_builder = client.request(method, &url);  // 使用之前提取的 method
-
-        // Headers
-        for (k, v) in &input.headers {  // 使用引用
-            request_builder = request_builder.header(k, v);
+        let mut request = RequestMessage::new(input.method.clone(), uri);
+        for (k, v) in &input.headers {
+            request.insert_header(k, v.clone());
         }
-        request_builder =
-            request_builder.header(HTTP_HEADER_USER_AGENT, &self.inner_options.user_agent);
+        request.insert_header(
+            HTTP_HEADER_USER_AGENT,
+            self.inner_options.user_agent.clone(),
+        );
 
-        // Body
-        // Body is handled asynchronously, so we need a different approach
-        // For now, we'll skip setting the body here and handle it separately
-        // if let Some(body) = &input.body {
-        //     // Since body.into_reqwest_body() is async, we need special handling
-        //     // This would need to be refactored to work with async context
-        // }
-        let input_has_body = input.body.is_some(); // 记录是否有body，后续用于判断
-        let body_content = input.body;  // 移动 body_content
-
-        if let Some(content) = body_content {  // 移动 content
-            let body = content.into_reqwest_body().await?;
-            request_builder = request_builder.body(body);
-        }
-
-        // Signing context - 在处理完 body 后构建签名上下文
-        let sub_resource: Vec<String> = input
-            .op_metadata
-            .get(SUB_RESOURCE)
-            .and_then(|value| value.downcast_ref())
-            .cloned()
-            .unwrap_or_default();
-
-        let clock_offset = self.inner_options.clock_offset;
-        let request = request_builder.build().expect("Unable to build request");
-        // let singn_time=Option::
-        // if let Some(date_str) = request
-        //     .try_clone()
-        //     .expect("Unable to clone request")
-        //     .headers()
-        //     .get(HEADER_OSS_DATE)
-        //     .map(|v| v.to_str().expect("Invalid header value"))
-        // {
-        //     let datetime: DateTime<Utc> = date_str.parse().expect("Invalid date string");
-        //     signing_context.time = Some(datetime.into());
-        // } else if let Some(sign_time) = input.op_metadata.get(SIGN_TIME) {
-        //     signing_context.time = Some(
-        //         *sign_time
-        //             .downcast_ref::<SystemTime>()
-        //             .expect("Invalid sign time"),
-        //     );
-        // }
-
-        let sign_time = if let Some(date_str) = request
-            .headers()
-            .get(HEADER_OSS_DATE)
-            .map(|v| v.to_str().expect("Invalid header value"))
-        {
-            let datetime: DateTime<Utc> = date_str.parse().expect("Invalid date string");
+        // Signing time: from the x-oss-date header or the SIGN_TIME metadata.
+        let sign_time = if let Some(date_str) = request.header(HEADER_OSS_DATE) {
+            let datetime: DateTime<Utc> = DateTime::parse_from_rfc2822(date_str)
+                .map(|dt| dt.into())
+                .or_else(|_| date_str.parse::<DateTime<Utc>>())
+                .map_err(|_| ClientError {
+                    code: "InvalidParameter".to_string(),
+                    message: format!("invalid {} header: {}", HEADER_OSS_DATE, date_str),
+                    err: format!("invalid date string: {}", date_str).into(),
+                })?;
             Some(datetime.into())
         } else if let Some(sign_time) = input.op_metadata.get(SIGN_TIME) {
             Some(
                 *sign_time
                     .downcast_ref::<SystemTime>()
-                    .expect("Invalid sign time"),
+                    .ok_or_else(|| {
+                        ClientError::new(
+                            "InvalidParameter",
+                            "Invalid sign time in operation metadata",
+                        )
+                    })?,
             )
         } else {
-            None // 显式处理未匹配情况
+            None
         };
 
+        let sub_resource: Vec<String> = input
+            .op_metadata
+            .get(SUB_RESOURCE)
+            .and_then(|value| value.downcast_ref::<Vec<String>>())
+            .cloned()
+            .unwrap_or_default();
 
-        let mut signing_context = SigningContext {
-            product: Some(options.expect("Options not set").product.clone()),
-            region: Some(options.expect("Options not set").region.clone()),
-            bucket: input_bucket.clone(),  // 使用克隆的值
-            key: input_key.clone(),  // 使用克隆的值
-            request: Some(request),
-            sub_resource: sub_resource.clone(),
+        let signing_context = SigningContext {
+            product: Some(options.product.clone()),
+            region: Some(options.region.clone()),
+            bucket: input.bucket.clone(),
+            key: input.key.clone(),
+            sub_resource,
             auth_method_query: options
-                .and_then(|opts| opts.auth_method.as_ref())
-                .map_or(false, |auth_method| auth_method.eq(&AuthMethodType::Query)),
-            clock_offset,
-            additional_headers: options.expect("Options not set").additional_headers.clone(),
-
+                .auth_method
+                .as_ref()
+                .map_or(false, |auth_method| auth_method.eq(&AuthMethod::Query)),
+            clock_offset: self.inner_options.clock_offset,
+            additional_headers: options.additional_headers.clone(),
+            time: sign_time,
             ..Default::default()
         };
 
-        signing_context.time = sign_time;
+        // Body: moved into the request message; streams are not replayable.
+        request.body = input.body.take();
+        let request_body_replayable = request.is_body_replayable();
 
+        // Response handlers: service-error handler first, then client-level,
+        // operation-level and metadata handlers.
+        let mut on_response_message: Vec<ResponseHandler> =
+            vec![Arc::new(|response| try_convert_service_error(response))];
+        on_response_message.extend(options.response_handlers.iter().cloned());
+        on_response_message.extend(modified_options.response_handlers.iter().cloned());
+        apply_operation_metadata(&input, &mut on_response_message);
 
-        // Send request
-        let response = self
-            .send_http_request(signing_context, options)
-            .await?;
+        let context = ExecuteContext {
+            retry_max_attempts: self.retry_max_attempts(options),
+            request_once_timeout: options.op_read_write_timeout,
+            signing_context,
+            on_response_message,
+            feature_flags: options.feature_flags.clone(),
+            request_body_replayable,
+        };
 
-        logger.info(
-            format!(
-                "sendRequest End:\ninput_op_name: {}\ninput_bucket: {:#?}\ninput_key: {:#?}\nresponse: {:#?}",
-                input_op_name,  // 使用之前保存的值
-                input_bucket,   // 使用之前保存的值
-                input_key,      // 使用之前保存的值
-                &response
-            )
-            .as_str(),
-        );
-
-        let status = response.status();
-        
-        // Clone headers before consuming the response for error handling
-        let headers = header_map_to_hash_map(response.headers());
-        // let request_clone = request.try_clone().expect("Unable to clone request");
-        
-        if status.is_success() {
-            let body = Some(Box::pin(response.bytes_stream()) as BodyStream);
-            Ok(OperationOutput {
-                input: Some(Rc::new(input_clone)),  // 使用之前克隆的完整input
-                status,
-                headers,
-                body,
-                // http_request: Some(Rc::new(request_clone)),
-                op_metadata: OperationMetadata::default(),
-                // body_data: None, // 添加这一行
-            })
-        } else {
-            //will not go to here
-            Err("It will not go to here! All err status should return corresponding ServiceErr。Status must be success at this point。".into())
-        }
+        Ok((request, context))
     }
 
-    /// Asynchronously sends an HTTP request to the specified endpoint.
-    ///
-    /// # Arguments
-    ///
-    /// * `signing_ctx` - A mutable reference to a [SigningContext] object that
-    ///   contains the signing context for the request.
-    /// * `options` - An optional reference to [ClientOptions] object that
-    ///   contains additional options for the client.
-    ///
-    /// # Returns
-    ///
-    /// Returns a `Result` containing the [Response] if the request is
-    /// successful, or a `Box<dyn std::error::Error + Send + Sync>` if an
-    /// error occurs.
-    async fn send_http_request(
-        &self,
-        signing_ctx: SigningContext,
-        options: Option<&ClientOptions>,
-    ) -> Result<Response, Box<dyn std::error::Error + Send + Sync>> {
-        self.send_http_request_once(signing_ctx, options).await
+    /// Determines whether the configured signer is the V4 signer.
+    fn is_v4_signer(options: &ClientOptions) -> bool {
+        options.signer.as_ref().map_or(false, |signer| {
+            signer.as_ref().type_id() == TypeId::of::<crate::signer::SignerV4>()
+        })
     }
 
     /// Determines the maximum number of retry attempts for a request.
-    ///
-    /// # Arguments
-    ///
-    /// * `&self` - A reference to the current instance of the class.
-    /// * `options` - An optional reference to [ClientOptions] which contains
-    ///   additional options for the client.
-    ///
-    /// # Returns
-    ///
-    /// * `u32` - The maximum number of retry attempts. This is determined by
-    ///   the `retry_max_attempts` field in the provided options, the
-    ///   `max_attempts` method of the `retryer` in the provided options, or the
-    ///   [DEFAULT_MAX_ATTEMPTS] constant, in that order.
-    fn retry_max_attempts(&self, options: Option<&ClientOptions>) -> u32 {
-        // Use the provided options if available, otherwise default to the client's
-        // options
-        let options = options.unwrap_or(&self.options);
-
+    fn retry_max_attempts(&self, options: &ClientOptions) -> u32 {
         if let Some(retry_max_attempts) = options.retry_max_attempts {
-            if retry_max_attempts <= 0 {
-                return DEFAULT_MAX_ATTEMPTS; // Use default if set to 0 or negative
+            if retry_max_attempts == 0 {
+                return DEFAULT_MAX_ATTEMPTS;
             }
             retry_max_attempts
-        } else if let Some(ref retryer) = options.retryer {
+        } else if let Some(retryer) = &options.retryer {
             retryer.max_attempts()
         } else {
             DEFAULT_MAX_ATTEMPTS
-        }
-    }
-
-    /// Sends an HTTP request once to a specified endpoint, signing the request
-    /// if necessary.
-    ///
-    /// # Arguments
-    ///
-    /// * `&self` - A reference to the current instance of the class.
-    /// * [signing_ctx](file:///Users/zhouao/codespace/aliyun-oss-sdk-rust-v2/oss/src/signer.rs#L25-L58) - A mutable reference to [SigningContext] which contains
-    ///   the details of the signing context.
-    /// * `options` - An optional reference to [ClientOptions] which contains
-    ///   additional options for the client.
-    async fn send_http_request_once(
-        &self,
-        mut signing_ctx: SigningContext,
-        options: Option<&ClientOptions>,
-    ) -> Result<Response, Box<dyn std::error::Error + Send + Sync>> {
-        let logger = self.inner_options.logger.as_ref().expect("Logger not set");
-
-        let opts = options.unwrap_or(&self.options);
-
-        logger.info(
-            format!(
-                "send_http_request_once begins:\nrequest: {:#?}",
-                signing_ctx.request.as_ref().expect("Request not set")
-            )
-            .as_str(),
-        );
-
-        // Check credential provider
-        if let Some(credentials_provider) = &opts.credentials_provider {
-            if credentials_provider.type_id() != TypeId::of::<AnonymousCredentialsProvider>() {
-                let cred = credentials_provider.get_credentials().await?;
-                signing_ctx.credentials = Some(cred);
-
-                opts.signer
-                    .as_ref()
-                    .expect("Signer not set")
-                    .sign(&mut signing_ctx)?;
-                logger.debug(
-                    format!(
-                        "send_http_request_once::sign:\nsigning_ctx: {:#?}",
-                        signing_ctx
-                    )
-                    .as_str(),
-                );
-            }
-        }
-
-        // Log HTTP request
-        // logger.debug(
-        //     format!(
-        //         "send_http_request_once::request:\n{:?}",
-        //         &signing_ctx.request.as_ref().expect("Request not set")
-        //     )
-        //     .as_str(),
-        // );
-
-        // Log HTTP URL
-        logger.debug(
-            format!(
-                "send_http_request_once::url:\n{:?}",
-                &signing_ctx
-                    .request
-                    .as_ref()
-                    .expect("Request not set")
-                    .url()
-                    .as_str()
-            )
-            .as_str(),
-        );
-
-        // Send HTTP request
-        let response = opts
-            .http_client
-            .as_ref()
-            .expect("Client not set")
-            .execute(
-                signing_ctx
-                    .request
-                    .expect("Unable to clone request"),
-            )
-            .await?;
-
-
-        if(response.status().is_success())
-        {
-            let ossRes = OssResponse::SucResponse(&response);
-
-            for handler in &opts.response_handlers {
-                handler(&ossRes)?;
-            }
-
-            Ok(response)
-        } else {
-            logger.debug(format!("send_http_request_once::response:\n{:?}", &response).as_str());
-            // let ossRes = OssResponse::from_response_and_context(response).await?;
-            let status = response.status();
-            let headers = response.headers().clone();
-            let url = response.url().to_string();
-
-            let body = response.text().await?;
-            let ossRes2 = OssResponse::ErrResponse {
-                status,
-                body,
-                headers,
-                url,
-            };
-
-            // Response handlers
-            for handler in &opts.response_handlers {
-                handler(&ossRes2)?;
-            }
-
-            panic!("it will not go to here! All err status should return corresponding ServiceErr")
-        }
-    }
-
-    #[allow(unused_variables)]
-    fn post_send_http_request_once(
-        &self,
-        signing_ctx: &mut SigningContext,
-        err: &(dyn std::error::Error + 'static),
-    ) {
-        // TODO require casting to concrete error type
-    }
-}
-
-// Helper function to convert HashMap to HeaderMap
-fn convert_hashmap_to_headermap(
-    hashmap: std::collections::HashMap<String, String>,
-) -> Result<http::HeaderMap, Box<dyn std::error::Error + Send + Sync>> {
-    use http::HeaderMap;
-    let mut header_map = HeaderMap::new();
-    
-    for (key, value) in hashmap {
-        if let (Ok(header_name), Ok(header_value)) = (
-            http::HeaderName::from_bytes(key.as_bytes()),
-            http::HeaderValue::from_str(&value)
-        ) {
-            header_map.insert(header_name, header_value);
-        }
-    }
-    
-    Ok(header_map)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::config::Config;
-    use crate::credential::StaticCredentialsProvider;
-    use crate::log::LogLevel;
-    use crate::{SignatureVersionType, DEFAULT_CONTENT_TYPE, HTTP_HEADER_CONTENT_TYPE};
-    use crate::test_utils::{load_test_config, TestConfig};
-
-    #[tokio::test]
-    #[serial_test::serial]
-    async fn test_invoke_get_bucket_operation() {
-        let config = match load_test_config() {
-            Some(cfg) => cfg,
-            None => {
-                eprintln!("Test configuration not found. Skipping test.");
-                return;
-            }
-        };
-
-        let input = OperationInput {
-            op_name: "GetBucketInfo".to_string(),
-            method: http::Method::GET,
-            bucket: Some(config.bucket.to_string()),
-            body: None,
-            parameters: [("bucketInfo".to_string(), "".to_string())]
-                .iter()
-                .cloned()
-                .collect(),
-            headers: [(
-                HTTP_HEADER_CONTENT_TYPE.to_string(),
-                DEFAULT_CONTENT_TYPE.to_string(),
-            )]
-            .iter()
-            .cloned()
-            .collect(),
-            ..Default::default()
-        };
-
-        if let Ok(output) = Client::new(
-            &Config::default()
-                .with_region(&config.region)
-                .with_credentials_provider(Rc::new(StaticCredentialsProvider::new(
-                    &config.access_key_id,
-                    &config.access_key_secret,
-                    &[],
-                )))
-                .with_signature_version(SignatureVersionType::V4)
-                .with_log_level(LogLevel::Debug),
-        )
-        .invoke_operation_inner(input, vec![])  // 移除 & 符号
-        .await
-        {
-            assert!(output.status.is_success());
-        } else {
-            panic!("Invoke operation failed");
         }
     }
 }

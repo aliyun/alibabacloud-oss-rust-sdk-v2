@@ -3,7 +3,7 @@ use regex::Regex;
 
 /// Represents the type of endpoint for accessing OSS.
 #[derive(Debug, PartialEq, Eq)]
-pub enum EndpointType {
+pub enum EndpointKind {
     /// Access OSS over the public network, oss-\[region\].aliyuncs.com
     Public,
     /// Access OSS over the internal network,
@@ -60,14 +60,14 @@ pub(crate) fn add_endpoint_scheme(endpoint: &str, disable_ssl: bool) -> String {
 pub(crate) fn endpoint_from_region(
     region: &str,
     disable_ssl: bool,
-    endpoint_type: EndpointType,
+    endpoint_type: EndpointKind,
 ) -> String {
     let scheme = if disable_ssl { "http" } else { "https" };
     let endpoint = match endpoint_type {
-        EndpointType::Internal => format!("oss-{}-internal.aliyuncs.com", region),
-        EndpointType::DualStack => format!("{}.oss.aliyuncs.com", region),
-        EndpointType::Accelerate => "oss-accelerate.aliyuncs.com".to_string(),
-        EndpointType::AccelerateOverseas => "oss-accelerate-overseas.aliyuncs.com".to_string(),
+        EndpointKind::Internal => format!("oss-{}-internal.aliyuncs.com", region),
+        EndpointKind::DualStack => format!("{}.oss.aliyuncs.com", region),
+        EndpointKind::Accelerate => "oss-accelerate.aliyuncs.com".to_string(),
+        EndpointKind::AccelerateOverseas => "oss-accelerate-overseas.aliyuncs.com".to_string(),
         _ => format!("oss-{}.aliyuncs.com", region),
     };
     format!("{}://{}", scheme, endpoint)
@@ -92,91 +92,91 @@ mod tests {
         // EndpointPublic
         assert_eq!(
             "https://oss-.aliyuncs.com",
-            endpoint_from_region("", false, EndpointType::Public)
+            endpoint_from_region("", false, EndpointKind::Public)
         );
         assert_eq!(
             "http://oss-.aliyuncs.com",
-            endpoint_from_region("", true, EndpointType::Public)
+            endpoint_from_region("", true, EndpointKind::Public)
         );
         assert_eq!(
             "https://oss-cn-hangzhou.aliyuncs.com",
-            endpoint_from_region("cn-hangzhou", false, EndpointType::Public)
+            endpoint_from_region("cn-hangzhou", false, EndpointKind::Public)
         );
         assert_eq!(
             "http://oss-cn-hangzhou.aliyuncs.com",
-            endpoint_from_region("cn-hangzhou", true, EndpointType::Public)
+            endpoint_from_region("cn-hangzhou", true, EndpointKind::Public)
         );
 
         // EndpointInternal
         assert_eq!(
             "https://oss--internal.aliyuncs.com",
-            endpoint_from_region("", false, EndpointType::Internal)
+            endpoint_from_region("", false, EndpointKind::Internal)
         );
         assert_eq!(
             "http://oss--internal.aliyuncs.com",
-            endpoint_from_region("", true, EndpointType::Internal)
+            endpoint_from_region("", true, EndpointKind::Internal)
         );
         assert_eq!(
             "https://oss-cn-hangzhou-internal.aliyuncs.com",
-            endpoint_from_region("cn-hangzhou", false, EndpointType::Internal)
+            endpoint_from_region("cn-hangzhou", false, EndpointKind::Internal)
         );
         assert_eq!(
             "http://oss-cn-hangzhou-internal.aliyuncs.com",
-            endpoint_from_region("cn-hangzhou", true, EndpointType::Internal)
+            endpoint_from_region("cn-hangzhou", true, EndpointKind::Internal)
         );
 
         // EndpointAccelerate
         assert_eq!(
             "https://oss-accelerate.aliyuncs.com",
-            endpoint_from_region("", false, EndpointType::Accelerate)
+            endpoint_from_region("", false, EndpointKind::Accelerate)
         );
         assert_eq!(
             "http://oss-accelerate.aliyuncs.com",
-            endpoint_from_region("", true, EndpointType::Accelerate)
+            endpoint_from_region("", true, EndpointKind::Accelerate)
         );
         assert_eq!(
             "https://oss-accelerate.aliyuncs.com",
-            endpoint_from_region("cn-hangzhou", false, EndpointType::Accelerate)
+            endpoint_from_region("cn-hangzhou", false, EndpointKind::Accelerate)
         );
         assert_eq!(
             "http://oss-accelerate.aliyuncs.com",
-            endpoint_from_region("cn-hangzhou", true, EndpointType::Accelerate)
+            endpoint_from_region("cn-hangzhou", true, EndpointKind::Accelerate)
         );
 
         // EndpointAccelerateOverseas
         assert_eq!(
             "https://oss-accelerate-overseas.aliyuncs.com",
-            endpoint_from_region("", false, EndpointType::AccelerateOverseas)
+            endpoint_from_region("", false, EndpointKind::AccelerateOverseas)
         );
         assert_eq!(
             "http://oss-accelerate-overseas.aliyuncs.com",
-            endpoint_from_region("", true, EndpointType::AccelerateOverseas)
+            endpoint_from_region("", true, EndpointKind::AccelerateOverseas)
         );
         assert_eq!(
             "https://oss-accelerate-overseas.aliyuncs.com",
-            endpoint_from_region("cn-hangzhou", false, EndpointType::AccelerateOverseas)
+            endpoint_from_region("cn-hangzhou", false, EndpointKind::AccelerateOverseas)
         );
         assert_eq!(
             "http://oss-accelerate-overseas.aliyuncs.com",
-            endpoint_from_region("cn-hangzhou", true, EndpointType::AccelerateOverseas)
+            endpoint_from_region("cn-hangzhou", true, EndpointKind::AccelerateOverseas)
         );
 
         // EndpointDualStack
         assert_eq!(
             "https://.oss.aliyuncs.com",
-            endpoint_from_region("", false, EndpointType::DualStack)
+            endpoint_from_region("", false, EndpointKind::DualStack)
         );
         assert_eq!(
             "http://.oss.aliyuncs.com",
-            endpoint_from_region("", true, EndpointType::DualStack)
+            endpoint_from_region("", true, EndpointKind::DualStack)
         );
         assert_eq!(
             "https://cn-hangzhou.oss.aliyuncs.com",
-            endpoint_from_region("cn-hangzhou", false, EndpointType::DualStack)
+            endpoint_from_region("cn-hangzhou", false, EndpointKind::DualStack)
         );
         assert_eq!(
             "http://cn-hangzhou.oss.aliyuncs.com",
-            endpoint_from_region("cn-hangzhou", true, EndpointType::DualStack)
+            endpoint_from_region("cn-hangzhou", true, EndpointKind::DualStack)
         );
     }
 }

@@ -4,8 +4,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::client::ByteStream;
-use crate::ClientError;
 use crate::utils::{is_valid_bucket_name, is_valid_method, is_valid_object_name};
+use crate::ClientError;
 use bytes::Bytes;
 use std::path::PathBuf;
 

@@ -24,7 +24,7 @@ pub use self::resolver::*;
 pub use self::stream::*;
 use crate::config::Config;
 use crate::log::{StandardLogPrinter, StandardLogger};
-use crate::{FeatureFlags, DEFAULT_PRODUCT};
+use crate::FeatureFlags;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -37,7 +37,7 @@ pub struct Client {
 impl Client {
     pub fn new(config: &Config) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         let mut options = ClientOptions {
-            product: DEFAULT_PRODUCT.to_string(),
+            product: "oss".to_string(),
             region: config.region.clone().unwrap_or_default(),
             retry_max_attempts: config.retry_max_attempts,
             retryer: config.retryer.clone(),

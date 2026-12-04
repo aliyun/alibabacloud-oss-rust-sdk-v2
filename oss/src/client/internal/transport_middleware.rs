@@ -56,9 +56,11 @@ impl ExecuteMiddleware for TransportExecuteMiddleware {
         let body = if !status.is_success() || status == StatusCode::NON_AUTHORITATIVE_INFORMATION {
             ResponseBody::Buffered(response.bytes().await?)
         } else {
-            ResponseBody::Stream(Box::pin(response.bytes_stream().map_err(|e| {
-                Box::new(e) as Box<dyn std::error::Error + Send + Sync>
-            })))
+            ResponseBody::Stream(Box::pin(
+                response
+                    .bytes_stream()
+                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>),
+            ))
         };
 
         Ok(ResponseMessage {

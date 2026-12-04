@@ -4,7 +4,7 @@ use std::time::Duration;
 use crate::credential::CredentialsProvider;
 use crate::log::{LogLevel, LogPrinter};
 use crate::retry::Retryer;
-use crate::{SignatureVersion, ENV_OSS_SDK_LOG_LEVEL};
+use crate::SignatureVersion;
 
 #[derive(Default)]
 pub struct Config {
@@ -43,7 +43,7 @@ impl Config {
     pub fn load_default_config() -> Self {
         let mut config = Config::new();
         // load from env
-        if let Ok(log_level_string) = std::env::var(ENV_OSS_SDK_LOG_LEVEL) {
+        if let Ok(log_level_string) = std::env::var("OSS_SDK_LOG_LEVEL") {
             let log_level = LogLevel::from(log_level_string.as_str());
             if log_level != LogLevel::Off {
                 config.log_level = Some(log_level);
@@ -217,10 +217,10 @@ mod tests {
 
     #[test]
     fn test_load_default_config_with_log_level() {
-        std::env::set_var(ENV_OSS_SDK_LOG_LEVEL, "debug");
+        std::env::set_var("OSS_SDK_LOG_LEVEL", "debug");
         let config = Config::load_default_config();
         assert_eq!(config.log_level, Some(LogLevel::Debug));
-        std::env::remove_var(ENV_OSS_SDK_LOG_LEVEL);
+        std::env::remove_var("OSS_SDK_LOG_LEVEL");
     }
 
     #[test]

@@ -48,7 +48,11 @@ impl ProcessCredentialsProvider {
             "sh"
         });
         command
-            .arg(if cfg!(target_os = "windows") { "/C" } else { "-c" })
+            .arg(if cfg!(target_os = "windows") {
+                "/C"
+            } else {
+                "-c"
+            })
             .arg(self.args.join(" "))
             .envs(std::env::vars())
             .stdout(Stdio::piped())

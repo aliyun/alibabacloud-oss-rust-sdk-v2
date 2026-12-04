@@ -9,7 +9,7 @@ Rust convention.
 
 | Directory | Description |
 |-----------|-------------|
-| [unit/](unit/) | Offline unit tests: API models, derive macros (`derive_models`), constants, credential providers, errors, logging, retry, signer |
+| [unit/](unit/) | Offline unit tests: API models, derive macros (`derive_models`), credential providers, errors, logging, retry, signer |
 | [integration/](integration/) | Integration tests against a real OSS endpoint, one file per API group |
 
 Nested targets are registered explicitly in `oss/Cargo.toml`

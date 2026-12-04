@@ -143,10 +143,6 @@ name = "unit_derive_models"
 path = "tests/unit/derive_models.rs"
 
 [[test]]
-name = "unit_constants"
-path = "tests/unit/constants.rs"
-
-[[test]]
 name = "unit_credential_providers"
 path = "tests/unit/credential_providers.rs"
 

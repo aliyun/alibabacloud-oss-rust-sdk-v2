@@ -5,7 +5,7 @@ use crate::models::{
     GetObjectAclRequest, GetObjectAclResult, PutObjectAclRequest, PutObjectAclResult,
 };
 use crate::utils::modify_request;
-use crate::{OperationInput, DEFAULT_CONTENT_TYPE, HTTP_HEADER_CONTENT_TYPE};
+use crate::OperationInput;
 
 impl super::Client {
     /// Retrieves the access control list (ACL) for an object in the OSS bucket.
@@ -63,7 +63,7 @@ impl super::Client {
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
-            headers: [(HTTP_HEADER_CONTENT_TYPE, DEFAULT_CONTENT_TYPE)]
+            headers: [("Content-Type", "application/octet-stream")]
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
@@ -109,9 +109,7 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::{
-    /// #     GetObjectRequest, GetObjectResult, PutObjectAclRequest,
-    /// # };
+    /// # use alibabacloud_oss_sdk_rust_v2::models::{GetObjectRequest, GetObjectResult, PutObjectAclRequest};
     /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
     /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
 
@@ -148,7 +146,7 @@ impl super::Client {
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
-            headers: [(HTTP_HEADER_CONTENT_TYPE, DEFAULT_CONTENT_TYPE)]
+            headers: [("Content-Type", "application/octet-stream")]
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),

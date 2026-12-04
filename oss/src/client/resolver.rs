@@ -1,6 +1,6 @@
 use std::net::IpAddr;
-use std::sync::Arc;
 use std::str::FromStr;
+use std::sync::Arc;
 #[allow(unused_imports)]
 #[allow(unused_imports)]
 use std::{io, vec};
@@ -9,16 +9,15 @@ use url::Url;
 
 use super::{ClientInnerOptions, ClientOptions};
 use crate::config::Config;
-use crate::ClientError;
 use crate::retry::Standard as StandardRetryer;
 use crate::signer::{SignerV1, SignerV4};
 use crate::transport::{self, TransportConfig};
 #[allow(unused_imports)]
 use crate::utils::{
-    add_endpoint_scheme, endpoint_from_region, is_valid_region, EndpointKind,
-    DEFAULT_USER_AGENT,
+    add_endpoint_scheme, endpoint_from_region, is_valid_region, EndpointKind, DEFAULT_USER_AGENT,
 };
-use crate::{FeatureFlags, SignatureVersion, UrlStyle, DEFAULT_SIGNATURE_VERSION};
+use crate::ClientError;
+use crate::{FeatureFlags, SignatureVersion, UrlStyle};
 
 /// Resolves the endpoint based on the provided configuration and updates the
 /// client options. If a custom endpoint is specified, it is used. Otherwise,
@@ -94,7 +93,6 @@ pub fn resolve_http_client(
         ..Default::default()
     };
 
-
     client_options.http_client = Some(
         transport::new_http_client_builder(&transport_config, &[])?
             .build()
@@ -119,7 +117,7 @@ pub fn resolve_signer(config: &Config, client_options: &mut ClientOptions) {
     match if let Some(config_version) = config.signature_version {
         config_version
     } else {
-        DEFAULT_SIGNATURE_VERSION
+        SignatureVersion::V4
     } {
         SignatureVersion::V1 => client_options.signer = Some(Arc::new(SignerV1 {})),
         SignatureVersion::V4 => client_options.signer = Some(Arc::new(SignerV4 {})),

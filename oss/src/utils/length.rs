@@ -1,4 +1,4 @@
-use crate::{OperationInput, HTTP_HEADER_CONTENT_LENGTH};
+use crate::OperationInput;
 
 /// Updates the Content-Length header in the given `OperationInput`.
 ///
@@ -20,11 +20,11 @@ pub fn update_content_length(
     // if !input
     //     .headers
     //     .keys()
-    //     .any(|k| k.eq_ignore_ascii_case(HTTP_HEADER_CONTENT_LENGTH))
+    //     .any(|k| k.eq_ignore_ascii_case("Content-Length"))
     // {
     if let Some(data) = &mut input.body {
         input.headers.insert(
-            HTTP_HEADER_CONTENT_LENGTH.to_string(),
+            "Content-Length".to_string(),
             data.content_length().unwrap().to_string(),
         );
     };

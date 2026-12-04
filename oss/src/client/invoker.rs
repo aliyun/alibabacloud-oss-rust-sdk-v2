@@ -15,10 +15,7 @@ use crate::retry::DEFAULT_MAX_ATTEMPTS;
 use crate::signer::{SigningContext, SIGN_TIME, SUB_RESOURCE};
 use crate::transport::RequestMessage;
 use crate::utils::{build_url, is_valid_endpoint};
-use crate::{
-    AuthMethod, ClientError, OperationInput, OperationMetadata, OperationOutput,
-    HEADER_OSS_DATE, HTTP_HEADER_USER_AGENT,
-};
+use crate::{AuthMethod, ClientError, OperationInput, OperationMetadata, OperationOutput};
 
 /// The result of presigning a request: a URL carrying the signature in query
 /// parameters, valid until `expiration`.
@@ -118,14 +115,9 @@ impl Client {
 
         // V4 presigned URLs are valid for at most 7 days.
         if Self::is_v4_signer(&options) {
-            let duration = expiration
-                .duration_since(now)
-                .map_err(|_| {
-                    ClientError::new(
-                        "InvalidParameter",
-                        "expiration is before the current time",
-                    )
-                })?;
+            let duration = expiration.duration_since(now).map_err(|_| {
+                ClientError::new("InvalidParameter", "expiration is before the current time")
+            })?;
             if duration > Duration::from_secs(7 * 24 * 3600) {
                 return Err(Box::new(ClientError::new(
                     "InvalidParameter",
@@ -142,9 +134,9 @@ impl Client {
                 let credentials = provider.get_credentials().await?;
                 if !credentials.has_keys() {
                     return Err(Box::new(ClientError::new(
-                    "CredentialsException",
-                    "credentials is empty",
-                )));
+                        "CredentialsException",
+                        "credentials is empty",
+                    )));
                 }
                 context.signing_context.credentials = Some(credentials);
             }
@@ -250,33 +242,26 @@ impl Client {
         for (k, v) in &input.headers {
             request.insert_header(k, v.clone());
         }
-        request.insert_header(
-            HTTP_HEADER_USER_AGENT,
-            self.inner_options.user_agent.clone(),
-        );
+        request.insert_header("User-Agent", self.inner_options.user_agent.clone());
 
         // Signing time: from the x-oss-date header or the SIGN_TIME metadata.
-        let sign_time = if let Some(date_str) = request.header(HEADER_OSS_DATE) {
+        let sign_time = if let Some(date_str) = request.header("X-Oss-Date") {
             let datetime: DateTime<Utc> = DateTime::parse_from_rfc2822(date_str)
                 .map(|dt| dt.into())
                 .or_else(|_| date_str.parse::<DateTime<Utc>>())
                 .map_err(|_| ClientError {
                     code: "InvalidParameter".to_string(),
-                    message: format!("invalid {} header: {}", HEADER_OSS_DATE, date_str),
+                    message: format!("invalid {} header: {}", "X-Oss-Date", date_str),
                     err: format!("invalid date string: {}", date_str).into(),
                 })?;
             Some(datetime.into())
         } else if let Some(sign_time) = input.op_metadata.get(SIGN_TIME) {
-            Some(
-                *sign_time
-                    .downcast_ref::<SystemTime>()
-                    .ok_or_else(|| {
-                        ClientError::new(
-                            "InvalidParameter",
-                            "Invalid sign time in operation metadata",
-                        )
-                    })?,
-            )
+            Some(*sign_time.downcast_ref::<SystemTime>().ok_or_else(|| {
+                ClientError::new(
+                    "InvalidParameter",
+                    "Invalid sign time in operation metadata",
+                )
+            })?)
         } else {
             None
         };

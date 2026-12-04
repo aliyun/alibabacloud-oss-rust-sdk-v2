@@ -1,7 +1,6 @@
 use std::env;
 
 use crate::credential::{Credentials, CredentialsProvider};
-use crate::{ENV_OSS_ACCESS_KEY_ID, ENV_OSS_ACCESS_KEY_SECRET, ENV_OSS_SESSION_TOKEN};
 
 /// Provides credentials from environment variables.
 pub struct EnvironmentVariableCredentialsProvider;
@@ -20,19 +19,19 @@ impl CredentialsProvider for EnvironmentVariableCredentialsProvider {
     async fn get_credentials(
         &self,
     ) -> Result<Credentials, Box<dyn std::error::Error + Send + Sync>> {
-        let id = env::var(ENV_OSS_ACCESS_KEY_ID).ok();
-        let secret = env::var(ENV_OSS_ACCESS_KEY_SECRET).ok();
+        let id = env::var("OSS_ACCESS_KEY_ID").ok();
+        let secret = env::var("OSS_ACCESS_KEY_SECRET").ok();
 
         match (id, secret) {
             (Some(id), Some(secret)) => Ok(Credentials {
                 access_key_id: id,
                 access_key_secret: secret,
-                security_token: env::var(ENV_OSS_SESSION_TOKEN).ok().unwrap_or_default(),
+                security_token: env::var("OSS_SESSION_TOKEN").ok().unwrap_or_default(),
                 ..Default::default()
             }),
             _ => Err(format!(
                 "{} or {} is empty.",
-                ENV_OSS_ACCESS_KEY_ID, ENV_OSS_ACCESS_KEY_SECRET
+                "OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET"
             )
             .into()),
         }
@@ -47,9 +46,9 @@ mod tests {
     #[serial_test::serial]
     async fn test_get_credentials_with_valid_env_vars() {
         async {
-            env::set_var(ENV_OSS_ACCESS_KEY_ID, "valid_access_key_id");
-            env::set_var(ENV_OSS_ACCESS_KEY_SECRET, "valid_access_key_secret");
-            env::set_var(ENV_OSS_SESSION_TOKEN, "valid_session_token");
+            env::set_var("OSS_ACCESS_KEY_ID", "valid_access_key_id");
+            env::set_var("OSS_ACCESS_KEY_SECRET", "valid_access_key_secret");
+            env::set_var("OSS_SESSION_TOKEN", "valid_session_token");
         }
         .await; // Wait for the environment variables to be set
 
@@ -64,9 +63,9 @@ mod tests {
         assert_eq!(credentials.security_token, "valid_session_token");
 
         async {
-            env::remove_var(ENV_OSS_ACCESS_KEY_ID);
-            env::remove_var(ENV_OSS_ACCESS_KEY_SECRET);
-            env::remove_var(ENV_OSS_SESSION_TOKEN);
+            env::remove_var("OSS_ACCESS_KEY_ID");
+            env::remove_var("OSS_ACCESS_KEY_SECRET");
+            env::remove_var("OSS_SESSION_TOKEN");
         }
         .await;
     }
@@ -76,9 +75,9 @@ mod tests {
     async fn test_get_credentials_with_missing_env_vars() {
         // Clear any existing environment variables
         async {
-            env::remove_var(ENV_OSS_ACCESS_KEY_ID);
-            env::remove_var(ENV_OSS_ACCESS_KEY_SECRET);
-            env::remove_var(ENV_OSS_SESSION_TOKEN);
+            env::remove_var("OSS_ACCESS_KEY_ID");
+            env::remove_var("OSS_ACCESS_KEY_SECRET");
+            env::remove_var("OSS_SESSION_TOKEN");
         }
         .await;
 
@@ -91,7 +90,7 @@ mod tests {
             result.err().unwrap().to_string(),
             format!(
                 "{} or {} is empty.",
-                ENV_OSS_ACCESS_KEY_ID, ENV_OSS_ACCESS_KEY_SECRET
+                "OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET"
             )
         );
     }

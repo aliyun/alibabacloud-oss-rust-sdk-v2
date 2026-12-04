@@ -11,7 +11,9 @@ use crate::FeatureFlags;
 /// handler is always first so that error responses are converted into
 /// `ServiceError` before user handlers run.
 pub type ResponseHandler = Arc<
-    dyn Fn(&mut ResponseMessage) -> Result<(), Box<dyn std::error::Error + Send + Sync>> + Send + Sync,
+    dyn Fn(&mut ResponseMessage) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+        + Send
+        + Sync,
 >;
 
 /// Per-operation execution state shared by all middlewares in the stack.

@@ -5,7 +5,7 @@ use crate::models::{
     GetBucketAclRequest, GetBucketAclResult, PutBucketAclRequest, PutBucketAclResult,
 };
 use crate::utils::{modify_request, update_content_length};
-use crate::{OperationInput, DEFAULT_CONTENT_TYPE, HTTP_HEADER_CONTENT_TYPE};
+use crate::OperationInput;
 
 impl super::Client {
     /// Retrieves the access control list (ACL) for a bucket.
@@ -53,7 +53,7 @@ impl super::Client {
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
-            headers: [(HTTP_HEADER_CONTENT_TYPE, DEFAULT_CONTENT_TYPE)]
+            headers: [("Content-Type", "application/octet-stream")]
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
@@ -126,7 +126,7 @@ impl super::Client {
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
-            headers: [(HTTP_HEADER_CONTENT_TYPE, DEFAULT_CONTENT_TYPE)]
+            headers: [("Content-Type", "application/octet-stream")]
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::internal::ResponseHandler;
 use super::ClientOptions;
 use crate::retry::NopRetryer;
-use crate::{OperationInput, OP_META_KEY_RESPONSE_HANDLER};
+use crate::OperationInput;
 
 /// Applies the operation options to the base options.
 ///
@@ -52,7 +52,7 @@ pub(super) fn apply_operation_opt(
 
 /// Applies the operation metadata to the response handlers.
 ///
-/// Response handlers registered under `OP_META_KEY_RESPONSE_HANDLER` in the
+/// Response handlers registered under `"opm-response-handler"` in the
 /// operation metadata are appended to the handler list.
 ///
 /// # Arguments
@@ -63,7 +63,7 @@ pub(super) fn apply_operation_metadata(
     input: &OperationInput,
     handlers: &mut Vec<ResponseHandler>,
 ) {
-    if let Some(handlers_rc) = input.op_metadata.get(OP_META_KEY_RESPONSE_HANDLER) {
+    if let Some(handlers_rc) = input.op_metadata.get("opm-response-handler") {
         if let Some(handlers_vec) = handlers_rc.downcast_ref::<Vec<ResponseHandler>>() {
             for handler in handlers_vec {
                 handlers.push(handler.clone());

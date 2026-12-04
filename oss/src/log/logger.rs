@@ -12,9 +12,7 @@ use super::{LogLevel, LogPrinter, Logger, StandardLogPrinter};
 /// ```
 /// # use std::sync::Arc;
 /// #
-/// # use alibabacloud_oss_sdk_rust_v2::log::{
-/// #     LogLevel, LogOutput, LogPrinter, Logger, StandardLogPrinter, StandardLogger,
-/// # };
+/// # use alibabacloud_oss_sdk_rust_v2::log::{LogLevel, LogOutput, LogPrinter, Logger, StandardLogPrinter, StandardLogger};
 /// #
 /// // Create a new `StandardLogger` instance with a specific output and log level
 /// let logger = StandardLogger::new(

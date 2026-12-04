@@ -65,8 +65,8 @@ impl ExecuteMiddleware for RetryerExecuteMiddleware {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicU32, Ordering};
     use std::io;
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::Duration;
 
     use http::{Method, StatusCode};

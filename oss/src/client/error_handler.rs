@@ -4,7 +4,7 @@ use base64::{self, Engine};
 use chrono::DateTime;
 
 use crate::transport::{ResponseBody, ResponseMessage};
-use crate::{ServiceError, HEADER_OSS_ERR, HEADER_OSS_REQUEST_ID};
+use crate::ServiceError;
 
 /// Converts an error response into a `ServiceError` by parsing the response
 /// body (XML), falling back to the base64-encoded `x-oss-err` header when the
@@ -31,7 +31,7 @@ pub fn try_convert_service_error(
     };
 
     if snapshot.is_empty() {
-        if let Some(encoded_err) = response.header(HEADER_OSS_ERR) {
+        if let Some(encoded_err) = response.header("X-Oss-Err") {
             if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(encoded_err) {
                 snapshot = decoded;
             }
@@ -52,7 +52,7 @@ pub fn try_convert_service_error(
         status_code: response.status,
         code: "BadErrorResponse".to_string(),
         request_id: response
-            .header(HEADER_OSS_REQUEST_ID)
+            .header("X-Oss-Request-Id")
             .unwrap_or_default()
             .to_string(),
         timestamp: Some(timestamp),

@@ -3,7 +3,6 @@ use std::result::Result;
 use http::HeaderMap;
 
 use crate::utils::HTTPRange;
-use crate::{HTTP_HEADER_CONTENT_LENGTH, HTTP_HEADER_CONTENT_RANGE};
 
 /// Parses the offset and size from the headers and returns a tuple containing
 /// the offset and size.
@@ -36,14 +35,14 @@ pub(crate) fn parse_offset_and_size_from_headers(
 ) -> Result<(i64, i64), Box<dyn std::error::Error>> {
     let mut size = -1;
 
-    if let Some(content_length_value) = headers.get(HTTP_HEADER_CONTENT_LENGTH) {
+    if let Some(content_length_value) = headers.get("Content-Length") {
         match content_length_value.to_str()?.parse() {
             Ok(parsed_size) => size = parsed_size,
             Err(_) => return Err("Failed to parse Content-Length".into()),
         }
     }
 
-    if let Some(content_range_value) = headers.get(HTTP_HEADER_CONTENT_RANGE) {
+    if let Some(content_range_value) = headers.get("Content-Range") {
         if let Ok(content_range_str) = content_range_value.to_str() {
             if !content_range_str.starts_with("bytes ") {
                 return Err("Content-Range does not start with 'bytes '".into());
@@ -203,75 +202,51 @@ mod tests {
     fn test_parse_offset_and_size_without_content_range() {
         // no content range
         let mut headers = HeaderMap::new();
-        headers.insert(
-            HTTP_HEADER_CONTENT_LENGTH,
-            HeaderValue::from_static("12345"),
-        );
+        headers.insert("Content-Length", HeaderValue::from_static("12345"));
         let result = parse_offset_and_size_from_headers(&headers).unwrap();
         assert_eq!(result, (0, 12345));
 
         // has content range
         let mut headers = HeaderMap::new();
-        headers.insert(
-            HTTP_HEADER_CONTENT_LENGTH,
-            HeaderValue::from_static("12345"),
-        );
-        headers.insert(
-            HTTP_HEADER_CONTENT_RANGE,
-            HeaderValue::from_static("bytes 12-34/56"),
-        );
+        headers.insert("Content-Length", HeaderValue::from_static("12345"));
+        headers.insert("Content-Range", HeaderValue::from_static("bytes 12-34/56"));
         let result = parse_offset_and_size_from_headers(&headers).unwrap();
         assert_eq!(result, (12, 56));
 
         // wildcard total-size
         let mut headers = HeaderMap::new();
-        headers.insert(
-            HTTP_HEADER_CONTENT_RANGE,
-            HeaderValue::from_static("bytes 12-34/*"),
-        );
+        headers.insert("Content-Range", HeaderValue::from_static("bytes 12-34/*"));
         let result = parse_offset_and_size_from_headers(&headers).unwrap();
         assert_eq!(result, (12, -1));
 
         // invalid Content-Length
         let mut headers = HeaderMap::new();
-        headers.insert(
-            HTTP_HEADER_CONTENT_LENGTH,
-            HeaderValue::from_static("invalid"),
-        );
+        headers.insert("Content-Length", HeaderValue::from_static("invalid"));
         let result = parse_offset_and_size_from_headers(&headers);
         assert!(result.is_err());
 
         // invalid Content-Range header
         let mut headers = HeaderMap::new();
-        headers.insert(
-            HTTP_HEADER_CONTENT_RANGE,
-            HeaderValue::from_static("byte 12-34/56"),
-        );
+        headers.insert("Content-Range", HeaderValue::from_static("byte 12-34/56"));
         let result = parse_offset_and_size_from_headers(&headers);
         assert!(result.is_err());
 
         // Content-Range no dash
         let mut headers = HeaderMap::new();
-        headers.insert(
-            HTTP_HEADER_CONTENT_RANGE,
-            HeaderValue::from_static("bytes 12/56"),
-        );
+        headers.insert("Content-Range", HeaderValue::from_static("bytes 12/56"));
         let result = parse_offset_and_size_from_headers(&headers);
         assert!(result.is_err());
 
         // Content-Range no slash
         let mut headers = HeaderMap::new();
-        headers.insert(
-            HTTP_HEADER_CONTENT_RANGE,
-            HeaderValue::from_static("bytes 12-34"),
-        );
+        headers.insert("Content-Range", HeaderValue::from_static("bytes 12-34"));
         let result = parse_offset_and_size_from_headers(&headers);
         assert!(result.is_err());
 
         // Content-Range invalid `from`
         let mut headers = HeaderMap::new();
         headers.insert(
-            HTTP_HEADER_CONTENT_RANGE,
+            "Content-Range",
             HeaderValue::from_static("bytes invalid-34/56"),
         );
         let result = parse_offset_and_size_from_headers(&headers);
@@ -280,7 +255,7 @@ mod tests {
         // Content-Range invalid total-size
         let mut headers = HeaderMap::new();
         headers.insert(
-            HTTP_HEADER_CONTENT_RANGE,
+            "Content-Range",
             HeaderValue::from_static("bytes 12-34/invalid"),
         );
         let result = parse_offset_and_size_from_headers(&headers);

@@ -14,20 +14,14 @@ use super::{
 };
 use crate::signer::utils::get_encoded_query_from_str;
 use crate::transport::RequestMessage;
-use crate::ClientError;
 use crate::utils::escape_path;
-use crate::{
-    HEADER_OSS_ADDITIONAL_HEADERS, HEADER_OSS_CONTENT_SHA256, HEADER_OSS_CREDENTIAL,
-    HEADER_OSS_DATE, HEADER_OSS_EXPIRES, HEADER_OSS_PREFIX, HEADER_OSS_SECURITY_TOKEN,
-    HEADER_OSS_SIGNATURE, HEADER_OSS_SIGNATURE_VERSION, HTTP_HEADER_AUTHORIZATION,
-    HTTP_HEADER_CONTENT_MD5, HTTP_HEADER_CONTENT_TYPE, HTTP_HEADER_DATE,
-};
+use crate::ClientError;
 
 fn is_default_signed_header(header: &str) -> bool {
     let lowercase_header = header.to_lowercase();
-    lowercase_header.starts_with(HEADER_OSS_PREFIX.to_lowercase().as_str())
-        || lowercase_header == HTTP_HEADER_CONTENT_TYPE.to_lowercase()
-        || lowercase_header == HTTP_HEADER_CONTENT_MD5.to_lowercase()
+    lowercase_header.starts_with("X-Oss-".to_lowercase().as_str())
+        || lowercase_header == "Content-Type".to_lowercase()
+        || lowercase_header == "Content-MD5".to_lowercase()
 }
 
 fn get_common_additional_headers<'a>(
@@ -120,7 +114,7 @@ impl SignerV4 {
 
         // Hashed Payload
         let hash_payload = request
-            .header(HEADER_OSS_CONTENT_SHA256)
+            .header("X-Oss-Content-Sha256")
             .unwrap_or(UNSIGNED_PAYLOAD)
             .to_string();
 
@@ -176,25 +170,31 @@ impl SignerV4 {
         ctx: &mut SigningContext,
         request: &mut RequestMessage,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let cred = ctx.credentials.as_ref().ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
+        let cred = ctx
+            .credentials
+            .as_ref()
+            .ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
         // Date
         if ctx.time.is_none() {
             ctx.time = Some(SystemTime::now() + ctx.clock_offset);
         }
-        let utc_datetime: DateTime<Utc> = ctx.time.ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?.into();
+        let utc_datetime: DateTime<Utc> = ctx
+            .time
+            .ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?
+            .into();
         let datetime = utc_datetime.format(ISO8601_DATETIME_FORMAT).to_string();
         let date = utc_datetime.format(ISO8601_DATE_FORMAT).to_string();
-        request.insert_header(HEADER_OSS_DATE, datetime.clone());
-        request.insert_header(HTTP_HEADER_DATE, utc_datetime.to_rfc2822());
+        request.insert_header("X-Oss-Date", datetime.clone());
+        request.insert_header("Date", utc_datetime.to_rfc2822());
 
         // Credentials information
         if !cred.security_token.is_empty() {
-            request.insert_header(HEADER_OSS_SECURITY_TOKEN, cred.security_token.clone());
+            request.insert_header("X-Oss-Security-Token", cred.security_token.clone());
         }
 
         // Other Headers
-        request.insert_header(HEADER_OSS_CONTENT_SHA256, UNSIGNED_PAYLOAD);
+        request.insert_header("X-Oss-Content-Sha256", UNSIGNED_PAYLOAD);
 
         // Scope
         let region = ctx.region.as_deref().unwrap_or_default();
@@ -243,7 +243,7 @@ impl SignerV4 {
             "{} Credential={}/{},{}Signature={}",
             ALGORITHM_V4, cred.access_key_id, scope, additional_headers_str, signature
         );
-        request.insert_header(HTTP_HEADER_AUTHORIZATION, authorization);
+        request.insert_header("Authorization", authorization);
 
         Ok(())
     }
@@ -293,23 +293,23 @@ impl SignerV4 {
         let mut query = get_decoded_query_from_str(request.uri.query().unwrap_or_default());
         if !cred.security_token.is_empty() {
             query.insert(
-                HEADER_OSS_SECURITY_TOKEN.to_lowercase(),
+                "X-Oss-Security-Token".to_lowercase(),
                 cred.security_token.clone(),
             );
         }
         query.insert(
-            HEADER_OSS_SIGNATURE_VERSION.to_lowercase(),
+            "X-Oss-Signature-Version".to_lowercase(),
             ALGORITHM_V4.to_string(),
         );
-        query.insert(HEADER_OSS_DATE.to_lowercase(), datetime.clone());
-        query.insert(HEADER_OSS_EXPIRES.to_lowercase(), expires.to_string());
+        query.insert("X-Oss-Date".to_lowercase(), datetime.clone());
+        query.insert("X-Oss-Expires".to_lowercase(), expires.to_string());
         query.insert(
-            HEADER_OSS_CREDENTIAL.to_lowercase(),
+            "X-Oss-Credential".to_lowercase(),
             format!("{}/{}", cred.access_key_id, scope),
         );
         if !additional_headers.is_empty() {
             query.insert(
-                HEADER_OSS_ADDITIONAL_HEADERS.to_lowercase(),
+                "X-Oss-Additional-Headers".to_lowercase(),
                 additional_headers.join(";"),
             );
         }
@@ -340,7 +340,7 @@ impl SignerV4 {
         )?;
 
         // Authorization Query
-        query.insert(HEADER_OSS_SIGNATURE.to_lowercase(), signature);
+        query.insert("X-Oss-Signature".to_lowercase(), signature);
 
         set_query(&mut request.uri, &query);
 
@@ -364,7 +364,10 @@ impl Signer for SignerV4 {
             .and_then(|credentials| credentials.has_keys().then_some(()))
             .is_none()
         {
-            return Err(Box::new(ClientError::new("InvalidParameter", "SigningContext.Credentials is null or empty.")));
+            return Err(Box::new(ClientError::new(
+                "InvalidParameter",
+                "SigningContext.Credentials is null or empty.",
+            )));
         }
 
         if signing_ctx.auth_method_query {
@@ -385,7 +388,6 @@ mod tests {
     use super::*;
     use crate::credential::{self, Credentials, CredentialsProvider};
     use crate::signer::utils::get_query;
-    use crate::*;
 
     async fn get_cred(id: &str, secret: &str, tokens: &[&str]) -> Credentials {
         let credentials_provider = credential::StaticCredentialsProvider::new(id, secret, tokens);
@@ -401,8 +403,8 @@ mod tests {
         request.insert_header("abc", "value");
         request.insert_header("ZAbc", "value");
         request.insert_header("XYZ", "value");
-        request.insert_header(HTTP_HEADER_CONTENT_TYPE, "text/plain");
-        request.insert_header(HEADER_OSS_CONTENT_SHA256, "UNSIGNED-PAYLOAD");
+        request.insert_header("Content-Type", "text/plain");
+        request.insert_header("X-Oss-Content-Sha256", "UNSIGNED-PAYLOAD");
         request
     }
 
@@ -441,7 +443,7 @@ mod tests {
                         Credential=ak/20231216/cn-hangzhou/oss/aliyun_v4_request,\
                         Signature=e21d18daa82167720f9b1047ae7e7f1ce7cb77a31e8203a7d5f4624fa0284afe";
 
-        assert_eq!(auth_pat, request.header(HTTP_HEADER_AUTHORIZATION).unwrap());
+        assert_eq!(auth_pat, request.header("Authorization").unwrap());
     }
 
     #[tokio::test]
@@ -468,7 +470,7 @@ mod tests {
                         Credential=ak/20231217/cn-hangzhou/oss/aliyun_v4_request,\
                         Signature=b94a3f999cf85bcdc00d332fbd3734ba03e48382c36fa4d5af5df817395bd9ea";
 
-        assert_eq!(auth_pat, request.header(HTTP_HEADER_AUTHORIZATION).unwrap());
+        assert_eq!(auth_pat, request.header("Authorization").unwrap());
     }
 
     #[tokio::test]
@@ -497,7 +499,7 @@ mod tests {
                         AdditionalHeaders=abc;zabc,\
                         Signature=4a4183c187c07c8947db7620deb0a6b38d9fbdd34187b6dbaccb316fa251212f";
 
-        assert_eq!(auth_pat, request.header(HTTP_HEADER_AUTHORIZATION).unwrap());
+        assert_eq!(auth_pat, request.header("Authorization").unwrap());
     }
 
     #[tokio::test]
@@ -531,7 +533,7 @@ mod tests {
                         AdditionalHeaders=abc;zabc,\
                         Signature=4a4183c187c07c8947db7620deb0a6b38d9fbdd34187b6dbaccb316fa251212f";
 
-        assert_eq!(auth_pat, request.header(HTTP_HEADER_AUTHORIZATION).unwrap());
+        assert_eq!(auth_pat, request.header("Authorization").unwrap());
     }
 
     fn build_query_request() -> RequestMessage {
@@ -543,7 +545,7 @@ mod tests {
         request.insert_header("abc", "value");
         request.insert_header("ZAbc", "value");
         request.insert_header("XYZ", "value");
-        request.insert_header(HTTP_HEADER_CONTENT_TYPE, "application/octet-stream");
+        request.insert_header("Content-Type", "application/octet-stream");
         request
     }
 
@@ -574,7 +576,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_SIGNATURE_VERSION.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Signature-Version".to_lowercase().as_str())
                 .unwrap()
                 .1,
             ALGORITHM_V4
@@ -582,7 +584,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_EXPIRES.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Expires".to_lowercase().as_str())
                 .unwrap()
                 .1,
             "599"
@@ -590,7 +592,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_CREDENTIAL.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Credential".to_lowercase().as_str())
                 .unwrap()
                 .1,
             "ak/20231217/cn-hangzhou/oss/aliyun_v4_request"
@@ -598,7 +600,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_SIGNATURE.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Signature".to_lowercase().as_str())
                 .unwrap()
                 .1,
             "a39966c61718be0d5b14e668088b3fa07601033f6518ac7b523100014269c0fe"
@@ -606,7 +608,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_ADDITIONAL_HEADERS.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Additional-Headers".to_lowercase().as_str())
                 .unwrap_or_default()
                 .1,
             ""
@@ -641,7 +643,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_SIGNATURE_VERSION.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Signature-Version".to_lowercase().as_str())
                 .unwrap()
                 .1,
             ALGORITHM_V4
@@ -649,7 +651,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_DATE.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Date".to_lowercase().as_str())
                 .unwrap()
                 .1,
             "20231217T033009Z"
@@ -657,7 +659,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_EXPIRES.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Expires".to_lowercase().as_str())
                 .unwrap()
                 .1,
             "599"
@@ -665,7 +667,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_CREDENTIAL.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Credential".to_lowercase().as_str())
                 .unwrap()
                 .1,
             "ak/20231217/cn-hangzhou/oss/aliyun_v4_request"
@@ -673,7 +675,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_SIGNATURE.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Signature".to_lowercase().as_str())
                 .unwrap()
                 .1,
             "6bd984bfe531afb6db1f7550983a741b103a8c58e5e14f83ea474c2322dfa2b7"
@@ -681,7 +683,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_ADDITIONAL_HEADERS.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Additional-Headers".to_lowercase().as_str())
                 .unwrap_or_default()
                 .1,
             "abc;zabc"
@@ -721,7 +723,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_SIGNATURE_VERSION.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Signature-Version".to_lowercase().as_str())
                 .unwrap()
                 .1,
             ALGORITHM_V4
@@ -729,7 +731,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_DATE.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Date".to_lowercase().as_str())
                 .unwrap()
                 .1,
             "20231217T033009Z"
@@ -737,7 +739,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_EXPIRES.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Expires".to_lowercase().as_str())
                 .unwrap()
                 .1,
             "599"
@@ -745,7 +747,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_CREDENTIAL.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Credential".to_lowercase().as_str())
                 .unwrap()
                 .1,
             "ak/20231217/cn-hangzhou/oss/aliyun_v4_request"
@@ -753,7 +755,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_SIGNATURE.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Signature".to_lowercase().as_str())
                 .unwrap()
                 .1,
             "6bd984bfe531afb6db1f7550983a741b103a8c58e5e14f83ea474c2322dfa2b7"
@@ -761,7 +763,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == HEADER_OSS_ADDITIONAL_HEADERS.to_lowercase().as_str())
+                .find(|(k, _)| k == "X-Oss-Additional-Headers".to_lowercase().as_str())
                 .unwrap_or_default()
                 .1,
             "abc;zabc"

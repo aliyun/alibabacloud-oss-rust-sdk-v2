@@ -3,7 +3,7 @@
 use crate::client::BodyDataReader;
 use crate::models::{ListBucketsRequest, ListBucketsResult};
 use crate::utils::{modify_request, update_content_md5};
-use crate::{OperationInput, DEFAULT_CONTENT_TYPE, HTTP_HEADER_CONTENT_TYPE};
+use crate::OperationInput;
 use std::collections::HashMap;
 use urlencoding;
 
@@ -52,7 +52,7 @@ impl super::Client {
             op_name: "ListBuckets".to_string(),
             method: http::Method::GET,
             parameters: HashMap::new(),
-            headers: [(HTTP_HEADER_CONTENT_TYPE, DEFAULT_CONTENT_TYPE)]
+            headers: [("Content-Type", "application/octet-stream")]
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),

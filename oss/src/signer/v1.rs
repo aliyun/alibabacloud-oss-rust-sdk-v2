@@ -15,10 +15,6 @@ use super::{
 };
 use crate::transport::RequestMessage;
 use crate::ClientError;
-use crate::{
-    HEADER_OSS_PREFIX, HEADER_OSS_SECURITY_TOKEN, HTTP_HEADER_AUTHORIZATION,
-    HTTP_HEADER_CONTENT_MD5, HTTP_HEADER_CONTENT_TYPE, HTTP_HEADER_DATE,
-};
 
 lazy_static! {
     static ref REQUIRED_SIGNED_PARAMETERS: HashSet<&'static str> = [
@@ -90,15 +86,15 @@ impl SignerV1 {
         signing_ctx: &SigningContext,
         request: &RequestMessage,
     ) -> String {
-        let content_md5 = request.header(HTTP_HEADER_CONTENT_MD5).unwrap_or("");
-        let content_type = request.header(HTTP_HEADER_CONTENT_TYPE).unwrap_or("");
+        let content_md5 = request.header("Content-MD5").unwrap_or("");
+        let content_type = request.header("Content-Type").unwrap_or("");
 
         let mut headers: Vec<String> = request
             .headers
             .keys()
             .filter_map(|k| {
                 let lowercase_key = k.to_lowercase();
-                if lowercase_key.starts_with(HEADER_OSS_PREFIX.to_lowercase().as_str()) {
+                if lowercase_key.starts_with("X-Oss-".to_lowercase().as_str()) {
                     Some(lowercase_key)
                 } else {
                     None
@@ -123,7 +119,7 @@ impl SignerV1 {
             .filter_map(|(k, v)| {
                 let key = k.into_owned();
                 if REQUIRED_SIGNED_PARAMETERS.contains(key.as_str())
-                    || key.starts_with(HEADER_OSS_PREFIX)
+                    || key.starts_with("X-Oss-")
                     || Self::is_sub_resource(&signing_ctx.sub_resource, &key)
                 {
                     Some((key, v.into_owned()))
@@ -185,12 +181,18 @@ impl SignerV1 {
         ctx: &mut SigningContext,
         request: &mut RequestMessage,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let cred = ctx.credentials.as_ref().ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
+        let cred = ctx
+            .credentials
+            .as_ref()
+            .ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
         if ctx.time.is_none() {
             ctx.time = Some(SystemTime::now() + ctx.clock_offset);
         }
-        let datetime: DateTime<Utc> = DateTime::from(ctx.time.ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?);
+        let datetime: DateTime<Utc> = DateTime::from(
+            ctx.time
+                .ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?,
+        );
         let datetime_string = datetime.to_rfc2822();
 
         let string_to_sign = self.calc_string_to_sign(datetime_string.as_str(), ctx, request);
@@ -201,13 +203,13 @@ impl SignerV1 {
         let signature =
             base64::engine::general_purpose::STANDARD.encode(hmac.finalize().into_bytes());
 
-        request.insert_header(HTTP_HEADER_DATE, datetime_string);
+        request.insert_header("Date", datetime_string);
 
         if !cred.security_token.is_empty() {
-            request.insert_header(HEADER_OSS_SECURITY_TOKEN, cred.security_token.clone());
+            request.insert_header("X-Oss-Security-Token", cred.security_token.clone());
         }
         request.insert_header(
-            HTTP_HEADER_AUTHORIZATION,
+            "Authorization",
             format!("OSS {}:{}", cred.access_key_id, signature),
         );
 
@@ -225,7 +227,10 @@ impl SignerV1 {
         ctx: &mut SigningContext,
         request: &mut RequestMessage,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let cred = ctx.credentials.as_ref().ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
+        let cred = ctx
+            .credentials
+            .as_ref()
+            .ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
         if ctx.time.is_none() {
             ctx.time = Some(SystemTime::now() + DEFAULT_EXPIRES_DURATION);
@@ -269,14 +274,14 @@ impl SignerV1 {
 
     /// Checks if a given header is a signed header.
     ///
-    /// This method checks if the header starts with the HEADER_OSS_PREFIX or if
+    /// This method checks if the header starts with the "X-Oss-" or if
     /// it is one of the predefined headers.
     pub fn is_signed_header(&self, header: &str) -> bool {
         let lowercase_header = header.to_lowercase();
-        lowercase_header.starts_with(HEADER_OSS_PREFIX.to_lowercase().as_str())
-            || lowercase_header == HTTP_HEADER_DATE.to_lowercase()
-            || lowercase_header == HTTP_HEADER_CONTENT_TYPE.to_lowercase()
-            || lowercase_header == HTTP_HEADER_CONTENT_MD5.to_lowercase()
+        lowercase_header.starts_with("X-Oss-".to_lowercase().as_str())
+            || lowercase_header == "Date".to_lowercase()
+            || lowercase_header == "Content-Type".to_lowercase()
+            || lowercase_header == "Content-MD5".to_lowercase()
     }
 }
 
@@ -293,10 +298,16 @@ impl Signer for SignerV1 {
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if let Some(credentials) = ctx.credentials.as_ref() {
             if !credentials.has_keys() {
-                return Err(Box::new(ClientError::new("InvalidParameter", "SigningContext.Credentials is empty.")));
+                return Err(Box::new(ClientError::new(
+                    "InvalidParameter",
+                    "SigningContext.Credentials is empty.",
+                )));
             }
         } else {
-            return Err(Box::new(ClientError::new("InvalidParameter", "SigningContext.Credentials is None.")));
+            return Err(Box::new(ClientError::new(
+                "InvalidParameter",
+                "SigningContext.Credentials is None.",
+            )));
         }
 
         if ctx.auth_method_query {
@@ -314,7 +325,6 @@ mod tests {
 
     use super::*;
     use crate::credential::{self, Credentials, CredentialsProvider};
-    use crate::*;
 
     const OSS_META_AUTHOR_HEADER: &str = "x-oss-meta-author";
     const OSS_META_MAGIC_HEADER: &str = "x-oss-meta-magic";
@@ -344,11 +354,11 @@ mod tests {
             Method::PUT,
             Url::parse("http://examplebucket.oss-cn-hangzhou.aliyuncs.com").unwrap(),
         );
-        request.insert_header(HTTP_HEADER_CONTENT_MD5, "eB5eJF1ptWaXm4bijSPyxw==");
-        request.insert_header(HTTP_HEADER_CONTENT_TYPE, "text/html");
+        request.insert_header("Content-MD5", "eB5eJF1ptWaXm4bijSPyxw==");
+        request.insert_header("Content-Type", "text/html");
         request.insert_header(OSS_META_AUTHOR_HEADER, "alice");
         request.insert_header(OSS_META_MAGIC_HEADER, "abracadabra");
-        request.insert_header(HEADER_OSS_DATE, "Wed, 28 Dec 2022 10:27:41 GMT");
+        request.insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT");
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
         let sign_time: SystemTime = sign_datetime.into();
@@ -372,7 +382,7 @@ mod tests {
 
         assert_eq!(
             "OSS ak:kSHKmLxlyEAKtZPkJhG9bZb5k7M=",
-            request.header(HTTP_HEADER_AUTHORIZATION).unwrap()
+            request.header("Authorization").unwrap()
         );
     }
 
@@ -384,11 +394,11 @@ mod tests {
             Method::PUT,
             Url::parse("http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?acl").unwrap(),
         );
-        request.insert_header(HTTP_HEADER_CONTENT_MD5, "eB5eJF1ptWaXm4bijSPyxw==");
-        request.insert_header(HTTP_HEADER_CONTENT_TYPE, "text/html");
+        request.insert_header("Content-MD5", "eB5eJF1ptWaXm4bijSPyxw==");
+        request.insert_header("Content-Type", "text/html");
         request.insert_header(OSS_META_AUTHOR_HEADER, "alice");
         request.insert_header(OSS_META_MAGIC_HEADER, "abracadabra");
-        request.insert_header(HEADER_OSS_DATE, "Wed, 28 Dec 2022 10:27:41 GMT");
+        request.insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT");
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
         let sign_time: SystemTime = sign_datetime.into();
@@ -410,7 +420,7 @@ mod tests {
         assert_eq!(sign_time, sign_ctx.time.unwrap());
         assert_eq!(
             "OSS ak:/afkugFbmWDQ967j1vr6zygBLQk=",
-            request.header(HTTP_HEADER_AUTHORIZATION).unwrap()
+            request.header("Authorization").unwrap()
         );
     }
 
@@ -425,7 +435,7 @@ mod tests {
             )
             .unwrap(),
         );
-        request.insert_header(HEADER_OSS_DATE, "Wed, 28 Dec 2022 10:27:41 GMT");
+        request.insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT");
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
         let sign_time: SystemTime = sign_datetime.into();
@@ -445,7 +455,7 @@ mod tests {
         assert_eq!(sign_time, sign_ctx.time.unwrap());
         assert_eq!(
             "OSS ak:vkQmfuUDyi1uDi3bKt67oemssIs=",
-            request.header(HTTP_HEADER_AUTHORIZATION).unwrap()
+            request.header("Authorization").unwrap()
         );
     }
 

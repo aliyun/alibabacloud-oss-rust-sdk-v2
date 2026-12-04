@@ -2,7 +2,7 @@ use base64::engine::general_purpose;
 use base64::Engine;
 use md5::{Digest, Md5};
 
-use crate::{BodyContent, OperationInput, HTTP_HEADER_CONTENT_MD5};
+use crate::{BodyContent, OperationInput};
 
 /// Updates the Content-MD5 header of the given `OperationInput` based on the
 /// body content.
@@ -30,7 +30,7 @@ pub fn update_content_md5(
     // let result = hasher.finalize();
     //
     // input.headers.insert(
-    //     HTTP_HEADER_CONTENT_MD5.to_string(),
+    //     "Content-MD5".to_string(),
     //     general_purpose::STANDARD.encode(result),
     // );
     if let Some(body) = &input.body {
@@ -63,10 +63,9 @@ pub fn update_content_md5(
         if let Some(md5) = md5_bytes {
             let md5_b64 = general_purpose::STANDARD.encode(md5);
             // let md5_b64 = BASE64_STANDARD.encode(md5);
-            input.headers.insert(
-                HTTP_HEADER_CONTENT_MD5.to_string(),
-                md5_b64.parse().unwrap(),
-            );
+            input
+                .headers
+                .insert("Content-MD5".to_string(), md5_b64.parse().unwrap());
         }
     }
 
@@ -89,7 +88,7 @@ mod tests {
         update_content_md5(&mut input).unwrap();
 
         assert_eq!(
-            input.headers.get(HTTP_HEADER_CONTENT_MD5).unwrap(),
+            input.headers.get("Content-MD5").unwrap(),
             "CY9rzUYh03PK3k6DJie09g=="
         );
     }
@@ -108,7 +107,7 @@ mod tests {
         update_content_md5(&mut input).unwrap();
 
         assert_eq!(
-            input.headers.get(HTTP_HEADER_CONTENT_MD5).unwrap(),
+            input.headers.get("Content-MD5").unwrap(),
             "1B2M2Y8AsgTpgAmY7PhCfg=="
         );
     }

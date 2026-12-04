@@ -12,7 +12,7 @@ use super::{
 };
 use crate::credential::AnonymousCredentialsProvider;
 use crate::retry::DEFAULT_MAX_ATTEMPTS;
-use crate::signer::{SigningContext, SIGN_TIME, SUB_RESOURCE};
+use crate::signer::SigningContext;
 use crate::transport::RequestMessage;
 use crate::utils::{build_url, is_valid_endpoint};
 use crate::{AuthMethod, ClientError, OperationInput, OperationMetadata, OperationOutput};
@@ -244,7 +244,7 @@ impl Client {
         }
         request.insert_header("User-Agent", self.inner_options.user_agent.clone());
 
-        // Signing time: from the x-oss-date header or the SIGN_TIME metadata.
+        // Signing time: from the x-oss-date header or the "SignTime" metadata.
         let sign_time = if let Some(date_str) = request.header("X-Oss-Date") {
             let datetime: DateTime<Utc> = DateTime::parse_from_rfc2822(date_str)
                 .map(|dt| dt.into())
@@ -255,7 +255,7 @@ impl Client {
                     err: format!("invalid date string: {}", date_str).into(),
                 })?;
             Some(datetime.into())
-        } else if let Some(sign_time) = input.op_metadata.get(SIGN_TIME) {
+        } else if let Some(sign_time) = input.op_metadata.get("SignTime") {
             Some(*sign_time.downcast_ref::<SystemTime>().ok_or_else(|| {
                 ClientError::new(
                     "InvalidParameter",
@@ -268,7 +268,7 @@ impl Client {
 
         let sub_resource: Vec<String> = input
             .op_metadata
-            .get(SUB_RESOURCE)
+            .get("SubResource")
             .and_then(|value| value.downcast_ref::<Vec<String>>())
             .cloned()
             .unwrap_or_default();

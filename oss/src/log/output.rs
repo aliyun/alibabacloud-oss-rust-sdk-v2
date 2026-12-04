@@ -72,7 +72,7 @@ impl Write for StringWriter {
 }
 
 #[cfg(test)]
-mod tests {
+mod tests_log_output {
     use super::*;
 
     #[test]

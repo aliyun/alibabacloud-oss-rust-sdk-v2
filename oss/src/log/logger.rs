@@ -97,7 +97,7 @@ impl Logger for StandardLogger {
     ///
     /// # Arguments
     ///
-    /// * `message` - The warning message to log.
+    /// * `message` - The warn message to log.
     fn warn(&self, message: &str) {
         if self.level >= LogLevel::Warn {
             println!("[WARN]  {}", message);
@@ -130,7 +130,7 @@ impl Logger for StandardLogger {
 }
 
 #[cfg(test)]
-mod tests {
+mod tests_log_logger {
     use std::fs::File;
     use std::io::Read;
     use std::sync::{Arc, RwLock};

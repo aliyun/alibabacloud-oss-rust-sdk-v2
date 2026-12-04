@@ -4,31 +4,11 @@ pub mod v4;
 pub use v1::*;
 pub use v4::*;
 
-mod utils;
-
 use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
 use crate::credential::Credentials;
 use crate::transport::RequestMessage;
-
-pub const SUB_RESOURCE: &str = "SubResource";
-pub const SIGN_TIME: &str = "SignTime";
-
-// Common
-const DEFAULT_EXPIRES_DURATION: Duration = Duration::from_secs(15 * 60);
-
-// v1
-const SECURITY_TOKEN_QUERY: &str = "security-token";
-const EXPIRES_QUERY: &str = "Expires";
-const ACCESS_KEY_ID_QUERY: &str = "OSSAccessKeyId";
-const SIGNATURE_QUERY: &str = "Signature";
-
-// v4
-const ISO8601_DATETIME_FORMAT: &str = "%Y%m%dT%H%M%SZ";
-const ISO8601_DATE_FORMAT: &str = "%Y%m%d";
-const ALGORITHM_V4: &str = "OSS4-HMAC-SHA256";
-const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
 
 #[derive(Default, Debug)]
 pub struct SigningContext {

@@ -17,7 +17,7 @@ impl CredentialsProvider for AnonymousCredentialsProvider {
     /// # Examples
     ///
     /// ```
-    /// # use alibabacloud_oss_sdk_rust_v2::credential::providers::AnonymousCredentialsProvider;
+    /// # use alibabacloud_oss_sdk_rust_v2::credential::AnonymousCredentialsProvider;
     /// # use alibabacloud_oss_sdk_rust_v2::credential::{Credentials, CredentialsProvider};
     /// #
     /// # tokio_test::block_on(async {

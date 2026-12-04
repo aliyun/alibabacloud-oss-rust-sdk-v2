@@ -78,7 +78,7 @@ impl LogPrinter for StandardLogPrinter {
 }
 
 #[cfg(test)]
-mod tests {
+mod tests_log_printer {
     use std::io::Read;
     use std::ops::Deref;
     use std::sync::{Arc, RwLock};

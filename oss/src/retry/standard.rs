@@ -1,14 +1,12 @@
 use std::time::Duration;
 
-use super::backoff::*;
 use super::error_retryable::{
     ConnectionErrorRetryable, HTTPStatusCodeRetryable, ServiceErrorCodeRetryable,
 };
-use super::traits::{BackoffDelayer, ErrorRetryable, Retryer};
-
-pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;
-pub const DEFAULT_MAX_BACKOFF: Duration = Duration::from_secs(20);
-pub const DEFAULT_BASE_DELAY: Duration = Duration::from_millis(200);
+use super::{
+    BackoffDelayer, ErrorRetryable, FullJitterBackoff, Retryer, DEFAULT_BASE_DELAY,
+    DEFAULT_MAX_ATTEMPTS, DEFAULT_MAX_BACKOFF,
+};
 
 /// Struct representing the retry options for the Standard retryer.
 pub struct RetryOptions {
@@ -92,11 +90,12 @@ impl Retryer for Standard {
 }
 
 #[cfg(test)]
-mod tests {
+mod tests_standard_retryer {
     use std::io::Error;
     use std::io::ErrorKind::{ConnectionReset, Other};
 
     use super::*;
+    use crate::retry::FixedDelayBackoff;
 
     #[test]
     fn test_standard_retryer() {

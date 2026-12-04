@@ -1,5 +1,5 @@
-use std::collections::HashSet;
-use std::time::SystemTime;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, SystemTime};
 
 use base64::{self, Engine};
 use chrono::{DateTime, Utc};
@@ -8,11 +8,7 @@ use lazy_static::lazy_static;
 use sha1::Sha1;
 use url::Url;
 
-use super::utils::{get_query, set_query};
-use super::{
-    Signer, SigningContext, ACCESS_KEY_ID_QUERY, DEFAULT_EXPIRES_DURATION, EXPIRES_QUERY,
-    SECURITY_TOKEN_QUERY, SIGNATURE_QUERY,
-};
+use super::{Signer, SigningContext};
 use crate::transport::RequestMessage;
 use crate::ClientError;
 
@@ -52,6 +48,28 @@ lazy_static! {
     .iter()
     .cloned()
     .collect();
+}
+
+fn get_query(uri: &Url) -> HashMap<String, String> {
+    uri.query_pairs().into_owned().collect()
+}
+
+fn set_query(uri: &mut Url, query: &HashMap<String, String>) {
+    uri.set_query(
+        query
+            .iter()
+            .map(|(k, v)| {
+                if !v.is_empty() {
+                    format!("{}={}", k, v)
+                } else {
+                    k.to_string()
+                }
+            })
+            .collect::<Vec<String>>()
+            .join("&")
+            .as_str()
+            .into(),
+    );
 }
 
 /// This module provides the implementation of the SignerV1 struct, which is
@@ -233,7 +251,7 @@ impl SignerV1 {
             .ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
         if ctx.time.is_none() {
-            ctx.time = Some(SystemTime::now() + DEFAULT_EXPIRES_DURATION);
+            ctx.time = Some(SystemTime::now() + Duration::from_secs(15 * 60));
         }
         let datetime = format!(
             "{}",
@@ -245,10 +263,7 @@ impl SignerV1 {
 
         let mut query = get_query(&request.uri);
         if !cred.security_token.is_empty() {
-            query.insert(
-                SECURITY_TOKEN_QUERY.to_string(),
-                cred.security_token.clone(),
-            );
+            query.insert("security-token".to_string(), cred.security_token.clone());
             // Add "security-token=xxx" to the request query for later signature
             // calculation
             set_query(&mut request.uri, &query);
@@ -262,9 +277,9 @@ impl SignerV1 {
         let signature =
             base64::engine::general_purpose::STANDARD.encode(hmac.finalize().into_bytes());
 
-        query.insert(EXPIRES_QUERY.to_string(), datetime);
-        query.insert(ACCESS_KEY_ID_QUERY.to_string(), cred.access_key_id.clone());
-        query.insert(SIGNATURE_QUERY.to_string(), signature);
+        query.insert("Expires".to_string(), datetime);
+        query.insert("OSSAccessKeyId".to_string(), cred.access_key_id.clone());
+        query.insert("Signature".to_string(), signature);
 
         let url = Url::parse_with_params(request.uri.as_str(), query.iter())?;
         request.uri = url;
@@ -326,9 +341,6 @@ mod tests {
     use super::*;
     use crate::credential::{self, Credentials, CredentialsProvider};
 
-    const OSS_META_AUTHOR_HEADER: &str = "x-oss-meta-author";
-    const OSS_META_MAGIC_HEADER: &str = "x-oss-meta-magic";
-
     #[test]
     fn test_is_sub_resource() {
         let list = vec![
@@ -356,8 +368,8 @@ mod tests {
         );
         request.insert_header("Content-MD5", "eB5eJF1ptWaXm4bijSPyxw==");
         request.insert_header("Content-Type", "text/html");
-        request.insert_header(OSS_META_AUTHOR_HEADER, "alice");
-        request.insert_header(OSS_META_MAGIC_HEADER, "abracadabra");
+        request.insert_header("x-oss-meta-author", "alice");
+        request.insert_header("x-oss-meta-magic", "abracadabra");
         request.insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT");
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
@@ -396,8 +408,8 @@ mod tests {
         );
         request.insert_header("Content-MD5", "eB5eJF1ptWaXm4bijSPyxw==");
         request.insert_header("Content-Type", "text/html");
-        request.insert_header(OSS_META_AUTHOR_HEADER, "alice");
-        request.insert_header(OSS_META_MAGIC_HEADER, "abracadabra");
+        request.insert_header("x-oss-meta-author", "alice");
+        request.insert_header("x-oss-meta-magic", "abracadabra");
         request.insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT");
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
@@ -492,7 +504,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == EXPIRES_QUERY)
+                .find(|(k, _)| k == "Expires")
                 .unwrap()
                 .1,
             "1699807420"
@@ -500,7 +512,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == ACCESS_KEY_ID_QUERY)
+                .find(|(k, _)| k == "OSSAccessKeyId")
                 .unwrap()
                 .1,
             "ak"
@@ -508,7 +520,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == SIGNATURE_QUERY)
+                .find(|(k, _)| k == "Signature")
                 .unwrap()
                 .1,
             "dcLTea+Yh9ApirQ8o8dOPqtvJXQ="
@@ -548,7 +560,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == EXPIRES_QUERY)
+                .find(|(k, _)| k == "Expires")
                 .unwrap()
                 .1,
             "1699808204"
@@ -556,7 +568,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == ACCESS_KEY_ID_QUERY)
+                .find(|(k, _)| k == "OSSAccessKeyId")
                 .unwrap()
                 .1,
             "ak"
@@ -564,7 +576,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == SECURITY_TOKEN_QUERY)
+                .find(|(k, _)| k == "security-token")
                 .unwrap()
                 .1,
             "token"
@@ -572,7 +584,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == SIGNATURE_QUERY)
+                .find(|(k, _)| k == "Signature")
                 .unwrap()
                 .1,
             "jzKYRrM5y6Br0dRFPaTGOsbrDhY="

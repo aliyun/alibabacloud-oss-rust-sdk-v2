@@ -1,4 +1,5 @@
 mod api_modifier;
+mod crc64;
 mod endpoint;
 mod escape_path;
 mod header_map;
@@ -14,6 +15,7 @@ mod user_agent;
 mod validation;
 
 pub use self::api_modifier::*;
+pub use self::crc64::*;
 pub(crate) use self::endpoint::*;
 pub(crate) use self::escape_path::*;
 pub use self::header_map::*;

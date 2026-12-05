@@ -1,20 +1,19 @@
-use std::collections::HashMap;
 use std::fmt;
 
 use bytes::Bytes;
-use http::{Method, StatusCode};
+use http::{HeaderMap, Method, StatusCode};
 use url::Url;
 
 use crate::types::operation::{BodyContent, BodyStream};
 
 /// The HTTP request message passed through the executor stack.
 ///
-/// Header names are normalized to lowercase so that lookups are
-/// case-insensitive, matching the behavior of HTTP header maps.
+/// Headers use [`http::HeaderMap`]: names are case-insensitive and the map is
+/// accepted directly by the transport.
 pub struct RequestMessage {
     pub method: Method,
     pub uri: Url,
-    pub headers: HashMap<String, String>,
+    pub headers: HeaderMap,
     pub body: Option<BodyContent>,
 }
 
@@ -23,21 +22,27 @@ impl RequestMessage {
         Self {
             method,
             uri,
-            headers: HashMap::new(),
+            headers: HeaderMap::new(),
             body: None,
         }
     }
 
-    /// Inserts a header, normalizing the name to lowercase.
-    pub fn insert_header(&mut self, name: &str, value: impl Into<String>) {
-        self.headers.insert(name.to_lowercase(), value.into());
+    /// Inserts a header. `HeaderMap` validates and lowercases the name; returns
+    /// an error if the name or value is not a valid HTTP header.
+    pub fn insert_header(
+        &mut self,
+        name: &str,
+        value: impl Into<String>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let name = http::HeaderName::from_bytes(name.as_bytes())?;
+        let value = http::HeaderValue::from_str(&value.into())?;
+        self.headers.insert(name, value);
+        Ok(())
     }
 
     /// Gets a header value by name (case-insensitive).
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .get(name.to_lowercase().as_str())
-            .map(|v| v.as_str())
+        self.headers.get(name).and_then(|v| v.to_str().ok())
     }
 
     /// Returns true if the request body can be sent more than once,
@@ -75,7 +80,7 @@ pub enum ResponseBody {
 /// The HTTP response message returned by the executor stack.
 pub struct ResponseMessage {
     pub status: StatusCode,
-    pub headers: HashMap<String, String>,
+    pub headers: HeaderMap,
     pub body: ResponseBody,
     /// The request target for error reporting, e.g. `GET https://...`.
     pub request_target: String,
@@ -88,11 +93,7 @@ impl ResponseMessage {
 
     /// Gets a response header value by name (case-insensitive).
     pub fn header(&self, name: &str) -> Option<&str> {
-        let lowercase = name.to_lowercase();
-        self.headers
-            .iter()
-            .find(|(k, _)| k.to_lowercase() == lowercase)
-            .map(|(_, v)| v.as_str())
+        self.headers.get(name).and_then(|v| v.to_str().ok())
     }
 
     /// Returns the buffered body bytes, reading the stream into memory if
@@ -149,8 +150,8 @@ mod tests {
             Method::GET,
             Url::parse("https://bucket.oss-cn-hangzhou.aliyuncs.com/key").unwrap(),
         );
-        request.insert_header("Content-Type", "text/plain");
-        request.insert_header("X-Oss-Meta-Author", "alice");
+        request.insert_header("Content-Type", "text/plain").unwrap();
+        request.insert_header("X-Oss-Meta-Author", "alice").unwrap();
 
         assert_eq!(request.header("content-type"), Some("text/plain"));
         assert_eq!(request.header("CONTENT-TYPE"), Some("text/plain"));
@@ -193,7 +194,7 @@ mod tests {
             futures_util::stream::iter(vec![Ok(Bytes::from("hello ")), Ok(Bytes::from("world"))]);
         let mut response = ResponseMessage {
             status: StatusCode::OK,
-            headers: HashMap::new(),
+            headers: HeaderMap::new(),
             body: ResponseBody::Stream(Box::pin(stream)),
             request_target: "GET https://example.com".to_string(),
         };
@@ -215,7 +216,7 @@ mod tests {
 
         let mut response = ResponseMessage {
             status: StatusCode::OK,
-            headers: HashMap::new(),
+            headers: HeaderMap::new(),
             body: ResponseBody::Buffered(Bytes::from("hello")),
             request_target: "GET https://example.com".to_string(),
         };
@@ -225,7 +226,7 @@ mod tests {
 
         let mut empty = ResponseMessage {
             status: StatusCode::OK,
-            headers: HashMap::new(),
+            headers: HeaderMap::new(),
             body: ResponseBody::Buffered(Bytes::new()),
             request_target: "GET https://example.com".to_string(),
         };
@@ -234,8 +235,8 @@ mod tests {
 
     #[test]
     fn test_response_message_header_case_insensitive() {
-        let mut headers = HashMap::new();
-        headers.insert("X-Oss-Request-Id".to_string(), "req-id".to_string());
+        let mut headers = HeaderMap::new();
+        headers.insert("x-oss-request-id", http::HeaderValue::from_static("req-id"));
         let response = ResponseMessage {
             status: StatusCode::OK,
             headers,

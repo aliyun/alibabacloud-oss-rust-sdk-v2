@@ -4,7 +4,6 @@ use http::StatusCode;
 
 use super::{ExecuteContext, ExecuteMiddleware};
 use crate::transport::{RequestMessage, ResponseBody, ResponseMessage};
-use crate::utils::header_map_to_hash_map;
 
 /// The terminal middleware that sends the request over HTTP.
 ///
@@ -37,10 +36,8 @@ impl ExecuteMiddleware for TransportExecuteMiddleware {
 
         let mut builder = self
             .http_client
-            .request(request.method.clone(), request.uri.as_str());
-        for (name, value) in &request.headers {
-            builder = builder.header(name, value);
-        }
+            .request(request.method.clone(), request.uri.as_str())
+            .headers(request.headers.clone());
         if let Some(timeout) = context.request_once_timeout {
             builder = builder.timeout(timeout);
         }
@@ -50,7 +47,7 @@ impl ExecuteMiddleware for TransportExecuteMiddleware {
 
         let response = builder.send().await?;
         let status = response.status();
-        let headers = header_map_to_hash_map(response.headers());
+        let headers = response.headers().clone();
         let request_target = request.request_target();
 
         let body = if !status.is_success() || status == StatusCode::NON_AUTHORITATIVE_INFORMATION {

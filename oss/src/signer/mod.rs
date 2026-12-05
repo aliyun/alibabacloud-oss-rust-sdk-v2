@@ -4,11 +4,11 @@ pub mod v4;
 pub use v1::*;
 pub use v4::*;
 
-use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
 use crate::credential::Credentials;
 use crate::transport::RequestMessage;
+use crate::Headers;
 
 #[derive(Default, Debug)]
 pub struct SigningContext {
@@ -25,7 +25,7 @@ pub struct SigningContext {
     pub time: Option<SystemTime>,
     pub clock_offset: Duration,
     // output
-    pub signed_headers: HashMap<String, String>,
+    pub signed_headers: Headers,
     pub string_to_sign: String,
     // for test
     pub sign_time: Option<SystemTime>,
@@ -83,7 +83,7 @@ mod tests {
         assert!(!ctx.auth_method_query);
         assert_eq!(ctx.time, None);
         assert_eq!(ctx.clock_offset, Duration::default());
-        assert_eq!(ctx.signed_headers, HashMap::<String, String>::new());
+        assert_eq!(ctx.signed_headers, Headers::new());
         assert_eq!(ctx.string_to_sign, String::new());
         assert_eq!(ctx.sign_time, None);
     }

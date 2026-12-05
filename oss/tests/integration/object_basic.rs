@@ -184,15 +184,12 @@ async fn test_put_object_custom_headers() {
         .await
         .expect("head_object failed");
     assert_eq!(
-        head.common
-            .headers
-            .get("x-oss-meta-author")
-            .map(|s| s.as_str()),
+        head.common.headers.get("x-oss-meta-author"),
         Some("test-user")
     );
     assert_eq!(head.content_type.as_deref(), Some("text/plain"));
     assert_eq!(
-        head.common.headers.get("cache-control").map(|s| s.as_str()),
+        head.common.headers.get("cache-control"),
         Some("max-age=3600")
     );
 

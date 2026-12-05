@@ -140,7 +140,8 @@ async fn test_signer_v4_with_additional_headers() {
         Method::PUT,
         "https://bucket.oss-cn-hangzhou.aliyuncs.com/test.txt",
     );
-    req.insert_header("x-custom-header", "custom-value");
+    req.insert_header("x-custom-header", "custom-value")
+        .unwrap();
 
     let mut sign_ctx = SigningContext {
         bucket: Some("bucket".to_string()),

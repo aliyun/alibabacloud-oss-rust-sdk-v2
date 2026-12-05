@@ -38,15 +38,7 @@ pub fn try_convert_service_error(
         }
     }
 
-    let mut headers = http::HeaderMap::new();
-    for (key, value) in &response.headers {
-        if let (Ok(name), Ok(val)) = (
-            http::HeaderName::from_bytes(key.as_bytes()),
-            http::HeaderValue::from_str(value),
-        ) {
-            headers.insert(name, val);
-        }
-    }
+    let headers = response.headers.clone();
 
     let mut service_error = ServiceError {
         status_code: response.status,
@@ -84,19 +76,17 @@ pub fn try_convert_service_error(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use bytes::Bytes;
-    use http::StatusCode;
+    use http::{HeaderMap, HeaderValue, StatusCode};
 
     use super::*;
 
     fn error_response(status: StatusCode, body: &str) -> ResponseMessage {
-        let mut headers = HashMap::new();
-        headers.insert("x-oss-request-id".to_string(), "req-123".to_string());
+        let mut headers = HeaderMap::new();
+        headers.insert("x-oss-request-id", HeaderValue::from_static("req-123"));
         headers.insert(
-            "date".to_string(),
-            "Wed, 28 Dec 2022 10:27:41 GMT".to_string(),
+            "date",
+            HeaderValue::from_static("Wed, 28 Dec 2022 10:27:41 GMT"),
         );
         ResponseMessage {
             status,
@@ -152,7 +142,9 @@ mod tests {
         let body = r#"<Error><Code>AccessDenied</Code><Message>denied</Message><RequestId>rid</RequestId><EC></EC></Error>"#;
         let encoded = base64::engine::general_purpose::STANDARD.encode(body);
         let mut response = error_response(StatusCode::FORBIDDEN, "");
-        response.headers.insert("x-oss-err".to_string(), encoded);
+        response
+            .headers
+            .insert("x-oss-err", HeaderValue::from_str(&encoded).unwrap());
 
         let err = try_convert_service_error(&response).unwrap_err();
         let service_error = err.downcast_ref::<ServiceError>().unwrap();

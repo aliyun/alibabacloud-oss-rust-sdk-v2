@@ -75,7 +75,7 @@ fn is_default_signed_header(header: &str) -> bool {
 }
 
 fn get_common_additional_headers<'a>(
-    headers: &HashMap<String, String>,
+    headers: &http::HeaderMap,
     additional_headers: &'a [&'a str],
 ) -> Vec<String> {
     let mut keys = Vec::new();
@@ -148,9 +148,11 @@ impl SignerV4 {
         }
         let mut headers = Vec::<(String, String)>::new();
         for (k, v) in request.headers.iter() {
-            let lowercase_k = k.to_lowercase();
-            if is_default_signed_header(&lowercase_k) || add_headers_set.contains(&lowercase_k) {
-                headers.push((lowercase_k, v.clone()));
+            let lowercase_k = k.as_str();
+            if is_default_signed_header(lowercase_k) || add_headers_set.contains(lowercase_k) {
+                if let Ok(value) = v.to_str() {
+                    headers.push((lowercase_k.to_string(), value.to_string()));
+                }
             }
         }
         headers.sort_by(|a, b| a.0.cmp(&b.0));
@@ -235,16 +237,16 @@ impl SignerV4 {
             .into();
         let datetime = utc_datetime.format("%Y%m%dT%H%M%SZ").to_string();
         let date = utc_datetime.format("%Y%m%d").to_string();
-        request.insert_header("X-Oss-Date", datetime.clone());
-        request.insert_header("Date", utc_datetime.to_rfc2822());
+        request.insert_header("X-Oss-Date", datetime.clone())?;
+        request.insert_header("Date", utc_datetime.to_rfc2822())?;
 
         // Credentials information
         if !cred.security_token.is_empty() {
-            request.insert_header("X-Oss-Security-Token", cred.security_token.clone());
+            request.insert_header("X-Oss-Security-Token", cred.security_token.clone())?;
         }
 
         // Other Headers
-        request.insert_header("X-Oss-Content-Sha256", "UNSIGNED-PAYLOAD");
+        request.insert_header("X-Oss-Content-Sha256", "UNSIGNED-PAYLOAD")?;
 
         // Scope
         let region = ctx.region.as_deref().unwrap_or_default();
@@ -293,7 +295,7 @@ impl SignerV4 {
             "{} Credential={}/{},{}Signature={}",
             "OSS4-HMAC-SHA256", cred.access_key_id, scope, additional_headers_str, signature
         );
-        request.insert_header("Authorization", authorization);
+        request.insert_header("Authorization", authorization)?;
 
         Ok(())
     }
@@ -452,12 +454,14 @@ mod tests {
             Method::PUT,
             Url::parse("http://bucket.oss-cn-hangzhou.aliyuncs.com").unwrap(),
         );
-        request.insert_header("x-oss-head1", "value");
-        request.insert_header("abc", "value");
-        request.insert_header("ZAbc", "value");
-        request.insert_header("XYZ", "value");
-        request.insert_header("Content-Type", "text/plain");
-        request.insert_header("X-Oss-Content-Sha256", "UNSIGNED-PAYLOAD");
+        request.insert_header("x-oss-head1", "value").unwrap();
+        request.insert_header("abc", "value").unwrap();
+        request.insert_header("ZAbc", "value").unwrap();
+        request.insert_header("XYZ", "value").unwrap();
+        request.insert_header("Content-Type", "text/plain").unwrap();
+        request
+            .insert_header("X-Oss-Content-Sha256", "UNSIGNED-PAYLOAD")
+            .unwrap();
         request
     }
 
@@ -594,11 +598,13 @@ mod tests {
             Method::PUT,
             Url::parse("http://bucket.oss-cn-hangzhou.aliyuncs.com").unwrap(),
         );
-        request.insert_header("x-oss-head1", "value");
-        request.insert_header("abc", "value");
-        request.insert_header("ZAbc", "value");
-        request.insert_header("XYZ", "value");
-        request.insert_header("Content-Type", "application/octet-stream");
+        request.insert_header("x-oss-head1", "value").unwrap();
+        request.insert_header("abc", "value").unwrap();
+        request.insert_header("ZAbc", "value").unwrap();
+        request.insert_header("XYZ", "value").unwrap();
+        request
+            .insert_header("Content-Type", "application/octet-stream")
+            .unwrap();
         request
     }
 

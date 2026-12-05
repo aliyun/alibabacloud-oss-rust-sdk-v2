@@ -132,10 +132,13 @@ pub fn request_model_derive(input: TokenStream) -> TokenStream {
     let output = quote! {
         impl #struct_ident {
             /// get header map, including those from common
-            pub fn header_map(&self) -> std::collections::HashMap<String, String> {
-                let mut map = std::collections::HashMap::new();
+            pub fn header_map(&self) -> ::alibabacloud_oss_sdk_rust_v2::Headers {
+                let mut map = ::alibabacloud_oss_sdk_rust_v2::Headers::new();
                 #( #header_insert_vec )*
-                Self::merge_map_case_insensitive(&map, &self.common.headers)
+                for (k, v) in self.common.headers.iter() {
+                    map.insert(k, v);
+                }
+                map
             }
 
             /// get query map, including those from common
@@ -147,7 +150,7 @@ pub fn request_model_derive(input: TokenStream) -> TokenStream {
 
             /// add header to request.common
             pub fn add_header(&mut self, key: &str, value: &str) {
-                self.common.headers.insert(key.to_string(), value.to_string());
+                self.common.headers.insert(key, value);
             }
 
             /// add query to request.common
@@ -229,14 +232,8 @@ pub fn result_model_derive(input: TokenStream) -> TokenStream {
         }
         let header_tag = rename.unwrap_or_else(|| field_ident.to_string());
         header_update_vec.push(quote! {
-            self.#field_ident = output.headers.iter().find_map(|(k, v)| {
-                if k.as_str().eq_ignore_ascii_case(#header_tag) {
-                    // `FromStr` trait implemented; tolerate malformed values
-                    v.parse().ok()
-                } else {
-                    None
-                }
-            });
+            // `FromStr` trait implemented; tolerate malformed values
+            self.#field_ident = output.headers.get(#header_tag).and_then(|v| v.parse().ok());
         });
     }
 

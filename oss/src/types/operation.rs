@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::client::ByteStream;
 use crate::utils::{is_valid_bucket_name, is_valid_method, is_valid_object_name};
-use crate::ClientError;
+use crate::{ClientError, Headers};
 use bytes::Bytes;
 use std::path::PathBuf;
 
@@ -239,7 +239,7 @@ impl OperationMetadata {
 pub struct OperationInput {
     pub op_name: String,
     pub method: http::Method,
-    pub headers: HashMap<String, String>,
+    pub headers: Headers,
     pub parameters: HashMap<String, String>,
     /// Request body content.
     pub body: Option<BodyContent>,
@@ -268,7 +268,7 @@ impl Clone for OperationInput {
 pub struct OperationOutput {
     pub input: Option<OperationInput>,
     pub status: http::StatusCode,
-    pub headers: HashMap<String, String>,
+    pub headers: Headers,
     pub body: Option<BodyStream>,
     pub op_metadata: OperationMetadata,
 }

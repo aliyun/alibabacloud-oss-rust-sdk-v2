@@ -103,10 +103,7 @@ async fn test_copy_object_metadata_directive_replace() {
         .await
         .expect("head_object failed");
     assert_eq!(
-        head.common
-            .headers
-            .get("x-oss-meta-origin")
-            .map(|s| s.as_str()),
+        head.common.headers.get("x-oss-meta-origin"),
         Some("replaced")
     );
     assert_eq!(

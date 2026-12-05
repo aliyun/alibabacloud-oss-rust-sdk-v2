@@ -111,9 +111,9 @@ impl SignerV1 {
             .headers
             .keys()
             .filter_map(|k| {
-                let lowercase_key = k.to_lowercase();
-                if lowercase_key.starts_with("X-Oss-".to_lowercase().as_str()) {
-                    Some(lowercase_key)
+                let lowercase_key = k.as_str();
+                if lowercase_key.starts_with("x-oss-") {
+                    Some(lowercase_key.to_string())
                 } else {
                     None
                 }
@@ -124,7 +124,12 @@ impl SignerV1 {
         let header_items: Vec<String> = headers
             .iter()
             .map(|k| {
-                let value = request.headers.get(k).map(|v| v.trim()).unwrap_or("");
+                let value = request
+                    .headers
+                    .get(k)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .trim();
                 format!("{}:{}\n", k, value)
             })
             .collect();
@@ -221,15 +226,15 @@ impl SignerV1 {
         let signature =
             base64::engine::general_purpose::STANDARD.encode(hmac.finalize().into_bytes());
 
-        request.insert_header("Date", datetime_string);
+        request.insert_header("Date", datetime_string)?;
 
         if !cred.security_token.is_empty() {
-            request.insert_header("X-Oss-Security-Token", cred.security_token.clone());
+            request.insert_header("X-Oss-Security-Token", cred.security_token.clone())?;
         }
         request.insert_header(
             "Authorization",
             format!("OSS {}:{}", cred.access_key_id, signature),
-        );
+        )?;
 
         Ok(())
     }
@@ -366,11 +371,17 @@ mod tests {
             Method::PUT,
             Url::parse("http://examplebucket.oss-cn-hangzhou.aliyuncs.com").unwrap(),
         );
-        request.insert_header("Content-MD5", "eB5eJF1ptWaXm4bijSPyxw==");
-        request.insert_header("Content-Type", "text/html");
-        request.insert_header("x-oss-meta-author", "alice");
-        request.insert_header("x-oss-meta-magic", "abracadabra");
-        request.insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT");
+        request
+            .insert_header("Content-MD5", "eB5eJF1ptWaXm4bijSPyxw==")
+            .unwrap();
+        request.insert_header("Content-Type", "text/html").unwrap();
+        request.insert_header("x-oss-meta-author", "alice").unwrap();
+        request
+            .insert_header("x-oss-meta-magic", "abracadabra")
+            .unwrap();
+        request
+            .insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .unwrap();
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
         let sign_time: SystemTime = sign_datetime.into();
@@ -406,11 +417,17 @@ mod tests {
             Method::PUT,
             Url::parse("http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?acl").unwrap(),
         );
-        request.insert_header("Content-MD5", "eB5eJF1ptWaXm4bijSPyxw==");
-        request.insert_header("Content-Type", "text/html");
-        request.insert_header("x-oss-meta-author", "alice");
-        request.insert_header("x-oss-meta-magic", "abracadabra");
-        request.insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT");
+        request
+            .insert_header("Content-MD5", "eB5eJF1ptWaXm4bijSPyxw==")
+            .unwrap();
+        request.insert_header("Content-Type", "text/html").unwrap();
+        request.insert_header("x-oss-meta-author", "alice").unwrap();
+        request
+            .insert_header("x-oss-meta-magic", "abracadabra")
+            .unwrap();
+        request
+            .insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .unwrap();
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
         let sign_time: SystemTime = sign_datetime.into();
@@ -447,7 +464,9 @@ mod tests {
             )
             .unwrap(),
         );
-        request.insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT");
+        request
+            .insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .unwrap();
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
         let sign_time: SystemTime = sign_datetime.into();

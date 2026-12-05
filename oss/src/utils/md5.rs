@@ -62,10 +62,7 @@ pub fn update_content_md5(
         // 4. Set the Content-MD5 header if present
         if let Some(md5) = md5_bytes {
             let md5_b64 = general_purpose::STANDARD.encode(md5);
-            // let md5_b64 = BASE64_STANDARD.encode(md5);
-            input
-                .headers
-                .insert("Content-MD5".to_string(), md5_b64.parse().unwrap());
+            input.headers.insert("Content-MD5", md5_b64);
         }
     }
 

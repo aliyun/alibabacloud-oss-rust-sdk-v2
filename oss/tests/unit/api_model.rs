@@ -1,6 +1,6 @@
 // Integration tests for API model types
 
-use alibabacloud_oss_sdk_rust_v2::{BodyContent, OperationInput, OperationOutput};
+use alibabacloud_oss_sdk_rust_v2::{BodyContent, Headers, OperationInput, OperationOutput};
 
 #[test]
 fn test_operation_input_default() {
@@ -76,8 +76,7 @@ fn test_operation_output_with_status() {
 
 #[test]
 fn test_operation_output_with_headers() {
-    let mut headers = std::collections::HashMap::new();
-    headers.insert("Content-Type".to_string(), "application/json".to_string());
+    let headers = Headers::from_iter([("Content-Type", "application/json")]);
 
     let output = OperationOutput {
         headers,

@@ -1,5 +1,4 @@
 use std::any::{Any, TypeId};
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
@@ -15,7 +14,7 @@ use crate::retry::DEFAULT_MAX_ATTEMPTS;
 use crate::signer::SigningContext;
 use crate::transport::RequestMessage;
 use crate::utils::{build_url, is_valid_endpoint};
-use crate::{AuthMethod, ClientError, OperationInput, OperationMetadata, OperationOutput};
+use crate::{AuthMethod, ClientError, Headers, OperationInput, OperationMetadata, OperationOutput};
 
 /// The result of presigning a request: a URL carrying the signature in query
 /// parameters, valid until `expiration`.
@@ -23,7 +22,7 @@ pub struct PresignResult {
     pub url: Url,
     pub method: http::Method,
     pub expiration: Option<SystemTime>,
-    pub signed_headers: HashMap<String, String>,
+    pub signed_headers: Headers,
 }
 
 impl Client {
@@ -88,7 +87,7 @@ impl Client {
         Ok(OperationOutput {
             input: Some(input_clone),
             status: response.status,
-            headers: response.headers,
+            headers: Headers::from_header_map(&response.headers),
             body,
             op_metadata: OperationMetadata::default(),
         })
@@ -152,7 +151,7 @@ impl Client {
             url: request.uri,
             method: request.method,
             expiration: Some(expiration),
-            signed_headers: request.headers,
+            signed_headers: Headers::from_header_map(&request.headers),
         })
     }
 
@@ -239,10 +238,10 @@ impl Client {
         let uri = Url::parse(&url)?;
 
         let mut request = RequestMessage::new(input.method.clone(), uri);
-        for (k, v) in &input.headers {
-            request.insert_header(k, v.clone());
+        for (k, v) in input.headers.iter() {
+            request.insert_header(k, v)?;
         }
-        request.insert_header("User-Agent", self.inner_options.user_agent.clone());
+        request.insert_header("User-Agent", self.inner_options.user_agent.clone())?;
 
         // Signing time: from the x-oss-date header or the "SignTime" metadata.
         let sign_time = if let Some(date_str) = request.header("X-Oss-Date") {

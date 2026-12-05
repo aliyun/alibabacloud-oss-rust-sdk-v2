@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use alibabacloud_oss_sdk_rust_v2::OperationOutput;
+use alibabacloud_oss_sdk_rust_v2::{Headers, OperationOutput};
 use alibabacloud_oss_sdk_rust_v2_api_model::{OssRequestModel, OssResultModel};
 
 #[derive(Default, OssRequestModel)]
@@ -32,7 +32,7 @@ struct Request {
 
 #[derive(Default)]
 struct Common {
-    headers: HashMap<String, String>,
+    headers: Headers,
     parameters: HashMap<String, String>,
 }
 
@@ -50,10 +50,7 @@ fn test_request_macro() {
 
     // assert init status
     assert_eq!(
-        [("x-header1", "123"), ("header2", "World")]
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect::<HashMap<String, String>>(),
+        Headers::from_iter([("x-header1", "123"), ("header2", "World")]),
         request.header_map()
     );
     assert_eq!(
@@ -68,14 +65,11 @@ fn test_request_macro() {
     request.add_header("new-header", "new-value");
     request.add_query("new-param", "new-value");
     assert_eq!(
-        [
+        Headers::from_iter([
             ("x-header1", "123"),
             ("header2", "World"),
             ("new-header", "new-value")
-        ]
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect::<HashMap<String, String>>(),
+        ]),
         request.header_map()
     );
     assert_eq!(
@@ -94,7 +88,7 @@ fn test_request_macro() {
 #[derive(Debug, Default)]
 pub struct ResultCommon {
     pub status: http::StatusCode,
-    pub headers: HashMap<String, String>,
+    pub headers: Headers,
 }
 
 #[derive(Debug, Default, OssResultModel)]
@@ -112,14 +106,11 @@ pub struct Result {
 fn test_result_macro() {
     let mut result = Result::default();
 
-    let headers = [
+    let headers = Headers::from_iter([
         ("x-version-id", "123"),
         ("x-another-version-id", "456"),
         ("another_version_id", "789"),
-    ]
-    .iter()
-    .map(|(k, v)| (k.to_string(), v.to_string()))
-    .collect::<HashMap<String, String>>();
+    ]);
 
     let output = OperationOutput {
         status: http::StatusCode::OK,
@@ -157,10 +148,7 @@ fn test_result_macro_tolerates_malformed_header() {
     // A header value that cannot parse into the field type must be ignored
     // instead of panicking (previously `v.parse().unwrap()`).
     let mut result = NumericResult::default();
-    let headers = [("x-oss-content-length", "not-a-number")]
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect::<HashMap<String, String>>();
+    let headers = Headers::from_iter([("x-oss-content-length", "not-a-number")]);
     let output = OperationOutput {
         status: http::StatusCode::OK,
         headers,

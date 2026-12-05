@@ -1,16 +1,13 @@
 use std::env;
 use std::sync::Arc;
+use std::time::Duration;
 
-use reqwest::{redirect, Client, ClientBuilder, Proxy};
+use reqwest::{redirect, tls, Client, ClientBuilder, Proxy};
 use url::Url;
 
 use crate::ClientError;
 
-use super::{
-    TransportConfig, DEFAULT_CONNECT_TIMEOUT, DEFAULT_IDLE_CONNECTION_TIMEOUT,
-    DEFAULT_KEEP_ALIVE_TIMEOUT, DEFAULT_MAX_CONNECTIONS, DEFAULT_READ_WRITE_TIMEOUT,
-    DEFAULT_TLS_MIN_VERSION,
-};
+use super::TransportConfig;
 
 /// Creates a new `ClientBuilder` for an HTTP client with the given
 /// configuration and transport modifiers.
@@ -31,25 +28,17 @@ pub fn new_http_client_builder(
     transport_modifiers: &[Arc<dyn Fn(&mut ClientBuilder) + Send + Sync>],
 ) -> Result<ClientBuilder, Box<dyn std::error::Error + Send + Sync>> {
     let mut builder = Client::builder()
-        .connect_timeout(config.connect_timeout.unwrap_or(DEFAULT_CONNECT_TIMEOUT))
-        .timeout(
-            config
-                .read_write_timeout
-                .unwrap_or(DEFAULT_READ_WRITE_TIMEOUT),
-        )
+        .connect_timeout(config.connect_timeout.unwrap_or(Duration::from_secs(5)))
+        .timeout(config.read_write_timeout.unwrap_or(Duration::from_secs(10)))
         .pool_idle_timeout(
             config
                 .idle_connection_timeout
-                .unwrap_or(DEFAULT_IDLE_CONNECTION_TIMEOUT),
+                .unwrap_or(Duration::from_secs(50)),
         )
-        .http2_keep_alive_timeout(
-            config
-                .keep_alive_timeout
-                .unwrap_or(DEFAULT_KEEP_ALIVE_TIMEOUT),
-        )
+        .http2_keep_alive_timeout(config.keep_alive_timeout.unwrap_or(Duration::from_secs(30)))
         .danger_accept_invalid_certs(config.insecure_skip_verify.unwrap_or(false))
-        .pool_max_idle_per_host(config.max_connections.unwrap_or(DEFAULT_MAX_CONNECTIONS))
-        .min_tls_version(config.tls_min_version.unwrap_or(DEFAULT_TLS_MIN_VERSION));
+        .pool_max_idle_per_host(config.max_connections.unwrap_or(100))
+        .min_tls_version(config.tls_min_version.unwrap_or(tls::Version::TLS_1_2));
 
     if let Some(enabled) = config.enabled_redirect {
         if enabled {

@@ -9,14 +9,6 @@ use url::Url;
 pub use self::http::*;
 pub use self::message::*;
 
-pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-pub const DEFAULT_READ_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
-pub const DEFAULT_IDLE_CONNECTION_TIMEOUT: Duration = Duration::from_secs(50);
-pub const DEFAULT_EXPECT_CONTINUE_TIMEOUT: Duration = Duration::from_secs(1);
-pub const DEFAULT_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(30);
-pub const DEFAULT_MAX_CONNECTIONS: usize = 100;
-pub const DEFAULT_TLS_MIN_VERSION: tls::Version = tls::Version::TLS_1_2;
-
 /// Configuration options for the HTTP transport.
 ///
 /// # Note
@@ -51,10 +43,10 @@ pub struct TransportConfig {
 impl Default for TransportConfig {
     fn default() -> Self {
         TransportConfig {
-            connect_timeout: Some(DEFAULT_CONNECT_TIMEOUT),
-            read_write_timeout: Some(DEFAULT_READ_WRITE_TIMEOUT),
-            idle_connection_timeout: Some(DEFAULT_IDLE_CONNECTION_TIMEOUT),
-            keep_alive_timeout: Some(DEFAULT_KEEP_ALIVE_TIMEOUT),
+            connect_timeout: Some(Duration::from_secs(5)),
+            read_write_timeout: Some(Duration::from_secs(10)),
+            idle_connection_timeout: Some(Duration::from_secs(50)),
+            keep_alive_timeout: Some(Duration::from_secs(30)),
             enabled_redirect: None,
             insecure_skip_verify: None,
             max_connections: None,

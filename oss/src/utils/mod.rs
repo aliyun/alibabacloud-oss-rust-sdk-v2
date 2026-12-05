@@ -6,7 +6,6 @@ mod http_range;
 mod length;
 mod md5;
 mod mime;
-mod parser;
 mod serde;
 mod sleep;
 mod url;
@@ -22,7 +21,6 @@ pub(super) use self::length::*;
 pub(super) use self::md5::*;
 #[allow(unused)]
 pub(crate) use self::mime::*;
-pub(crate) use self::parser::*;
 pub(crate) use self::serde::*;
 pub(crate) use self::sleep::*;
 pub(crate) use self::url::*;

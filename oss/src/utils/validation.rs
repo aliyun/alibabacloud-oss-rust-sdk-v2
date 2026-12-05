@@ -1,8 +1,6 @@
 use std::collections::HashSet;
 use std::str::FromStr;
 
-use super::parse_range;
-
 pub(crate) fn is_valid_region(region: &str) -> bool {
     if region.is_empty() {
         return false;
@@ -41,11 +39,6 @@ pub(crate) fn is_valid_bucket_name(bucket_name: &str) -> bool {
 
 pub(crate) fn is_valid_object_name(object_name: &str) -> bool {
     !object_name.is_empty()
-}
-
-#[allow(unused)]
-pub(crate) fn is_valid_range(r: &str) -> bool {
-    parse_range(r).is_ok()
 }
 
 pub(crate) fn is_valid_method(method: &str) -> bool {
@@ -100,14 +93,6 @@ mod tests {
         assert!(is_valid_object_name("object"));
 
         assert!(!is_valid_object_name(""));
-    }
-
-    #[test]
-    fn test_is_valid_range() {
-        assert!(is_valid_range("bytes=0-100"));
-
-        assert!(!is_valid_range(""));
-        assert!(!is_valid_range("bytes=invalid-100"));
     }
 
     #[test]

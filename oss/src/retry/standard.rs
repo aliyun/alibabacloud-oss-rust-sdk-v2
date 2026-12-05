@@ -3,10 +3,7 @@ use std::time::Duration;
 use super::error_retryable::{
     ConnectionErrorRetryable, HTTPStatusCodeRetryable, ServiceErrorCodeRetryable,
 };
-use super::{
-    BackoffDelayer, ErrorRetryable, FullJitterBackoff, Retryer, DEFAULT_BASE_DELAY,
-    DEFAULT_MAX_ATTEMPTS, DEFAULT_MAX_BACKOFF,
-};
+use super::{BackoffDelayer, ErrorRetryable, FullJitterBackoff, Retryer};
 
 /// Struct representing the retry options for the Standard retryer.
 pub struct RetryOptions {
@@ -28,15 +25,15 @@ impl Default for Standard {
     /// Creates a new instance of the Standard retryer with default values.
     fn default() -> Self {
         Standard {
-            max_attempts: DEFAULT_MAX_ATTEMPTS,
+            max_attempts: 3,
             retryables: vec![
                 Box::new(HTTPStatusCodeRetryable),
                 Box::new(ServiceErrorCodeRetryable),
                 Box::new(ConnectionErrorRetryable),
             ],
             backoff: Box::new(FullJitterBackoff::new(
-                DEFAULT_BASE_DELAY,
-                DEFAULT_MAX_BACKOFF,
+                Duration::from_millis(200),
+                Duration::from_secs(20),
             )),
         }
     }
@@ -105,9 +102,9 @@ mod tests_standard_retryer {
         assert!(!standard_retryer.is_error_retryable(&Error::new(Other, "not retryable",)));
         assert_eq!(standard_retryer.max_attempts(), 3);
         let delay = standard_retryer
-            .retry_delay(DEFAULT_MAX_ATTEMPTS, &Error::new(Other, "arbitrary error"))
+            .retry_delay(3, &Error::new(Other, "arbitrary error"))
             .unwrap();
-        assert!(delay > Duration::ZERO && delay < DEFAULT_MAX_BACKOFF);
+        assert!(delay > Duration::ZERO && delay < Duration::from_secs(20));
 
         // test other fields
         let standard_retryer = Standard::default()
@@ -119,13 +116,13 @@ mod tests_standard_retryer {
         );
 
         // test fixed-delay-backoff retryer
-        let standard_retryer =
-            Standard::default().with_backoff(Box::new(FixedDelayBackoff::new(DEFAULT_BASE_DELAY)));
+        let standard_retryer = Standard::default()
+            .with_backoff(Box::new(FixedDelayBackoff::new(Duration::from_millis(200))));
         assert_eq!(
             standard_retryer
                 .retry_delay(rand::random(), &Error::new(Other, "arbitrary error"))
                 .unwrap(),
-            DEFAULT_BASE_DELAY
+            Duration::from_millis(200)
         );
     }
 }

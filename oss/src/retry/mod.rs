@@ -7,10 +7,6 @@ mod standard;
 pub use self::backoff::*;
 pub use self::standard::{RetryOptions, Standard};
 
-pub const DEFAULT_MAX_ATTEMPTS: u32 = 3;
-pub const DEFAULT_MAX_BACKOFF: Duration = Duration::from_secs(20);
-pub const DEFAULT_BASE_DELAY: Duration = Duration::from_millis(200);
-
 /// Trait for determining if an error is retryable.
 pub trait ErrorRetryable: Send + Sync {
     /// Checks if the given error is retryable.

@@ -10,7 +10,6 @@ use super::{
     apply_operation_metadata, apply_operation_opt, try_convert_service_error, Client, ClientOptions,
 };
 use crate::credential::AnonymousCredentialsProvider;
-use crate::retry::DEFAULT_MAX_ATTEMPTS;
 use crate::signer::SigningContext;
 use crate::transport::RequestMessage;
 use crate::utils::{build_url, is_valid_endpoint};
@@ -323,13 +322,13 @@ impl Client {
     fn retry_max_attempts(&self, options: &ClientOptions) -> u32 {
         if let Some(retry_max_attempts) = options.retry_max_attempts {
             if retry_max_attempts == 0 {
-                return DEFAULT_MAX_ATTEMPTS;
+                return 3;
             }
             retry_max_attempts
         } else if let Some(retryer) = &options.retryer {
             retryer.max_attempts()
         } else {
-            DEFAULT_MAX_ATTEMPTS
+            3
         }
     }
 }

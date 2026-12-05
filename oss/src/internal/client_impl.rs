@@ -1,0 +1,1210 @@
+use std::any::TypeId;
+use std::net::IpAddr;
+use std::str::FromStr;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use chrono::{DateTime, Utc};
+use url::Url;
+
+use crate::client::{ClientInnerOptions, ClientOptions, ClientOptionsFn, PresignResult};
+use crate::config::Config;
+use crate::credential::AnonymousCredentialsProvider;
+use crate::log::{StandardLogPrinter, StandardLogger};
+use crate::retry::{Retryer, Standard as StandardRetryer};
+use crate::signer::{Signer, SignerV1, SignerV4};
+use crate::transport::{HttpTransport, RequestMessage, ReqwestHttpTransport, TransportConfig};
+use crate::utils::{
+    add_endpoint_scheme, build_url, endpoint_from_region, escape_path, is_valid_endpoint,
+    is_valid_region, EndpointKind, DEFAULT_USER_AGENT,
+};
+use crate::{
+    AuthMethod, ClientError, FeatureFlags, Headers, OperationInput, OperationMetadata,
+    OperationOptions, OperationOutput, ResponseHandler, SignatureVersion, UrlStyle,
+};
+
+use super::{
+    try_convert_service_error, ExecuteContext, ExecuteStack, ResponseCheckerExecuteMiddleware,
+    RetryerExecuteMiddleware, SignerExecuteMiddleware, TransportExecuteMiddleware,
+};
+
+/// The shared implementation core behind the public `Client` facade.
+///
+/// Bundles the resolved options, the internal runtime options and the executor
+/// stack, and owns the engine behaviour (`invoke_operation` / `presign`). The
+/// facade owns one shared pointer and forwards its call entry points here,
+/// while the engine state and logic live in this type.
+///
+/// Fields are `pub(crate)` so the facade (`Client::new`) in `crate::client`
+/// can construct it across the module boundary. The whole type is
+/// crate-private and never leaks into the public API.
+pub(crate) struct ClientImpl {
+    pub(crate) options: ClientOptions,
+    pub(crate) inner_options: ClientInnerOptions,
+    pub(crate) execute_stack: ExecuteStack,
+}
+
+impl ClientImpl {
+    /// Resolves the configuration into client options, applies the client-option
+    /// functional modifiers (`fns`) in order, and assembles the executor stack.
+    /// All construction logic lives here; the `Client` facade only wraps the
+    /// resulting `Arc<ClientImpl>`.
+    pub(crate) fn new(
+        config: &Config,
+        fns: &[ClientOptionsFn],
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        // Resolve the configuration into concrete option values, then assemble
+        // the options.
+        let endpoint = resolve_endpoint(config);
+        let retryer = resolve_retryer(config);
+        let http_transport = resolve_http_transport(config)?;
+        let signer = resolve_signer(config);
+        let url_style = resolve_url_style(config, endpoint.as_ref());
+        let feature_flags = resolve_feature_flags(config);
+
+        let mut options = ClientOptions {
+            product: "oss".to_string(),
+            region: config.region.clone().unwrap_or_default(),
+            endpoint,
+            retryer,
+            signer,
+            credentials_provider: config.credentials_provider.clone(),
+            http_transport,
+            url_style,
+            feature_flags,
+            additional_headers: config.additional_headers.clone(),
+            bucket_name_resolver: None,
+            endpoint_provider: None,
+        };
+
+        // Apply the client-option functional modifiers in order, after the
+        // configuration is resolved; they override any resolved option.
+        for f in fns {
+            f(&mut options);
+        }
+
+        // Build the internal runtime options after the client options are
+        // finalized (resolved + fns applied).
+        let inner_options = ClientInnerOptions {
+            logger: Some(Arc::new(StandardLogger::new(
+                config
+                    .log_printer
+                    .clone()
+                    .unwrap_or(Arc::new(StandardLogPrinter::default())),
+                config.log_level.unwrap_or_default(),
+            ))),
+            user_agent: resolve_user_agent(config),
+            ..Default::default()
+        };
+
+        // Assemble the executor stack: Retryer -> Signer -> ResponseChecker -> Transport.
+        // The first pushed middleware is the outermost; retries re-sign and
+        // re-check the response on every attempt.
+        let transport = Arc::new(TransportExecuteMiddleware::new(
+            options.http_transport.clone(),
+        ));
+        let mut stack = ExecuteStack::new(transport);
+
+        let retryer = options.retryer.clone();
+        stack.push(
+            Arc::new(move |next| Arc::new(RetryerExecuteMiddleware::new(next, retryer.clone()))),
+            "Retryer",
+        );
+
+        let signer = options.signer.clone();
+        let credentials_provider = options.credentials_provider.clone();
+        stack.push(
+            Arc::new(move |next| {
+                Arc::new(SignerExecuteMiddleware::new(
+                    next,
+                    signer.clone(),
+                    credentials_provider.clone(),
+                ))
+            }),
+            "Signer",
+        );
+
+        stack.push(
+            Arc::new(|next| Arc::new(ResponseCheckerExecuteMiddleware::new(next))),
+            "ResponseChecker",
+        );
+
+        // Finalize the chain once here; execute uses the prebuilt handler with
+        // no locking.
+        stack.apply();
+
+        Ok(Self {
+            options,
+            inner_options,
+            execute_stack: stack,
+        })
+    }
+
+    /// Invokes an operation on the Alibaba Cloud OSS service.
+    ///
+    /// Verifies the input and options, merges the per-operation options into a
+    /// fresh execute context, builds the request message from the input, then
+    /// runs them through the executor stack (Retryer -> Signer ->
+    /// ResponseChecker -> Transport).
+    ///
+    /// The input is borrowed: the caller owns the intermediate input across
+    /// the await, and the body is shallow-copied into the request, leaving
+    /// the input intact.
+    pub(crate) async fn invoke_operation(
+        &self,
+        input: &OperationInput,
+        opts: OperationOptions,
+    ) -> Result<OperationOutput, Box<dyn std::error::Error + Send + Sync>> {
+        self.verify_operation(input, &opts)?;
+
+        let mut context = ExecuteContext::default();
+        self.apply_operation_options(&mut context, input, &opts);
+        let mut request = self.apply_operation_input(&mut context, input)?;
+
+        let mut response = self
+            .execute_stack
+            .execute(&mut request, &mut context)
+            .await?;
+        let body = response.into_body_stream();
+        Ok(OperationOutput {
+            status: response.status,
+            headers: Headers::from_header_map(&response.headers),
+            body,
+            op_metadata: OperationMetadata::default(),
+        })
+    }
+
+    /// Presigns the operation input, returning a URL with the signature in
+    /// query parameters. The request is signed directly without going through
+    /// the executor stack (no retry, no transport).
+    ///
+    /// The expiration is carried on the operation metadata (`ExpirationTime`),
+    /// defaulting to 15 minutes from now.
+    #[allow(dead_code)]
+    pub(crate) async fn presign(
+        &self,
+        input: &OperationInput,
+        opts: OperationOptions,
+    ) -> Result<PresignResult, Box<dyn std::error::Error + Send + Sync>> {
+        // Presigned URLs always carry the signature in query parameters.
+        let mut opts = opts;
+        opts.auth_method = Some(AuthMethod::Query);
+
+        self.verify_operation(input, &opts)?;
+
+        // A missing credentials provider is rejected.
+        let provider = match &self.options.credentials_provider {
+            Some(provider) => provider,
+            None => {
+                return Err(Box::new(ClientError::new(
+                    "IllegalArgument",
+                    "Credentials provider is null.",
+                )));
+            }
+        };
+
+        let now = SystemTime::now() + self.inner_options.clock_offset;
+        let expiration = input
+            .op_metadata
+            .get("ExpirationTime")
+            .and_then(|value| value.downcast_ref::<SystemTime>().copied())
+            .unwrap_or(now + Duration::from_secs(15 * 60));
+
+        let mut context = ExecuteContext::default();
+        self.apply_operation_options(&mut context, input, &opts);
+        let mut request = self.apply_operation_input(&mut context, input)?;
+
+        // V4 presigned URLs are valid for at most 7 days.
+        if self.is_v4_signer() {
+            let duration = expiration.duration_since(now).map_err(|_| {
+                ClientError::new("InvalidParameter", "expiration is before the current time")
+            })?;
+            if duration > Duration::from_secs(7 * 24 * 3600) {
+                return Err(Box::new(ClientError::new(
+                    "InvalidParameter",
+                    "expiration exceeds the maximum of 7 days for V4 signature",
+                )));
+            }
+        }
+
+        context.signing_context.sign_time = Some(now);
+        context.signing_context.time = Some(expiration);
+
+        // Anonymous credentials yield an unsigned URL.
+        if provider.as_ref().type_id() != TypeId::of::<AnonymousCredentialsProvider>() {
+            let credentials = provider
+                .get_credentials()
+                .await
+                .map_err(|err| ClientError {
+                    code: "CredentialsFetchException".to_string(),
+                    message: "fetch credentials failed".to_string(),
+                    err,
+                })?;
+            if !credentials.has_keys() {
+                return Err(Box::new(ClientError::new(
+                    "CredentialsException",
+                    "credentials is empty",
+                )));
+            }
+            context.signing_context.credentials = Some(credentials);
+            self.options
+                .signer
+                .sign(&mut context.signing_context, &mut request)?;
+        }
+
+        // Signed headers: only the headers covered by the signature travel
+        // back to the caller (content-type, content-md5, x-oss-* and, for V4,
+        // the configured additional headers).
+        let additional_keys: Vec<String> = if self.is_v4_signer() {
+            self.options
+                .additional_headers
+                .iter()
+                .map(|s| s.to_lowercase())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut signed_headers = Headers::new();
+        for (name, value) in request.headers.iter() {
+            let low = name.as_str();
+            if low == "content-type"
+                || low == "content-md5"
+                || low.starts_with("x-oss-")
+                || additional_keys.iter().any(|key| key == low)
+            {
+                if let Ok(value) = value.to_str() {
+                    signed_headers.insert(low, value);
+                }
+            }
+        }
+
+        Ok(PresignResult {
+            url: request.uri,
+            method: request.method,
+            expiration: Some(expiration),
+            signed_headers,
+        })
+    }
+
+    /// Validates the operation input and the resolved client options: input
+    /// fields, the per-operation retry limit, and the endpoint / V4-region
+    /// requirements.
+    fn verify_operation(
+        &self,
+        input: &OperationInput,
+        opts: &OperationOptions,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        // Input fields: method, bucket name, object name.
+        input.validate()?;
+
+        if opts.retry_max_attempts == Some(0) {
+            return Err(Box::new(ClientError::new(
+                "InvalidParameter",
+                "retry_max_attempts must be greater than zero",
+            )));
+        }
+
+        if let Some(bucket) = &input.bucket {
+            if bucket.is_empty() {
+                return Err(Box::new(ClientError::new(
+                    "InvalidParameter",
+                    "bucket parameter cannot be empty",
+                )));
+            }
+        }
+
+        if let Some(key) = &input.key {
+            if key.is_empty() {
+                return Err(Box::new(ClientError::new(
+                    "InvalidParameter",
+                    "key parameter cannot be empty",
+                )));
+            }
+        }
+
+        let endpoint = self
+            .options
+            .endpoint
+            .as_ref()
+            .ok_or_else(|| ClientError::new("InvalidConfiguration", "endpoint is not set"))?;
+        if !is_valid_endpoint(endpoint.as_str()) {
+            return Err(Box::new(ClientError::new(
+                "InvalidConfiguration",
+                &format!("endpoint {} is invalid", endpoint),
+            )));
+        }
+
+        // Region is required for the V4 signature.
+        if self.is_v4_signer() && self.options.region.is_empty() {
+            return Err(Box::new(ClientError::new(
+                "InvalidConfiguration",
+                "region is not set (required for V4 signature)",
+            )));
+        }
+
+        Ok(())
+    }
+
+    /// Merges the per-operation options and the client defaults into the
+    /// execute context: retry limit, per-attempt timeout, feature flags,
+    /// response handlers and the base signing inputs.
+    fn apply_operation_options(
+        &self,
+        context: &mut ExecuteContext,
+        input: &OperationInput,
+        opts: &OperationOptions,
+    ) {
+        context.retry_max_attempts = opts
+            .retry_max_attempts
+            .unwrap_or_else(|| self.options.retryer.max_attempts());
+        context.read_write_timeout = opts.read_write_timeout;
+
+        // Response handlers: service-error handler first, then the
+        // per-operation operation-metadata handlers.
+        context
+            .on_response_message
+            .push(Arc::new(|response| try_convert_service_error(response)));
+        if let Some(handlers_rc) = input.op_metadata.get("opm-response-handler") {
+            if let Some(handlers_vec) = handlers_rc.downcast_ref::<Vec<ResponseHandler>>() {
+                for handler in handlers_vec {
+                    context.on_response_message.push(handler.clone());
+                }
+            }
+        }
+
+        // Base signing inputs. The auth method is a per-operation option only.
+        let signing = &mut context.signing_context;
+        signing.product = Some(self.options.product.clone());
+        signing.region = Some(self.options.region.clone());
+        signing.auth_method_query = opts
+            .auth_method
+            .as_ref()
+            .map_or(false, |auth_method| auth_method.eq(&AuthMethod::Query));
+        signing.clock_offset = self.inner_options.clock_offset;
+        signing.additional_headers = self.options.additional_headers.clone();
+    }
+
+    /// Builds the request message from the operation input and fills the
+    /// input-derived signing fields: signing bucket/key, URL, headers,
+    /// signing time and body.
+    fn apply_operation_input(
+        &self,
+        context: &mut ExecuteContext,
+        input: &OperationInput,
+    ) -> Result<RequestMessage, Box<dyn std::error::Error + Send + Sync>> {
+        // Resolve the bucket name for signing only; input.bucket stays the
+        // logical name used for addressing. An empty resolved name means the
+        // signature covers no bucket.
+        context.signing_context.bucket = input
+            .bucket
+            .as_ref()
+            .map(|bucket| match &self.options.bucket_name_resolver {
+                Some(resolver) => resolver(input),
+                None => bucket.clone(),
+            })
+            .filter(|name| !name.is_empty());
+        context.signing_context.key = input.key.clone();
+
+        // URL: the endpoint provider fully replaces the default host/path
+        // construction; the query string is appended in both cases and is
+        // covered by the signature.
+        let endpoint = self
+            .options
+            .endpoint
+            .as_ref()
+            .expect("endpoint verified by verify_operation");
+        let mut url = if let Some(provider) = &self.options.endpoint_provider {
+            provider(input).map_err(|e| {
+                ClientError::new(
+                    "IllegalArgument",
+                    &format!("EndpointProvider returns error, detail is {}", e),
+                )
+            })?
+        } else {
+            let (host, path) = build_url(input, &self.options);
+            format!("{}://{}{}", endpoint.scheme(), host, path)
+        };
+        if !input.parameters.is_empty() {
+            // Sorted keys keep the URL (and thus the signature) deterministic.
+            // Keys and values are percent-escaped.
+            let mut keys: Vec<&String> = input.parameters.keys().collect();
+            keys.sort();
+            url = format!(
+                "{}?{}",
+                url,
+                keys.iter()
+                    .map(|k| {
+                        let v = &input.parameters[*k];
+                        if !v.is_empty() {
+                            format!("{}={}", escape_path(k, true), escape_path(v, true))
+                        } else {
+                            escape_path(k, true)
+                        }
+                    })
+                    .collect::<Vec<String>>()
+                    .join("&")
+            );
+        }
+        let uri = Url::parse(&url)?;
+
+        let mut request = RequestMessage::new(input.method.clone(), uri);
+        for (k, v) in input.headers.iter() {
+            request.insert_header(k, v)?;
+        }
+        request.insert_header("User-Agent", self.inner_options.user_agent.clone())?;
+
+        // Signing time: from the x-oss-date header or the "SignTime" metadata.
+        context.signing_context.time = if let Some(date_str) = request.header("X-Oss-Date") {
+            let datetime: DateTime<Utc> = DateTime::parse_from_rfc2822(date_str)
+                .map(|dt| dt.into())
+                .or_else(|_| date_str.parse::<DateTime<Utc>>())
+                .map_err(|_| {
+                    ClientError::new(
+                        "InvalidParameter",
+                        &format!("invalid {} header: {}", "X-Oss-Date", date_str),
+                    )
+                })?;
+            Some(datetime.into())
+        } else if let Some(sign_time) = input.op_metadata.get("SignTime") {
+            Some(*sign_time.downcast_ref::<SystemTime>().ok_or_else(|| {
+                ClientError::new(
+                    "InvalidParameter",
+                    "Invalid sign time in operation metadata",
+                )
+            })?)
+        } else {
+            None
+        };
+
+        context.signing_context.sub_resource = input
+            .op_metadata
+            .get("SubResource")
+            .and_then(|value| value.downcast_ref::<Vec<String>>())
+            .cloned()
+            .unwrap_or_default();
+
+        // Body: shallow copy into the request (stream handles are shared);
+        // the input stays intact.
+        request.body = input.body.clone();
+
+        Ok(request)
+    }
+
+    /// Determines whether the configured signer is the V4 signer.
+    fn is_v4_signer(&self) -> bool {
+        self.options.signer.as_ref().type_id() == TypeId::of::<SignerV4>()
+    }
+}
+
+// Configuration resolvers, private to the engine: they turn the user-facing
+// `Config` into concrete option values during construction and are not part
+// of the public API.
+
+/// Resolves the endpoint from the configuration. A custom endpoint wins;
+/// otherwise it is derived from the region and the endpoint-kind flags.
+/// Returns `None` when neither is given.
+fn resolve_endpoint(config: &Config) -> Option<Url> {
+    let disable_ssl = config.disable_ssl.unwrap_or(false);
+    let mut endpoint = config.endpoint.clone().unwrap_or_default();
+    let region = config.region.clone().unwrap_or_default();
+
+    if !endpoint.is_empty() {
+        endpoint = add_endpoint_scheme(&endpoint, disable_ssl);
+    } else if is_valid_region(&region) {
+        endpoint = endpoint_from_region(
+            &region,
+            disable_ssl,
+            if config.use_internal_endpoint.unwrap_or(false) {
+                EndpointKind::Internal
+            } else if config.use_dual_stack_endpoint.unwrap_or(false) {
+                EndpointKind::DualStack
+            } else if config.use_accelerate_endpoint.unwrap_or(false) {
+                EndpointKind::Accelerate
+            } else {
+                EndpointKind::Public
+            },
+        );
+    }
+
+    if endpoint.is_empty() {
+        return None;
+    }
+    Url::from_str(&endpoint).ok()
+}
+
+/// Resolves the retryer: the configured one, else a `StandardRetryer`
+/// carrying `config.retry_max_attempts` as its attempt limit. Always returns
+/// a concrete retryer.
+fn resolve_retryer(config: &Config) -> Arc<dyn Retryer> {
+    if let Some(retryer) = &config.retryer {
+        return retryer.clone();
+    }
+    let mut retryer = StandardRetryer::new();
+    if let Some(max_attempts) = config.retry_max_attempts {
+        retryer = retryer.with_max_attempts(max_attempts);
+    }
+    Arc::new(retryer)
+}
+
+/// Resolves the HTTP transport: the configured one, else a new transport
+/// built from the transport configuration.
+fn resolve_http_transport(
+    config: &Config,
+) -> Result<Arc<dyn HttpTransport>, Box<dyn std::error::Error + Send + Sync>> {
+    if let Some(http_transport) = &config.http_transport {
+        return Ok(http_transport.clone());
+    }
+
+    let transport_config = TransportConfig {
+        connect_timeout: config.connect_timeout,
+        read_write_timeout: config.read_write_timeout,
+        enabled_redirect: config.enabled_redirect,
+        insecure_skip_verify: config.insecure_skip_verify,
+        use_env_proxy: config.proxy_from_environment,
+        all_proxy: match &config.proxy_host {
+            Some(proxy_string) => Some(proxy_string.parse().map_err(|e| {
+                ClientError::new(
+                    "InvalidConfiguration",
+                    &format!("invalid proxy host {}: {}", proxy_string, e),
+                )
+            })?),
+            None => None,
+        },
+        ..Default::default()
+    };
+
+    Ok(Arc::new(ReqwestHttpTransport::from_config(
+        &transport_config,
+    )?))
+}
+
+/// Resolves the signer from the configured signature version, defaulting to
+/// V4. Always returns a concrete signer.
+fn resolve_signer(config: &Config) -> Arc<dyn Signer> {
+    match config.signature_version.unwrap_or(SignatureVersion::V4) {
+        SignatureVersion::V1 => Arc::new(SignerV1 {}),
+        SignatureVersion::V4 => Arc::new(SignerV4 {}),
+    }
+}
+
+/// Resolves the URL style from the configuration flags: CName, Path or
+/// VirtualHosted. An IP endpoint forces path style.
+fn resolve_url_style(config: &Config, endpoint: Option<&Url>) -> UrlStyle {
+    let mut url_style = if config.use_cname.unwrap_or(false) {
+        UrlStyle::CName
+    } else if config.use_path_style.unwrap_or(false) {
+        UrlStyle::Path
+    } else {
+        UrlStyle::VirtualHosted
+    };
+
+    // if the endpoint is ip, set to path-style
+    if let Some(endpoint) = endpoint {
+        if let Some(host_str) = endpoint.host_str() {
+            if host_str.parse::<IpAddr>().is_ok() {
+                url_style = UrlStyle::Path;
+            }
+        }
+    }
+    url_style
+}
+
+/// Resolves the feature flags from the configuration, starting from the
+/// defaults. The flags control various features of the client, such as CRC64
+/// check for uploads and downloads.
+///
+/// Note: the CRC64 check flags are resolved here, but enforcement is not yet
+/// implemented in the executor stack.
+fn resolve_feature_flags(config: &Config) -> FeatureFlags {
+    let mut feature_flags = FeatureFlags::DEFAULT;
+    if config.disable_download_crc64_check.unwrap_or(false) {
+        feature_flags &= !FeatureFlags::ENABLE_CRC64_CHECK_DOWNLOAD;
+    }
+    if config.disable_upload_crc64_check.unwrap_or(false) {
+        feature_flags &= !FeatureFlags::ENABLE_CRC64_CHECK_UPLOAD;
+    }
+    feature_flags
+}
+
+/// Resolves the user agent string from the configuration: a custom user
+/// agent is appended to the default one.
+fn resolve_user_agent(config: &Config) -> String {
+    match config.user_agent.as_ref() {
+        Some(user_agent) => format!("{}/{}", DEFAULT_USER_AGENT.clone(), user_agent),
+        None => DEFAULT_USER_AGENT.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use async_trait::async_trait;
+
+    use crate::transport::{RequestOptions, ResponseMessage};
+
+    /// Never sends, always errors.
+    struct NopTransport;
+
+    #[async_trait]
+    impl HttpTransport for NopTransport {
+        async fn send(
+            &self,
+            _request: &mut RequestMessage,
+            _options: &RequestOptions,
+        ) -> Result<ResponseMessage, Box<dyn std::error::Error + Send + Sync>> {
+            Err("nop transport".into())
+        }
+    }
+
+    #[test]
+    fn new_applies_fns_after_resolution() {
+        let override_region: ClientOptionsFn = Arc::new(|opts: &mut ClientOptions| {
+            opts.region = "cn-beijing".to_string();
+        });
+        let inner = ClientImpl::new(
+            &Config::default().with_region("cn-hangzhou"),
+            &[override_region],
+        )
+        .unwrap();
+        assert_eq!(inner.options.region, "cn-beijing");
+    }
+
+    /// The resolved defaults after construction with only a region and
+    /// anonymous credentials.
+    #[test]
+    fn default_configuration() {
+        let config = Config::default()
+            .with_region("cn-hangzhou")
+            .with_credentials_provider(Arc::new(AnonymousCredentialsProvider::new()));
+        let inner = ClientImpl::new(&config, &[]).unwrap();
+
+        assert_eq!(inner.options.product, "oss");
+        assert_eq!(inner.options.region, "cn-hangzhou");
+        assert_eq!(
+            inner.options.endpoint.as_ref().unwrap().as_str(),
+            "https://oss-cn-hangzhou.aliyuncs.com/"
+        );
+        assert_eq!(inner.options.url_style, UrlStyle::VirtualHosted);
+        assert_eq!(inner.options.retryer.max_attempts(), 3);
+        assert_eq!(
+            inner.options.signer.as_ref().type_id(),
+            TypeId::of::<SignerV4>()
+        );
+        assert!(inner.options.additional_headers.is_empty());
+        assert_eq!(inner.inner_options.user_agent, *DEFAULT_USER_AGENT);
+    }
+
+    /// `fns` may override the resolved product.
+    #[test]
+    fn config_product_set_via_fns() {
+        let set_product: ClientOptionsFn = Arc::new(|opts: &mut ClientOptions| {
+            opts.product = "oss-cloudbox".to_string();
+        });
+        let inner = ClientImpl::new(
+            &Config::default().with_region("cn-hangzhou"),
+            &[set_product],
+        )
+        .unwrap();
+
+        assert_eq!(inner.options.product, "oss-cloudbox");
+    }
+
+    #[test]
+    fn config_additional_headers() {
+        let inner = ClientImpl::new(&Config::default().with_region("cn-hangzhou"), &[]).unwrap();
+        assert!(inner.options.additional_headers.is_empty());
+
+        let config = Config::default()
+            .with_region("cn-hangzhou")
+            .with_additional_headers(vec!["key1".to_string(), "key2".to_string()]);
+        let inner = ClientImpl::new(&config, &[]).unwrap();
+        assert_eq!(inner.options.additional_headers, vec!["key1", "key2"]);
+    }
+
+    /// The configured transport is used as-is — the injection seam for mock
+    /// transports.
+    #[test]
+    fn config_http_transport_is_used_as_is() {
+        let transport: Arc<dyn HttpTransport> = Arc::new(NopTransport);
+        let config = Config::default()
+            .with_region("cn-hangzhou")
+            .with_http_transport(transport.clone());
+        let inner = ClientImpl::new(&config, &[]).unwrap();
+
+        assert!(Arc::ptr_eq(&inner.options.http_transport, &transport));
+    }
+
+    fn resolver_test_input() -> OperationInput {
+        OperationInput {
+            op_name: "GetObject".to_string(),
+            method: http::Method::GET,
+            bucket: Some("mybucket".to_string()),
+            key: Some("key.txt".to_string()),
+            ..Default::default()
+        }
+    }
+
+    /// Runs the apply steps with default options.
+    fn apply_for_test(
+        inner: &ClientImpl,
+        input: &OperationInput,
+    ) -> (RequestMessage, ExecuteContext) {
+        let mut context = ExecuteContext::default();
+        inner.apply_operation_options(&mut context, input, &OperationOptions::default());
+        let request = inner.apply_operation_input(&mut context, input).unwrap();
+        (request, context)
+    }
+
+    #[test]
+    fn bucket_name_resolver_rewrites_signing_bucket_only() {
+        let set_resolver: ClientOptionsFn = Arc::new(|opts: &mut ClientOptions| {
+            opts.bucket_name_resolver = Some(Arc::new(|input: &OperationInput| {
+                format!("{}-physical", input.bucket.clone().unwrap_or_default())
+            }));
+        });
+        let inner = ClientImpl::new(
+            &Config::default().with_region("cn-hangzhou"),
+            &[set_resolver],
+        )
+        .unwrap();
+        let input = resolver_test_input();
+
+        let (request, context) = apply_for_test(&inner, &input);
+
+        // Only signing sees the resolved name; the URL keeps the logical bucket.
+        assert_eq!(
+            context.signing_context.bucket.as_deref(),
+            Some("mybucket-physical")
+        );
+        assert_eq!(
+            request.uri.host_str(),
+            Some("mybucket.oss-cn-hangzhou.aliyuncs.com")
+        );
+        assert_eq!(request.uri.path(), "/key.txt");
+        assert_eq!(input.bucket.as_deref(), Some("mybucket"));
+    }
+
+    #[test]
+    fn bucket_name_resolver_empty_result_signs_no_bucket() {
+        let set_resolver: ClientOptionsFn = Arc::new(|opts: &mut ClientOptions| {
+            opts.bucket_name_resolver = Some(Arc::new(|_: &OperationInput| String::new()));
+        });
+        let inner = ClientImpl::new(
+            &Config::default().with_region("cn-hangzhou"),
+            &[set_resolver],
+        )
+        .unwrap();
+
+        let (_, context) = apply_for_test(&inner, &resolver_test_input());
+
+        assert!(context.signing_context.bucket.is_none());
+    }
+
+    #[test]
+    fn endpoint_provider_replaces_url_and_keeps_query() {
+        let set_provider: ClientOptionsFn = Arc::new(|opts: &mut ClientOptions| {
+            opts.endpoint_provider = Some(Arc::new(
+                |input: &OperationInput| -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+                    Ok(format!(
+                        "https://{}-alias.example.com/{}",
+                        input.bucket.clone().unwrap_or_default(),
+                        input.key.clone().unwrap_or_default()
+                    ))
+                },
+            ));
+        });
+        let inner = ClientImpl::new(
+            &Config::default().with_region("cn-hangzhou"),
+            &[set_provider],
+        )
+        .unwrap();
+        let mut input = resolver_test_input();
+        input
+            .parameters
+            .insert("versionId".to_string(), "abc".to_string());
+
+        let (request, _) = apply_for_test(&inner, &input);
+
+        assert_eq!(
+            request.uri.as_str(),
+            "https://mybucket-alias.example.com/key.txt?versionId=abc"
+        );
+    }
+
+    #[test]
+    fn endpoint_provider_error_maps_to_illegal_argument() {
+        let set_provider: ClientOptionsFn = Arc::new(|opts: &mut ClientOptions| {
+            opts.endpoint_provider = Some(Arc::new(
+                |_: &OperationInput| -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+                    Err(Box::new(ClientError::new(
+                        "AccountIdNull",
+                        "account id is null",
+                    )))
+                },
+            ));
+        });
+        let inner = ClientImpl::new(
+            &Config::default().with_region("cn-hangzhou"),
+            &[set_provider],
+        )
+        .unwrap();
+
+        let input = resolver_test_input();
+        let mut context = ExecuteContext::default();
+        inner.apply_operation_options(&mut context, &input, &OperationOptions::default());
+        let err = match inner.apply_operation_input(&mut context, &input) {
+            Ok(_) => panic!("expected the endpoint provider error to surface"),
+            Err(err) => err,
+        };
+        let client_error = err
+            .downcast_ref::<ClientError>()
+            .expect("expected ClientError");
+        assert_eq!(client_error.code, "IllegalArgument");
+        assert!(client_error
+            .message
+            .starts_with("EndpointProvider returns error, detail is "));
+        assert!(client_error.message.contains("account id is null"));
+    }
+
+    #[test]
+    fn verify_operation_rejects_unset_endpoint() {
+        let inner = ClientImpl::new(&Config::default(), &[]).unwrap();
+
+        let err = inner
+            .verify_operation(&resolver_test_input(), &OperationOptions::default())
+            .unwrap_err();
+
+        let client_error = err
+            .downcast_ref::<ClientError>()
+            .expect("expected ClientError");
+        assert_eq!(client_error.code, "InvalidConfiguration");
+        assert_eq!(client_error.message, "endpoint is not set");
+    }
+
+    #[test]
+    fn verify_operation_rejects_zero_retry_attempts() {
+        let inner = ClientImpl::new(&Config::default().with_region("cn-hangzhou"), &[]).unwrap();
+        let opts = OperationOptions::default().with_retry_max_attempts(0);
+
+        let err = inner
+            .verify_operation(&resolver_test_input(), &opts)
+            .unwrap_err();
+
+        let client_error = err
+            .downcast_ref::<ClientError>()
+            .expect("expected ClientError");
+        assert_eq!(client_error.code, "InvalidParameter");
+    }
+
+    #[test]
+    fn test_resolve_endpoint_with_custom_endpoint() {
+        let config = Config::default().with_endpoint("https://custom-endpoint.com");
+
+        let endpoint = resolve_endpoint(&config);
+
+        assert_eq!(endpoint.unwrap().as_str(), "https://custom-endpoint.com/");
+    }
+
+    #[test]
+    fn test_resolve_endpoint_with_valid_region() {
+        let config = Config::default().with_region("hangzhou");
+
+        let endpoint = resolve_endpoint(&config);
+
+        assert_eq!(
+            endpoint.unwrap().as_str(),
+            "https://oss-hangzhou.aliyuncs.com/"
+        );
+    }
+
+    /// Internal endpoint variant.
+    #[test]
+    fn test_resolve_endpoint_with_internal_endpoint() {
+        let config = Config::default()
+            .with_region("cn-shanghai")
+            .with_use_internal_endpoint(true);
+
+        assert_eq!(
+            resolve_endpoint(&config).unwrap().as_str(),
+            "https://oss-cn-shanghai-internal.aliyuncs.com/"
+        );
+    }
+
+    /// Accelerate endpoint variant.
+    #[test]
+    fn test_resolve_endpoint_with_accelerate_endpoint() {
+        let config = Config::default()
+            .with_region("cn-hangzhou")
+            .with_use_accelerate_endpoint(true);
+
+        assert_eq!(
+            resolve_endpoint(&config).unwrap().as_str(),
+            "https://oss-accelerate.aliyuncs.com/"
+        );
+    }
+
+    /// Dual-stack endpoint variant.
+    #[test]
+    fn test_resolve_endpoint_with_dual_stack_endpoint() {
+        let config = Config::default()
+            .with_region("cn-shenzhen")
+            .with_use_dual_stack_endpoint(true);
+
+        assert_eq!(
+            resolve_endpoint(&config).unwrap().as_str(),
+            "https://cn-shenzhen.oss.aliyuncs.com/"
+        );
+    }
+
+    /// Disabling SSL switches the scheme.
+    #[test]
+    fn test_resolve_endpoint_with_disable_ssl() {
+        let config = Config::default()
+            .with_region("cn-shanghai")
+            .with_disable_ssl(true);
+
+        assert_eq!(
+            resolve_endpoint(&config).unwrap().as_str(),
+            "http://oss-cn-shanghai.aliyuncs.com/"
+        );
+    }
+
+    /// A custom endpoint keeps its port.
+    #[test]
+    fn test_resolve_endpoint_with_port() {
+        let config = Config::default()
+            .with_region("cn-hangzhou")
+            .with_endpoint("http://oss-cn-shenzhen.aliyuncs.com:8080");
+
+        let endpoint = resolve_endpoint(&config).unwrap();
+        assert_eq!(endpoint.host_str(), Some("oss-cn-shenzhen.aliyuncs.com"));
+        assert_eq!(endpoint.port(), Some(8080));
+        assert_eq!(endpoint.scheme(), "http");
+    }
+
+    /// A custom endpoint keeps its authority even when it carries a path and
+    /// query.
+    #[test]
+    fn test_resolve_endpoint_with_path_and_query() {
+        let config = Config::default()
+            .with_region("cn-hangzhou")
+            .with_endpoint("https://oss-cn-shenzhen.aliyuncs.com:8080/path?key=123");
+
+        let endpoint = resolve_endpoint(&config).unwrap();
+        assert_eq!(endpoint.host_str(), Some("oss-cn-shenzhen.aliyuncs.com"));
+        assert_eq!(endpoint.port(), Some(8080));
+        assert_eq!(endpoint.scheme(), "https");
+    }
+
+    #[test]
+    fn test_resolve_retryer_with_existing_retryer() {
+        let config =
+            Config::default().with_retryer(Arc::new(StandardRetryer::new().with_max_attempts(7)));
+
+        let retryer = resolve_retryer(&config);
+
+        assert_eq!(retryer.max_attempts(), 7);
+    }
+
+    #[test]
+    fn test_resolve_retryer_without_existing_retryer() {
+        let retryer = resolve_retryer(&Config::default());
+
+        assert_eq!(retryer.max_attempts(), 3);
+    }
+
+    #[test]
+    fn test_resolve_retryer_carries_config_max_attempts() {
+        let config = Config::default().with_retry_max_attempts(5);
+
+        let retryer = resolve_retryer(&config);
+
+        assert_eq!(retryer.max_attempts(), 5);
+    }
+
+    #[test]
+    fn test_resolve_http_transport_with_existing_http_transport() {
+        let config = Config::default()
+            .with_http_transport(Arc::new(ReqwestHttpTransport::new(reqwest::Client::new())));
+
+        assert!(resolve_http_transport(&config).is_ok());
+    }
+
+    #[test]
+    fn test_resolve_http_transport_without_existing_http_transport() {
+        assert!(resolve_http_transport(&Config::default()).is_ok());
+    }
+
+    /// An unparsable proxy host fails resolution with an InvalidConfiguration
+    /// error.
+    #[test]
+    fn test_resolve_http_transport_rejects_invalid_proxy_host() {
+        let config = Config::default().with_proxy_host("not a valid url");
+
+        let err = match resolve_http_transport(&config) {
+            Ok(_) => panic!("expected the invalid proxy host to fail resolution"),
+            Err(err) => err,
+        };
+        let client_error = err
+            .downcast_ref::<ClientError>()
+            .expect("expected ClientError");
+        assert_eq!(client_error.code, "InvalidConfiguration");
+        assert!(client_error.message.contains("invalid proxy host"));
+    }
+
+    #[test]
+    fn test_resolve_signer_defaults_to_v4() {
+        let signer = resolve_signer(&Config::default());
+
+        assert_eq!(signer.as_ref().type_id(), TypeId::of::<SignerV4>());
+    }
+
+    #[test]
+    fn test_resolve_signer_with_v1_version() {
+        let config = Config::default().with_signature_version(SignatureVersion::V1);
+
+        let signer = resolve_signer(&config);
+
+        assert_eq!(signer.as_ref().type_id(), TypeId::of::<SignerV1>());
+    }
+
+    #[test]
+    fn test_resolve_url_style_with_cname() {
+        let config = Config::default().with_use_cname(true);
+
+        assert_eq!(resolve_url_style(&config, None), UrlStyle::CName);
+    }
+
+    #[test]
+    fn test_resolve_url_style_with_path_style() {
+        let config = Config::default().with_use_path_style(true);
+
+        assert_eq!(resolve_url_style(&config, None), UrlStyle::Path);
+    }
+
+    #[test]
+    fn test_resolve_url_style_with_virtual_hosted() {
+        assert_eq!(
+            resolve_url_style(&Config::default(), None),
+            UrlStyle::VirtualHosted
+        );
+    }
+
+    #[test]
+    fn test_resolve_url_style_with_ip_endpoint() {
+        let config = Config::default().with_endpoint("https://192.168.0.1");
+        let endpoint = resolve_endpoint(&config); // resolve endpoint first
+
+        assert_eq!(
+            resolve_url_style(&config, endpoint.as_ref()),
+            UrlStyle::Path
+        );
+    }
+
+    #[test]
+    fn test_resolve_feature_flags_with_disabled_download_crc64_check() {
+        let config = Config::default().with_disable_download_crc64_check(true);
+
+        let feature_flags = resolve_feature_flags(&config);
+
+        assert!(!feature_flags.contains(FeatureFlags::ENABLE_CRC64_CHECK_DOWNLOAD));
+        assert!(feature_flags.contains(FeatureFlags::ENABLE_CRC64_CHECK_UPLOAD));
+    }
+
+    #[test]
+    fn test_resolve_feature_flags_with_disabled_upload_crc64_check() {
+        let config = Config::default().with_disable_upload_crc64_check(true);
+
+        let feature_flags = resolve_feature_flags(&config);
+
+        assert!(!feature_flags.contains(FeatureFlags::ENABLE_CRC64_CHECK_UPLOAD));
+        assert!(feature_flags.contains(FeatureFlags::ENABLE_CRC64_CHECK_DOWNLOAD));
+    }
+
+    #[test]
+    fn test_resolve_feature_flags_default_all_enabled() {
+        let feature_flags = resolve_feature_flags(&Config::default());
+
+        assert!(feature_flags.contains(FeatureFlags::CORRECT_CLOCK_SKEW));
+        assert!(feature_flags.contains(FeatureFlags::AUTO_DETECT_MIME_TYPE));
+        assert!(feature_flags.contains(FeatureFlags::ENABLE_CRC64_CHECK_UPLOAD));
+        assert!(feature_flags.contains(FeatureFlags::ENABLE_CRC64_CHECK_DOWNLOAD));
+    }
+
+    #[test]
+    fn test_resolve_feature_flags_disable_multiple() {
+        let config = Config::default()
+            .with_disable_upload_crc64_check(true)
+            .with_disable_download_crc64_check(true);
+
+        let feature_flags = resolve_feature_flags(&config);
+
+        assert!(!feature_flags.contains(FeatureFlags::ENABLE_CRC64_CHECK_UPLOAD));
+        assert!(!feature_flags.contains(FeatureFlags::ENABLE_CRC64_CHECK_DOWNLOAD));
+        assert!(feature_flags.contains(FeatureFlags::CORRECT_CLOCK_SKEW));
+        assert!(feature_flags.contains(FeatureFlags::AUTO_DETECT_MIME_TYPE));
+    }
+
+    #[test]
+    fn test_resolve_feature_flags_explicit_false_keeps_enabled() {
+        let config = Config::default()
+            .with_disable_upload_crc64_check(false)
+            .with_disable_download_crc64_check(false);
+
+        let feature_flags = resolve_feature_flags(&config);
+
+        assert!(feature_flags.contains(FeatureFlags::ENABLE_CRC64_CHECK_UPLOAD));
+        assert!(feature_flags.contains(FeatureFlags::ENABLE_CRC64_CHECK_DOWNLOAD));
+    }
+
+    #[test]
+    fn test_resolve_user_agent_with_default_user_agent() {
+        let config = Config::default();
+
+        let user_agent = resolve_user_agent(&config);
+
+        assert_eq!(user_agent, *DEFAULT_USER_AGENT);
+    }
+
+    #[test]
+    fn test_resolve_user_agent_with_custom_user_agent() {
+        let config = Config::default().with_user_agent("CustomAgent/1.0");
+
+        let user_agent = resolve_user_agent(&config);
+
+        assert!(user_agent.starts_with("alibabacloud-oss-sdk-rust-v2/"));
+        assert!(user_agent.ends_with("/CustomAgent/1.0"));
+    }
+
+    #[tokio::test]
+    async fn test_service_error_403() {
+        use crate::client::Client;
+        use crate::credential::StaticCredentialsProvider;
+        use crate::log::LogLevel;
+        use crate::models::ListBucketsRequest;
+
+        match Client::new(
+            &Config::default()
+                .with_region("cn-hangzhou")
+                .with_credentials_provider(Arc::new(StaticCredentialsProvider::new(
+                    "wrong ak",
+                    "wrong sk",
+                    &[],
+                )))
+                .with_log_level(LogLevel::Debug),
+        )
+        .unwrap()
+        .list_buckets(&ListBucketsRequest::default())
+        .await
+        {
+            Ok(output) => panic!("Invoke operation should not succeed: {:?}", output),
+            Err(err) => {
+                let service_error = err
+                    .downcast_ref::<crate::ServiceError>()
+                    .expect("expected ServiceError");
+                assert_eq!(service_error.status_code.as_u16(), 403);
+                assert!(!service_error.code.is_empty());
+            }
+        }
+    }
+}

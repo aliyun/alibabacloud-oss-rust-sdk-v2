@@ -5,7 +5,7 @@ mod common;
 use common::*;
 
 use alibabacloud_oss_sdk_rust_v2::client::BodyDataReader;
-use alibabacloud_oss_sdk_rust_v2::{BodyContent, OperationInput};
+use alibabacloud_oss_sdk_rust_v2::{BodyContent, OperationInput, OperationOptions};
 
 #[tokio::test]
 #[serial_test::serial]
@@ -21,7 +21,7 @@ async fn test_invoke_operation_put_get_delete() {
     // PutObject through raw OperationInput.
     let output = client
         .invoke_operation(
-            OperationInput {
+            &OperationInput {
                 op_name: "PutObject".to_string(),
                 method: http::Method::PUT,
                 bucket: Some(bucket.clone()),
@@ -29,25 +29,24 @@ async fn test_invoke_operation_put_get_delete() {
                 body: Some(BodyContent::from_text(content.to_string(), None)),
                 ..Default::default()
             },
-            vec![],
+            OperationOptions::default(),
         )
         .await
         .expect("invoke PutObject failed");
     assert_eq!(output.status, http::StatusCode::OK);
     assert!(output.headers.get("etag").is_some());
-    assert!(output.input.is_some());
 
     // GetObject through raw OperationInput; read the returned stream.
     let mut output = client
         .invoke_operation(
-            OperationInput {
+            &OperationInput {
                 op_name: "GetObject".to_string(),
                 method: http::Method::GET,
                 bucket: Some(bucket.clone()),
                 key: Some(key.clone()),
                 ..Default::default()
             },
-            vec![],
+            OperationOptions::default(),
         )
         .await
         .expect("invoke GetObject failed");
@@ -58,14 +57,14 @@ async fn test_invoke_operation_put_get_delete() {
     // DeleteObject through raw OperationInput.
     let output = client
         .invoke_operation(
-            OperationInput {
+            &OperationInput {
                 op_name: "DeleteObject".to_string(),
                 method: http::Method::DELETE,
                 bucket: Some(bucket.clone()),
                 key: Some(key.clone()),
                 ..Default::default()
             },
-            vec![],
+            OperationOptions::default(),
         )
         .await
         .expect("invoke DeleteObject failed");
@@ -85,14 +84,14 @@ async fn test_invoke_operation_service_error() {
 
     let err = client
         .invoke_operation(
-            OperationInput {
+            &OperationInput {
                 op_name: "GetObject".to_string(),
                 method: http::Method::GET,
                 bucket: Some(bucket.clone()),
                 key: Some("no-such-key.txt".to_string()),
                 ..Default::default()
             },
-            vec![],
+            OperationOptions::default(),
         )
         .await
         .expect_err("invoke GetObject for missing key should fail");

@@ -3,11 +3,35 @@ mod message;
 
 use std::time::Duration;
 
+use async_trait::async_trait;
 use reqwest::tls;
 use url::Url;
 
 pub use self::http::*;
 pub use self::message::*;
+
+/// Per-send transport knobs: overrides that apply to a single request
+/// attempt.
+#[derive(Default, Clone, Copy)]
+pub struct RequestOptions {
+    /// Read/write timeout for this send alone, overriding the timeout the
+    /// transport was built with.
+    pub read_write_timeout: Option<Duration>,
+}
+
+/// Sends requests on an HTTP stack. The default implementation is
+/// [`ReqwestHttpTransport`]; tests and custom platforms may substitute their
+/// own.
+#[async_trait]
+pub trait HttpTransport: Send + Sync {
+    /// Sends one request attempt and returns the response. Retryable
+    /// transport failures are reported as errors so the retryer can act.
+    async fn send(
+        &self,
+        request: &mut RequestMessage,
+        options: &RequestOptions,
+    ) -> Result<ResponseMessage, Box<dyn std::error::Error + Send + Sync>>;
+}
 
 /// Configuration options for the HTTP transport.
 ///

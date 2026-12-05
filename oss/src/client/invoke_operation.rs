@@ -1,19 +1,18 @@
-use crate::client::ClientOptions;
-use crate::{OperationInput, OperationOutput};
+use crate::{OperationInput, OperationOptions, OperationOutput};
 
 impl super::Client {
     /// Performs a raw operation on the client.
     ///
-    /// This method allows you to perform a raw operation on the client by
-    /// providing an `OperationInput` and a list of optional functions that
-    /// can modify the `ClientOptions`.
+    /// This is the generic call entry point. It forwards to the shared engine
+    /// (`ClientImpl`), which validates the input, builds the request and runs
+    /// it through the executor stack. Per-request overrides are carried by
+    /// [`OperationOptions`].
     ///
     /// # Arguments
     ///
     /// * `input` - The `OperationInput` containing the necessary parameters for
     ///   the operation.
-    /// * `opt_fns` - A list of optional functions that can modify the
-    ///   `ClientOptions`.
+    /// * `opts` - Per-operation options overriding the client-level defaults.
     ///
     /// # Returns
     ///
@@ -24,16 +23,15 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::RequestCommon;
     /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
     /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationInput;
+    /// # use alibabacloud_oss_sdk_rust_v2::{OperationInput, OperationOptions};
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
     /// let input = OperationInput::default();
     ///
-    /// let result = client.invoke_operation(input, vec![]).await;
+    /// let result = client.invoke_operation(&input, OperationOptions::default()).await;
     /// match result {
     ///     Ok(output) => {
     ///         // Handle successful operation output
@@ -44,22 +42,11 @@ impl super::Client {
     /// }
     /// # })
     /// ```
-    #[allow(clippy::type_complexity)]
     pub async fn invoke_operation(
         &self,
-        input: OperationInput,
-        opt_fns: Vec<fn(&mut ClientOptions)>,
+        input: &OperationInput,
+        opts: OperationOptions,
     ) -> Result<OperationOutput, Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(err) = input.validate().err() {
-            return Err(err);
-        }
-        // let mut input = input.clone();
-        // extend_headers_case_insensitive(&mut input.headers, &request_common.headers);
-        // extend_headers_case_insensitive(&mut input.parameters,
-        // &request_common.parameters);
-
-        let output = self.invoke_operation_inner(input, opt_fns).await?;
-
-        Ok(output)
+        self.inner.invoke_operation(input, opts).await
     }
 }

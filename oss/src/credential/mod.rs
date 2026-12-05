@@ -118,8 +118,11 @@ mod tests_credentials {
 }
 
 /// A trait for providing credentials to authenticate.
+///
+/// `Any` enables concrete-type identification (`type_id`) through the trait
+/// object, e.g. detecting the anonymous provider to skip signing.
 #[async_trait::async_trait]
-pub trait CredentialsProvider: Sync + Send {
+pub trait CredentialsProvider: std::any::Any + Sync + Send {
     /// Asynchronously retrieves the credentials.
     ///
     /// # Returns

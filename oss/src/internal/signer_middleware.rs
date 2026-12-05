@@ -1,4 +1,4 @@
-use std::any::{Any, TypeId};
+use std::any::TypeId;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -16,14 +16,14 @@ use crate::ClientError;
 /// provider is the anonymous provider.
 pub struct SignerExecuteMiddleware {
     next: Arc<dyn ExecuteMiddleware>,
-    signer: Option<Arc<dyn Signer>>,
+    signer: Arc<dyn Signer>,
     credentials_provider: Option<Arc<dyn CredentialsProvider>>,
 }
 
 impl SignerExecuteMiddleware {
     pub fn new(
         next: Arc<dyn ExecuteMiddleware>,
-        signer: Option<Arc<dyn Signer>>,
+        signer: Arc<dyn Signer>,
         credentials_provider: Option<Arc<dyn CredentialsProvider>>,
     ) -> Self {
         Self {
@@ -60,10 +60,7 @@ impl ExecuteMiddleware for SignerExecuteMiddleware {
                 }
 
                 context.signing_context.credentials = Some(credentials);
-                self.signer
-                    .as_ref()
-                    .ok_or_else(|| ClientError::new("InvalidConfiguration", "Signer is not set"))?
-                    .sign(&mut context.signing_context, request)?;
+                self.signer.sign(&mut context.signing_context, request)?;
             }
         }
 

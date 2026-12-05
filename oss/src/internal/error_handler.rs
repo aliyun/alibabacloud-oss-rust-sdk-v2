@@ -12,7 +12,7 @@ use crate::ServiceError;
 ///
 /// Successful responses pass through untouched. This function is registered
 /// as the first response handler in the execute context.
-pub fn try_convert_service_error(
+pub(crate) fn try_convert_service_error(
     response: &ResponseMessage,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if response.is_success() {
@@ -55,23 +55,62 @@ pub fn try_convert_service_error(
         ec: String::new(),
     };
 
-    match quick_xml::de::from_str::<ServiceError>(&String::from_utf8_lossy(&snapshot)) {
-        Ok(parsed) => {
-            service_error.code = parsed.code;
-            service_error.message = parsed.message;
-            service_error.request_id = parsed.request_id;
-            service_error.ec = parsed.ec;
-        }
-        Err(err) => {
-            let len = snapshot.len().min(256);
-            service_error.message = format!(
-                "Failed to parse xml from response body due to: {}. With part response body {}.",
-                err,
-                String::from_utf8_lossy(&snapshot[..len])
-            );
+    if snapshot.is_empty() {
+        // An empty body (even after the x-oss-err fallback) is a
+        // BadErrorResponse with message "Empty body".
+        service_error.message = "Empty body".to_string();
+    } else {
+        let content = String::from_utf8_lossy(&snapshot);
+        match root_element_name(&content) {
+            Some(name) if name.starts_with(b"Error") => {
+                match quick_xml::de::from_str::<ServiceError>(&content) {
+                    Ok(parsed) => {
+                        service_error.code = parsed.code;
+                        service_error.message = parsed.message;
+                        service_error.request_id = parsed.request_id;
+                        service_error.ec = parsed.ec;
+                    }
+                    Err(err) => {
+                        service_error.code = "ParseXMLError".to_string();
+                        service_error.message = err.to_string();
+                    }
+                }
+            }
+            Some(_) => {
+                // The root node name must be Error.
+                service_error.code = "ParseXMLError".to_string();
+                let len = snapshot.len().min(255);
+                service_error.message = format!(
+                    "Xml format invalid, root node name is not Error. the content is:\n{}",
+                    String::from_utf8_lossy(&snapshot[..len])
+                );
+            }
+            None => {
+                // No root element at all: malformed XML.
+                service_error.code = "ParseXMLError".to_string();
+                service_error.message = quick_xml::de::from_str::<ServiceError>(&content)
+                    .map(|_| String::new())
+                    .unwrap_or_else(|err| err.to_string());
+            }
         }
     }
     Err(service_error.into())
+}
+
+/// Returns the first root element name, skipping declarations, comments and
+/// processing instructions.
+fn root_element_name(content: &str) -> Option<Vec<u8>> {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_str(content);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                return Some(e.name().as_ref().to_vec());
+            }
+            Ok(Event::Eof) | Err(_) => return None,
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]
@@ -131,10 +170,52 @@ mod tests {
         let response = error_response(StatusCode::BAD_REQUEST, "not xml");
         let err = try_convert_service_error(&response).unwrap_err();
         let service_error = err.downcast_ref::<ServiceError>().unwrap();
-        assert_eq!(service_error.code, "BadErrorResponse");
-        assert!(service_error.message.starts_with("Failed to parse xml"));
+        assert_eq!(service_error.code, "ParseXMLError");
+        assert!(!service_error.message.is_empty());
         // Request id falls back to the response header.
         assert_eq!(service_error.request_id, "req-123");
+    }
+
+    #[test]
+    fn test_parse_empty_body() {
+        let response = error_response(StatusCode::NOT_FOUND, "");
+        let err = try_convert_service_error(&response).unwrap_err();
+        let service_error = err.downcast_ref::<ServiceError>().unwrap();
+        assert_eq!(service_error.code, "BadErrorResponse");
+        assert_eq!(service_error.message, "Empty body");
+        assert_eq!(service_error.request_id, "req-123");
+        assert!(service_error.ec.is_empty());
+        assert!(service_error.snapshot.is_empty());
+    }
+
+    #[test]
+    fn test_parse_not_error_root() {
+        let body = "<NotError><Code>NoSuchBucket</Code></NotError>";
+        let response = error_response(StatusCode::NOT_FOUND, body);
+        let err = try_convert_service_error(&response).unwrap_err();
+        let service_error = err.downcast_ref::<ServiceError>().unwrap();
+        assert_eq!(service_error.code, "ParseXMLError");
+        assert!(service_error
+            .message
+            .starts_with("Xml format invalid, root node name is not Error. the content is:\n"));
+        assert_eq!(service_error.request_id, "req-123");
+    }
+
+    #[test]
+    fn test_parse_complex_error_ignores_inner_error() {
+        let body = r#"<Error>
+            <Code>NoSuchBucket</Code>
+            <Message>The specified bucket does not exist.</Message>
+            <RequestId>rid-1</RequestId>
+            <InnerError><Field1>v1</Field1></InnerError>
+            <EC>0015-00000101</EC>
+        </Error>"#;
+        let response = error_response(StatusCode::NOT_FOUND, body);
+        let err = try_convert_service_error(&response).unwrap_err();
+        let service_error = err.downcast_ref::<ServiceError>().unwrap();
+        assert_eq!(service_error.code, "NoSuchBucket");
+        assert_eq!(service_error.request_id, "rid-1");
+        assert_eq!(service_error.ec, "0015-00000101");
     }
 
     #[test]

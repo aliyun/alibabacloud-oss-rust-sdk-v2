@@ -3,7 +3,7 @@
 use crate::client::BodyDataReader;
 use crate::models::{ListBucketsRequest, ListBucketsResult};
 use crate::utils::{modify_request, update_content_md5};
-use crate::OperationInput;
+use crate::{OperationInput, OperationOptions};
 use std::collections::HashMap;
 use urlencoding;
 
@@ -71,7 +71,9 @@ impl super::Client {
             vec![update_content_md5],
         )?;
 
-        let mut output = self.invoke_operation(input, vec![]).await?;
+        let mut output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         let body_bytes = output.get_all_data().await?;
         let body_data = String::from_utf8_lossy(&body_bytes).into_owned();

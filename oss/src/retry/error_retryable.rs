@@ -92,14 +92,16 @@ static RETRY_ERROR_CODES: &[http::StatusCode] = &[
 
 impl ErrorRetryable for HTTPStatusCodeRetryable {
     fn is_error_retryable(&self, err: &(dyn std::error::Error + 'static)) -> bool {
+        // Any 5xx plus the explicit retryable 4xx codes.
         if let Some(http_error) = err.downcast_ref::<reqwest::Error>() {
             if let Some(status) = http_error.status() {
-                return RETRY_ERROR_CODES.contains(&status);
+                return status.is_server_error() || RETRY_ERROR_CODES.contains(&status);
             }
         }
         // Service errors carry the HTTP status code of the error response.
         if let Some(service_error) = err.downcast_ref::<crate::ServiceError>() {
-            return RETRY_ERROR_CODES.contains(&service_error.status_code);
+            return service_error.status_code.is_server_error()
+                || RETRY_ERROR_CODES.contains(&service_error.status_code);
         }
         false
     }
@@ -146,6 +148,12 @@ mod tests_http_status_code_retryable {
             request_target: String::new(),
             headers: http::HeaderMap::new(),
         };
+        assert!(retryable.is_error_retryable(&service_error));
+
+        service_error.status_code = http::StatusCode::INTERNAL_SERVER_ERROR;
+        assert!(retryable.is_error_retryable(&service_error));
+
+        service_error.status_code = http::StatusCode::SERVICE_UNAVAILABLE;
         assert!(retryable.is_error_retryable(&service_error));
 
         service_error.status_code = http::StatusCode::NOT_FOUND;

@@ -7,13 +7,13 @@ pub(crate) fn build_url(input: &OperationInput, opts: &ClientOptions) -> (String
         return ("".to_string(), "".to_string());
     }
 
-    let endpoint_string = opts
-        .endpoint
-        .as_ref()
-        .expect("Endpoint not set")
-        .host_str()
-        .expect("Endpoint host not set")
-        .to_string();
+    // The authority keeps the endpoint port.
+    let endpoint = opts.endpoint.as_ref().expect("Endpoint not set");
+    let endpoint_host = endpoint.host_str().expect("Endpoint host not set");
+    let endpoint_string = match endpoint.port() {
+        Some(port) => format!("{}:{}", endpoint_host, port),
+        None => endpoint_host.to_string(),
+    };
 
     let mut paths = vec![];
 
@@ -24,6 +24,10 @@ pub(crate) fn build_url(input: &OperationInput, opts: &ClientOptions) -> (String
             }
             UrlStyle::Path => {
                 paths.push(bucket.clone());
+                // Bucket-only URLs keep a trailing slash.
+                if input.key.is_none() {
+                    paths.push(String::new());
+                }
                 endpoint_string
             }
             UrlStyle::CName => endpoint_string,

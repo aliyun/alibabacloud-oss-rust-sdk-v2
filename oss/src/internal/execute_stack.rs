@@ -1,4 +1,4 @@
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use super::{ExecuteContext, ExecuteMiddleware};
 use crate::transport::{RequestMessage, ResponseMessage};
@@ -10,13 +10,14 @@ pub type MiddlewareFactory =
 /// The executor stack: a terminal transport middleware plus a list of
 /// middleware factories.
 ///
-/// Factories are pushed in outer-to-inner order; `resolve` folds them from
-/// the last pushed to the first, wrapping the transport, and caches the
-/// resulting chain. Pushing a new factory invalidates the cache.
+/// Factories are pushed in outer-to-inner order during construction, then
+/// [`ExecuteStack::apply`] folds them once into a fixed handler chain. After
+/// `apply` the stack is immutable and shared; [`ExecuteStack::execute`] runs
+/// the prebuilt chain directly.
 pub struct ExecuteStack {
     transport: Arc<dyn ExecuteMiddleware>,
     stack: Vec<(MiddlewareFactory, &'static str)>,
-    cached: Mutex<Option<Arc<dyn ExecuteMiddleware>>>,
+    handler: Option<Arc<dyn ExecuteMiddleware>>,
 }
 
 impl ExecuteStack {
@@ -24,45 +25,50 @@ impl ExecuteStack {
         Self {
             transport,
             stack: Vec::new(),
-            cached: Mutex::new(None),
+            handler: None,
         }
     }
 
     /// Pushes a middleware factory onto the stack. The first pushed factory
-    /// becomes the outermost middleware.
+    /// becomes the outermost middleware. Pushing only appends; the chain is
+    /// (re)built by [`ExecuteStack::apply`].
     pub fn push(&mut self, create: MiddlewareFactory, name: &'static str) {
         self.stack.push((create, name));
-        *self.cached.lock().unwrap() = None;
     }
 
-    /// Resolves (and caches) the middleware chain.
-    pub fn resolve(&self) -> Arc<dyn ExecuteMiddleware> {
-        let mut cached = self.cached.lock().unwrap();
-        if let Some(cached) = cached.as_ref() {
-            return cached.clone();
-        }
-
+    /// Folds the pushed factories into the final handler chain, wrapping the
+    /// transport from the last pushed to the first. Called once at the end of
+    /// client construction.
+    pub fn apply(&mut self) {
         let mut inner = self.transport.clone();
         for (create, _name) in self.stack.iter().rev() {
             inner = create(inner);
         }
-
-        *cached = Some(inner.clone());
-        inner
+        self.handler = Some(inner);
     }
 
-    /// Executes the request through the resolved middleware chain.
+    /// Executes the request through the prebuilt middleware chain.
+    ///
+    /// # Panics
+    ///
+    /// Panics if [`ExecuteStack::apply`] has not been called.
     pub async fn execute(
         &self,
         request: &mut RequestMessage,
         context: &mut ExecuteContext,
     ) -> Result<ResponseMessage, Box<dyn std::error::Error + Send + Sync>> {
-        self.resolve().execute(request, context).await
+        self.handler
+            .as_ref()
+            .expect("ExecuteStack::apply has not been called")
+            .execute(request, context)
+            .await
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use async_trait::async_trait;
     use http::{Method, StatusCode};
     use url::Url;
@@ -133,6 +139,7 @@ mod tests {
             }),
             "B",
         );
+        stack.apply();
 
         let mut context = ExecuteContext::default();
         stack.execute(&mut request(), &mut context).await.unwrap();
@@ -142,7 +149,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_stack_resolve_cached_and_invalidated() {
+    async fn test_stack_apply_finalizes_chain() {
         let log = Arc::new(Mutex::new(Vec::new()));
         let transport = Arc::new(Recorder {
             name: "Transport",
@@ -150,10 +157,6 @@ mod tests {
             next: None,
         });
         let mut stack = ExecuteStack::new(transport);
-
-        let first = stack.resolve();
-        let second = stack.resolve();
-        assert!(Arc::ptr_eq(&first, &second));
 
         let log_a = log.clone();
         stack.push(
@@ -166,11 +169,31 @@ mod tests {
             }),
             "A",
         );
-        let third = stack.resolve();
-        assert!(!Arc::ptr_eq(&first, &third));
+        stack.apply();
 
         let mut context = ExecuteContext::default();
         stack.execute(&mut request(), &mut context).await.unwrap();
         assert_eq!(*log.lock().unwrap(), vec!["A", "Transport"]);
+
+        // Pushing after apply does not rebuild the chain until apply runs again.
+        log.lock().unwrap().clear();
+        let log_b = log.clone();
+        stack.push(
+            Arc::new(move |next| {
+                Arc::new(Recorder {
+                    name: "B",
+                    log: log_b.clone(),
+                    next: Some(next),
+                })
+            }),
+            "B",
+        );
+        stack.execute(&mut request(), &mut context).await.unwrap();
+        assert_eq!(*log.lock().unwrap(), vec!["A", "Transport"]);
+
+        log.lock().unwrap().clear();
+        stack.apply();
+        stack.execute(&mut request(), &mut context).await.unwrap();
+        assert_eq!(*log.lock().unwrap(), vec!["A", "B", "Transport"]);
     }
 }

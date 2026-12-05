@@ -8,7 +8,7 @@ use crate::models::{
     UploadPartCopyRequest, UploadPartCopyResult, UploadPartRequest, UploadPartResult,
 };
 use crate::utils::{modify_request, update_content_length};
-use crate::{BodyContent, OperationInput};
+use crate::{BodyContent, OperationInput, OperationOptions};
 use urlencoding;
 
 impl super::Client {
@@ -77,7 +77,9 @@ impl super::Client {
             vec![],
         )?;
 
-        let mut output = self.invoke_operation(input, vec![]).await?;
+        let mut output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         // Parse the XML response body
         let body_data = output.get_all_data().await?;
@@ -167,7 +169,9 @@ impl super::Client {
 
         modify_request(&mut input, headers, queries, vec![update_content_length])?;
 
-        let output = self.invoke_operation(input, vec![]).await?;
+        let output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         let mut result = UploadPartResult::default();
 
@@ -250,7 +254,9 @@ impl super::Client {
             vec![],
         )?;
 
-        let mut output = self.invoke_operation(input, vec![]).await?;
+        let mut output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         let body_bytes = output.get_all_data().await?;
         let body_data = String::from_utf8_lossy(&body_bytes).into_owned();
@@ -356,7 +362,9 @@ impl super::Client {
             vec![],
         )?;
 
-        let mut output = self.invoke_operation(input, vec![]).await?;
+        let mut output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         // Parse the XML response body
         let body_data = output.get_all_data().await?;
@@ -463,7 +471,9 @@ impl super::Client {
             vec![update_content_length],
         )?;
 
-        let mut output = self.invoke_operation(input, vec![]).await?;
+        let mut output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         // Parse the XML response
         let body_data = output.get_all_data().await?;
@@ -547,7 +557,9 @@ impl super::Client {
             vec![],
         )?;
 
-        let output = self.invoke_operation(input, vec![]).await?;
+        let output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         let mut result = AbortMultipartUploadResult::default();
 
@@ -627,7 +639,9 @@ impl super::Client {
             vec![],
         )?;
 
-        let mut output = self.invoke_operation(input, vec![]).await?;
+        let mut output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         // Parse the XML response body
         let body_data = output.get_all_data().await?;

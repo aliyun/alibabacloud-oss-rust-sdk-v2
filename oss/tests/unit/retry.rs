@@ -76,8 +76,11 @@ fn test_standard_retryer_retry_delay_increases() {
     let delay2 = retryer.retry_delay(2, &error).unwrap();
     let delay3 = retryer.retry_delay(3, &error).unwrap();
 
-    // Delays should generally increase with each attempt (with jitter)
-    assert!(delay1 <= delay2 || delay2 <= delay3);
+    // Full jitter draws from [0, base * 2^attempt]: individual draws are
+    // random, but the ceiling doubles with each attempt (base = 200ms).
+    assert!(delay1 <= Duration::from_millis(400));
+    assert!(delay2 <= Duration::from_millis(800));
+    assert!(delay3 <= Duration::from_millis(1600));
 
     // All delays should be reasonable (less than 30 seconds)
     assert!(delay1 < Duration::from_secs(30));

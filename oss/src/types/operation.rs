@@ -2,10 +2,11 @@ use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::client::ByteStream;
 use crate::utils::{is_valid_bucket_name, is_valid_method, is_valid_object_name};
-use crate::{ClientError, Headers};
+use crate::{AuthMethod, ClientError, Headers};
 use bytes::Bytes;
 use std::path::PathBuf;
 
@@ -27,10 +28,40 @@ pub enum BodyContent {
         md5: Option<[u8; 16]>, // computed automatically
     },
     Stream {
-        stream: ByteStream,
+        stream: Arc<std::sync::Mutex<ByteStream>>,
         len: u64,
         md5: Option<[u8; 16]>, // optional
     },
+}
+
+impl Clone for BodyContent {
+    /// Shallow copy: replayable sources clone their cheap data handles
+    /// (`Bytes` is reference-counted), and a stream shares its handle (still
+    /// consumed only once when sent).
+    fn clone(&self) -> Self {
+        match self {
+            BodyContent::File { path, len, md5 } => BodyContent::File {
+                path: path.clone(),
+                len: *len,
+                md5: *md5,
+            },
+            BodyContent::Bytes { data, len, md5 } => BodyContent::Bytes {
+                data: data.clone(),
+                len: *len,
+                md5: *md5,
+            },
+            BodyContent::Text { data, len, md5 } => BodyContent::Text {
+                data: data.clone(),
+                len: *len,
+                md5: *md5,
+            },
+            BodyContent::Stream { stream, len, md5 } => BodyContent::Stream {
+                stream: stream.clone(),
+                len: *len,
+                md5: *md5,
+            },
+        }
+    }
 }
 
 impl fmt::Debug for BodyContent {
@@ -117,8 +148,12 @@ impl BodyContent {
                 len: _,
                 md5: _,
             } => {
-                // Stream: use the provided stream directly (owned).
-                Ok(wrap(stream))
+                // Stream: take the shared stream out for sending. It is
+                // consumed once (whoever sends first drains it).
+                let mut guard = stream.lock().unwrap();
+                let taken =
+                    std::mem::replace(&mut *guard, ByteStream::new(futures_util::stream::empty()));
+                Ok(wrap(taken))
             }
         }
     }
@@ -147,7 +182,11 @@ impl BodyContent {
     }
 
     pub fn from_stream(stream: ByteStream, len: u64, md5: Option<[u8; 16]>) -> Self {
-        BodyContent::Stream { stream, len, md5 }
+        BodyContent::Stream {
+            stream: Arc::new(std::sync::Mutex::new(stream)),
+            len,
+            md5,
+        }
     }
 
     pub fn content_length(&self) -> Option<u64> {
@@ -235,7 +274,7 @@ impl OperationMetadata {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct OperationInput {
     pub op_name: String,
     pub method: http::Method,
@@ -249,24 +288,10 @@ pub struct OperationInput {
     pub op_metadata: OperationMetadata,
 }
 
-impl Clone for OperationInput {
-    fn clone(&self) -> Self {
-        OperationInput {
-            op_name: self.op_name.clone(),
-            method: self.method.clone(),
-            headers: self.headers.clone(),
-            parameters: self.parameters.clone(),
-            body: None, // BodyContent cannot be cloned safely
-            bucket: self.bucket.clone(),
-            key: self.key.clone(),
-            op_metadata: self.op_metadata.clone(),
-        }
-    }
-}
-
+/// The raw result of one operation invocation. Does not echo the input; the
+/// caller keeps ownership of the input it passed in.
 #[derive(Default)]
 pub struct OperationOutput {
-    pub input: Option<OperationInput>,
     pub status: http::StatusCode,
     pub headers: Headers,
     pub body: Option<BodyStream>,
@@ -276,7 +301,6 @@ pub struct OperationOutput {
 impl std::fmt::Debug for OperationOutput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OperationOutput")
-            .field("input", &self.input)
             .field("status", &self.status)
             .field("headers", &self.headers)
             .field("body", &"<stream>") // Don't print the stream itself
@@ -299,7 +323,6 @@ impl crate::client::BodyDataReader for OperationOutput {
 impl Clone for OperationOutput {
     fn clone(&self) -> Self {
         OperationOutput {
-            input: self.input.clone(),
             status: self.status.clone(),
             headers: self.headers.clone(),
             body: None, // Streams cannot be cloned.
@@ -380,5 +403,65 @@ impl fmt::Debug for OperationInput {
             .field("key", &self.key)
             .field("op_metadata", &self.op_metadata)
             .finish()
+    }
+}
+
+/// Per-operation options that override the client-level defaults.
+///
+/// A small value object carrying per-request transport overrides, passed to
+/// `Client::invoke_operation` and the internal engine (`ClientImpl`). Unset
+/// fields fall back to the client configuration. Response handlers and other
+/// callbacks travel on the operation metadata, not here.
+#[derive(Debug, Clone, Default)]
+pub struct OperationOptions {
+    /// Maximum number of retry attempts for this request.
+    pub retry_max_attempts: Option<u32>,
+    /// Read/write timeout applied to a single request attempt.
+    pub read_write_timeout: Option<Duration>,
+    /// Authentication method (header or query) used to sign this request.
+    pub auth_method: Option<AuthMethod>,
+}
+
+impl OperationOptions {
+    /// Sets the maximum number of retry attempts for this request.
+    pub fn with_retry_max_attempts(mut self, value: u32) -> Self {
+        self.retry_max_attempts = Some(value);
+        self
+    }
+
+    /// Sets the read/write timeout applied to a single request attempt.
+    pub fn with_read_write_timeout(mut self, value: Duration) -> Self {
+        self.read_write_timeout = Some(value);
+        self
+    }
+
+    /// Sets the authentication method used to sign this request.
+    pub fn with_auth_method(mut self, value: AuthMethod) -> Self {
+        self.auth_method = Some(value);
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_operation_options_default() {
+        let opts = OperationOptions::default();
+        assert!(opts.retry_max_attempts.is_none());
+        assert!(opts.read_write_timeout.is_none());
+        assert!(opts.auth_method.is_none());
+    }
+
+    #[test]
+    fn test_operation_options_builders() {
+        let opts = OperationOptions::default()
+            .with_retry_max_attempts(5)
+            .with_read_write_timeout(Duration::from_secs(10))
+            .with_auth_method(AuthMethod::Query);
+        assert_eq!(opts.retry_max_attempts, Some(5));
+        assert_eq!(opts.read_write_timeout, Some(Duration::from_secs(10)));
+        assert_eq!(opts.auth_method, Some(AuthMethod::Query));
     }
 }

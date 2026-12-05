@@ -62,7 +62,6 @@ fn test_operation_output_default() {
     assert_eq!(output.status, http::StatusCode::OK);
     assert!(output.headers.is_empty());
     assert!(output.body.is_none());
-    assert!(output.input.is_none());
 }
 
 #[test]

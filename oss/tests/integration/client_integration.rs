@@ -12,7 +12,7 @@ use alibabacloud_oss_sdk_rust_v2::models::ListObjectsV2Request;
 use alibabacloud_oss_sdk_rust_v2::models::{
     DeleteObjectRequest, GetObjectRequest, HeadObjectRequest, PutObjectRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::{BodyContent, OperationInput, ServiceError};
+use alibabacloud_oss_sdk_rust_v2::{BodyContent, OperationInput, OperationOptions, ServiceError};
 
 // Scenario: normal case. Upload, head, get, list and delete an object,
 // verifying the actual response content at each step.
@@ -136,7 +136,7 @@ async fn test_invalid_input() {
         ..Default::default()
     };
     let err = client
-        .invoke_operation(input, vec![])
+        .invoke_operation(&input, OperationOptions::default())
         .await
         .expect_err("invalid bucket name should fail");
     assert!(
@@ -155,7 +155,7 @@ async fn test_invalid_input() {
         ..Default::default()
     };
     let err = client
-        .invoke_operation(input, vec![])
+        .invoke_operation(&input, OperationOptions::default())
         .await
         .expect_err("empty key should fail");
     assert!(

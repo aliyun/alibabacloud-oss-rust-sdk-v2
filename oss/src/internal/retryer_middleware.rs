@@ -42,7 +42,13 @@ impl ExecuteMiddleware for RetryerExecuteMiddleware {
                     if attempt >= max_attempts {
                         return Err(err);
                     }
-                    if !context.request_body_replayable {
+                    // One-shot bodies are not retried; replayability is read
+                    // from the request body itself.
+                    if request
+                        .body
+                        .as_ref()
+                        .map_or(false, |body| !body.is_replayable())
+                    {
                         return Err(err);
                     }
                     if !self.retryer.is_error_retryable(err.as_ref()) {
@@ -73,7 +79,9 @@ mod tests {
     use url::Url;
 
     use super::*;
+    use crate::client::ByteStream;
     use crate::transport::ResponseBody;
+    use crate::BodyContent;
 
     struct FlakyMiddleware {
         failures_before_success: u32,
@@ -201,12 +209,18 @@ mod tests {
         let middleware =
             RetryerExecuteMiddleware::new(flaky.clone(), Arc::new(TestRetryer { max_attempts: 3 }));
 
+        // A stream body is one-shot: the retryer reads it from the request.
+        let mut request = request();
+        request.body = Some(BodyContent::from_stream(
+            ByteStream::new(futures_util::stream::empty()),
+            0,
+            None,
+        ));
         let mut context = ExecuteContext {
             retry_max_attempts: 3,
-            request_body_replayable: false,
             ..Default::default()
         };
-        let result = middleware.execute(&mut request(), &mut context).await;
+        let result = middleware.execute(&mut request, &mut context).await;
         assert!(result.is_err());
         assert_eq!(flaky.calls.load(Ordering::SeqCst), 1);
     }

@@ -6,7 +6,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-use alibabacloud_oss_sdk_rust_v2::{BodyContent, OperationInput};
+use alibabacloud_oss_sdk_rust_v2::{BodyContent, OperationInput, OperationOptions};
 
 #[tokio::main]
 async fn main() {
@@ -28,7 +28,10 @@ async fn main() {
         ..Default::default()
     };
 
-    match client.invoke_operation(input, vec![]).await {
+    match client
+        .invoke_operation(&input, OperationOptions::default())
+        .await
+    {
         Ok(output) => {
             println!(
                 "status code: {}, requestId: {:?}, etag: {:?}",

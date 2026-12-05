@@ -4,15 +4,16 @@ use std::time::Duration;
 use crate::credential::CredentialsProvider;
 use crate::log::{LogLevel, LogPrinter};
 use crate::retry::Retryer;
+use crate::transport::HttpTransport;
 use crate::SignatureVersion;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Config {
     pub region: Option<String>,
     pub endpoint: Option<String>,
     pub retry_max_attempts: Option<u32>,
     pub retryer: Option<Arc<dyn Retryer>>,
-    pub http_client: Option<reqwest::Client>,
+    pub http_transport: Option<Arc<dyn HttpTransport>>,
     pub credentials_provider: Option<Arc<dyn CredentialsProvider>>,
     pub use_path_style: Option<bool>,
     pub use_cname: Option<bool>,
@@ -72,8 +73,8 @@ impl Config {
         self
     }
 
-    pub fn with_http_client(mut self, http_client: reqwest::Client) -> Self {
-        self.http_client = Some(http_client);
+    pub fn with_http_transport(mut self, http_transport: Arc<dyn HttpTransport>) -> Self {
+        self.http_transport = Some(http_transport);
         self
     }
 
@@ -192,7 +193,7 @@ mod tests {
         assert!(config.endpoint.is_none());
         assert!(config.retry_max_attempts.is_none());
         assert!(config.retryer.is_none());
-        assert!(config.http_client.is_none());
+        assert!(config.http_transport.is_none());
         assert!(config.credentials_provider.is_none());
         assert!(config.use_path_style.is_none());
         assert!(config.use_cname.is_none());
@@ -251,9 +252,11 @@ mod tests {
     }
 
     #[test]
-    fn test_with_http_client() {
-        let config = Config::new().with_http_client(reqwest::Client::new());
-        assert!(config.http_client.is_some());
+    fn test_with_http_transport() {
+        let config = Config::new().with_http_transport(Arc::new(
+            crate::transport::ReqwestHttpTransport::new(reqwest::Client::new()),
+        ));
+        assert!(config.http_transport.is_some());
     }
 
     #[test]

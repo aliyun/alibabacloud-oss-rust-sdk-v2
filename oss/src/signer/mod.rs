@@ -32,7 +32,10 @@ pub struct SigningContext {
 }
 
 /// The trait for signers.
-pub trait Signer: Send + Sync {
+///
+/// `Any` enables concrete-type identification (`type_id`) through the trait
+/// object, e.g. detecting the V4 signer for presign validation.
+pub trait Signer: std::any::Any + Send + Sync {
     /// Signs the request using the provided signing context.
     fn sign(
         &self,

@@ -6,7 +6,7 @@ use crate::models::{
     GetBucketInfoRequest, GetBucketInfoResult, ListObjectsV2Request, ListObjectsV2Result,
 };
 use crate::utils::{modify_request, update_content_length, update_content_md5};
-use crate::{BodyContent, OperationInput};
+use crate::{BodyContent, OperationInput, OperationOptions};
 use urlencoding;
 
 impl super::Client {
@@ -72,7 +72,9 @@ impl super::Client {
             vec![update_content_length],
         )?;
 
-        let output = self.invoke_operation(input, vec![]).await?;
+        let output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         let mut result = CreateBucketResult::default();
 
@@ -141,7 +143,9 @@ impl super::Client {
             vec![],
         )?;
 
-        let output = self.invoke_operation(input, vec![]).await?;
+        let output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         let mut result = DeleteBucketResult::default();
 
@@ -211,7 +215,9 @@ impl super::Client {
             vec![update_content_md5],
         )?;
 
-        let mut output = self.invoke_operation(input, vec![]).await?;
+        let mut output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         let body_bytes = output.get_all_data().await?;
         let body_data = String::from_utf8_lossy(&body_bytes).into_owned();
@@ -285,7 +291,9 @@ impl super::Client {
             vec![update_content_md5],
         )?;
 
-        let mut output = self.invoke_operation(input, vec![]).await?;
+        let mut output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         let body_data = output.get_all_data().await?;
         let data_str = String::from_utf8_lossy(&body_data);

@@ -3,6 +3,7 @@ extern crate self as alibabacloud_oss_sdk_rust_v2;
 pub mod client;
 pub mod config;
 pub mod credential;
+pub(crate) mod internal;
 pub mod log;
 pub mod models;
 pub mod retry;

@@ -5,7 +5,7 @@ use crate::models::{
     GetObjectAclRequest, GetObjectAclResult, PutObjectAclRequest, PutObjectAclResult,
 };
 use crate::utils::modify_request;
-use crate::OperationInput;
+use crate::{OperationInput, OperationOptions};
 
 impl super::Client {
     /// Retrieves the access control list (ACL) for an object in the OSS bucket.
@@ -77,7 +77,9 @@ impl super::Client {
             vec![],
         )?;
 
-        let mut output = self.invoke_operation(input, vec![]).await?;
+        let mut output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         let body_data = output.get_all_data().await?;
         let data_str = String::from_utf8_lossy(&body_data);
@@ -160,7 +162,9 @@ impl super::Client {
             vec![],
         )?;
 
-        let output = self.invoke_operation(input, vec![]).await?;
+        let output = self
+            .invoke_operation(&input, OperationOptions::default())
+            .await?;
 
         let mut result = PutObjectAclResult::default();
 

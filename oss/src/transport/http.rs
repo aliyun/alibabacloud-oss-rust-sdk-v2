@@ -2,12 +2,17 @@ use std::env;
 use std::sync::Arc;
 use std::time::Duration;
 
+use async_trait::async_trait;
+use futures_util::TryStreamExt;
+use http::StatusCode;
 use reqwest::{redirect, tls, Client, ClientBuilder, Proxy};
 use url::Url;
 
 use crate::ClientError;
 
-use super::TransportConfig;
+use super::{
+    HttpTransport, RequestMessage, RequestOptions, ResponseBody, ResponseMessage, TransportConfig,
+};
 
 /// Creates a new `ClientBuilder` for an HTTP client with the given
 /// configuration and transport modifiers.
@@ -96,6 +101,82 @@ pub fn new_http_client_builder(
     }
 
     Ok(builder)
+}
+
+/// The default [`HttpTransport`], backed by reqwest.
+///
+/// Error responses (non-2xx) and 203 responses are buffered into memory;
+/// successful responses are streamed.
+pub struct ReqwestHttpTransport {
+    http_client: Client,
+}
+
+impl ReqwestHttpTransport {
+    /// Wraps an existing reqwest client.
+    pub fn new(http_client: Client) -> Self {
+        Self { http_client }
+    }
+
+    /// Builds a transport from the transport configuration.
+    pub fn from_config(
+        config: &TransportConfig,
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let http_client = new_http_client_builder(config, &[])?.build().map_err(|e| {
+            ClientError::new(
+                "InvalidConfiguration",
+                &format!("failed to create HTTP client: {}", e),
+            )
+        })?;
+        Ok(Self::new(http_client))
+    }
+}
+
+#[async_trait]
+impl HttpTransport for ReqwestHttpTransport {
+    async fn send(
+        &self,
+        request: &mut RequestMessage,
+        options: &RequestOptions,
+    ) -> Result<ResponseMessage, Box<dyn std::error::Error + Send + Sync>> {
+        // The body is shallow-copied per attempt: replayable sources clone
+        // their cheap data handles; a stream shares its single-consumption
+        // handle. The request keeps its body so the retryer can inspect
+        // replayability.
+        let body_to_send = request.body.clone();
+
+        let mut builder = self
+            .http_client
+            .request(request.method.clone(), request.uri.as_str())
+            .headers(request.headers.clone());
+        if let Some(timeout) = options.read_write_timeout {
+            builder = builder.timeout(timeout);
+        }
+        if let Some(content) = body_to_send {
+            builder = builder.body(content.into_reqwest_body().await?);
+        }
+
+        let response = builder.send().await?;
+        let status = response.status();
+        let headers = response.headers().clone();
+        let request_target = request.request_target();
+
+        let body = if !status.is_success() || status == StatusCode::NON_AUTHORITATIVE_INFORMATION {
+            ResponseBody::Buffered(response.bytes().await?)
+        } else {
+            ResponseBody::Stream(Box::pin(
+                response
+                    .bytes_stream()
+                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>),
+            ))
+        };
+
+        Ok(ResponseMessage {
+            status,
+            headers,
+            body,
+            request_target,
+        })
+    }
 }
 
 #[cfg(test)]

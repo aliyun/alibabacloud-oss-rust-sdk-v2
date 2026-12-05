@@ -33,31 +33,28 @@ fn get_decoded_query_from_str(query: &str) -> HashMap<String, String> {
 }
 
 fn get_encoded_query_from_str(query: &str) -> HashMap<String, String> {
-    let mut params = HashMap::new();
-    for pair in query.split('&') {
-        let mut iter = pair.split('=');
-        if let Some(key) = iter.next() {
-            let encoded_key = urlencoding::encode(key);
-            let encoded_value = if let Some(value) = iter.next() {
-                urlencoding::encode(value).into_owned()
-            } else {
-                "".to_string()
-            };
-            params.insert(encoded_key.into(), encoded_value);
-        }
-    }
-    params
+    // Decode the pairs first, then re-encode them to the canonical OSS form.
+    get_decoded_query_from_str(query)
+        .into_iter()
+        .map(|(k, v)| {
+            (
+                urlencoding::encode(&k).into_owned(),
+                urlencoding::encode(&v).into_owned(),
+            )
+        })
+        .collect()
 }
 
 fn set_query(uri: &mut Url, query: &HashMap<String, String>) {
+    // Keys and values are percent-escaped ('/' and '+' included).
     uri.set_query(
         query
             .iter()
             .map(|(k, v)| {
                 if !v.is_empty() {
-                    format!("{}={}", k, v)
+                    format!("{}={}", escape_path(k, true), escape_path(v, true))
                 } else {
-                    k.to_string()
+                    escape_path(k, true)
                 }
             })
             .collect::<Vec<String>>()

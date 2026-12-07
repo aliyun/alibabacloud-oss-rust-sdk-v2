@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::utils::{is_valid_bucket_name, is_valid_method, is_valid_object_name};
-use crate::{AuthMethod, ByteContent, ClientError, Headers};
+use crate::{ByteContent, ClientError, Headers};
 
 pub use crate::client::BodyStream;
 
@@ -169,8 +169,6 @@ pub struct OperationOptions {
     pub retry_max_attempts: Option<u32>,
     /// Read/write timeout applied to a single request attempt.
     pub read_write_timeout: Option<Duration>,
-    /// Authentication method (header or query) used to sign this request.
-    pub auth_method: Option<AuthMethod>,
 }
 
 impl OperationOptions {
@@ -185,12 +183,6 @@ impl OperationOptions {
         self.read_write_timeout = Some(value);
         self
     }
-
-    /// Sets the authentication method used to sign this request.
-    pub fn with_auth_method(mut self, value: AuthMethod) -> Self {
-        self.auth_method = Some(value);
-        self
-    }
 }
 
 #[cfg(test)]
@@ -202,17 +194,14 @@ mod tests {
         let opts = OperationOptions::default();
         assert!(opts.retry_max_attempts.is_none());
         assert!(opts.read_write_timeout.is_none());
-        assert!(opts.auth_method.is_none());
     }
 
     #[test]
     fn test_operation_options_builders() {
         let opts = OperationOptions::default()
             .with_retry_max_attempts(5)
-            .with_read_write_timeout(Duration::from_secs(10))
-            .with_auth_method(AuthMethod::Query);
+            .with_read_write_timeout(Duration::from_secs(10));
         assert_eq!(opts.retry_max_attempts, Some(5));
         assert_eq!(opts.read_write_timeout, Some(Duration::from_secs(10)));
-        assert_eq!(opts.auth_method, Some(AuthMethod::Query));
     }
 }

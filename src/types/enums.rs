@@ -67,22 +67,6 @@ impl SignatureVersion {
     }
 }
 
-/// Where the signature is carried: request headers or query parameters.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AuthMethod {
-    Header,
-    Query,
-}
-
-impl AuthMethod {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            AuthMethod::Query => "authentication in query",
-            AuthMethod::Header => "authentication in header",
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,11 +82,5 @@ mod tests {
     fn test_signature_version_as_str() {
         assert_eq!(SignatureVersion::V1.as_str(), "OSS Signature Version 1");
         assert_eq!(SignatureVersion::V4.as_str(), "OSS Signature Version 4");
-    }
-
-    #[test]
-    fn test_auth_method_as_str() {
-        assert_eq!(AuthMethod::Header.as_str(), "authentication in header");
-        assert_eq!(AuthMethod::Query.as_str(), "authentication in query");
     }
 }

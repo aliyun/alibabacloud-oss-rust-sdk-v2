@@ -18,8 +18,8 @@ use crate::utils::{
     is_valid_region, url_encode, url_encode_path, EndpointKind,
 };
 use crate::{
-    AuthMethod, ClientError, FeatureFlags, Headers, OperationInput, OperationMetadata,
-    OperationOptions, OperationOutput, ResponseHandler, SignatureVersion, UrlStyle,
+    ClientError, FeatureFlags, Headers, OperationInput, OperationMetadata, OperationOptions,
+    OperationOutput, ResponseHandler, SignatureVersion, UrlStyle,
 };
 
 use super::{
@@ -203,13 +203,7 @@ impl ClientImpl {
         input: OperationInput,
         expiration: Option<SystemTime>,
     ) -> Result<PresignResult, Box<dyn std::error::Error + Send + Sync>> {
-        // Presigned URLs always carry the signature in query parameters.
-        let opts = OperationOptions {
-            auth_method: Some(AuthMethod::Query),
-            ..Default::default()
-        };
-
-        self.verify_operation(&input, &opts)?;
+        self.verify_operation(&input, &OperationOptions::default())?;
 
         // A missing credentials provider is rejected.
         let provider = match &self.options.credentials_provider {
@@ -226,7 +220,7 @@ impl ClientImpl {
         let expiration = expiration.unwrap_or(now + Duration::from_secs(15 * 60));
 
         let mut context = ExecuteContext::default();
-        self.apply_operation_options(&mut context, &input, &opts);
+        self.apply_operation_options(&mut context, &input, &OperationOptions::default());
         let mut request = self.apply_operation_input(&mut context, input)?;
 
         // V4 presigned URLs are valid for at most 7 days.
@@ -242,6 +236,8 @@ impl ClientImpl {
             }
         }
 
+        // A presigned URL carries the signature in its query parameters.
+        context.signing_context.auth_method_query = true;
         context.signing_context.sign_time = Some(now);
         context.signing_context.time = Some(expiration);
 
@@ -399,14 +395,11 @@ impl ClientImpl {
             }
         }
 
-        // Base signing inputs. The auth method is a per-operation option only.
+        // Base signing inputs. Only the presign path switches the auth method
+        // to query, and it does so on the signing context.
         let signing = &mut context.signing_context;
         signing.product = Some(self.options.product.clone());
         signing.region = Some(self.options.region.clone());
-        signing.auth_method_query = opts
-            .auth_method
-            .as_ref()
-            .is_some_and(|auth_method| auth_method.eq(&AuthMethod::Query));
         signing.clock_offset = self.inner_options.clock_offset;
         signing.additional_headers = self.options.additional_headers.clone();
     }

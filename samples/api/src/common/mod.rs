@@ -11,7 +11,7 @@ use std::sync::Arc;
 use alibabacloud_oss_sdk_rust_v2::client::Client;
 use alibabacloud_oss_sdk_rust_v2::config::Config;
 use alibabacloud_oss_sdk_rust_v2::credential::EnvironmentVariableCredentialsProvider;
-use alibabacloud_oss_sdk_rust_v2::{ServiceError, SignatureVersion};
+use alibabacloud_oss_sdk_rust_v2::ServiceError;
 
 pub type SampleError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -65,8 +65,7 @@ pub fn print_usage_and_exit(extra: &str) -> ! {
 pub fn create_client(args: &Args) -> Client {
     let mut config = Config::default()
         .with_region(&args.region)
-        .with_credentials_provider(Arc::new(EnvironmentVariableCredentialsProvider::new()))
-        .with_signature_version(SignatureVersion::V4);
+        .with_credentials_provider(Arc::new(EnvironmentVariableCredentialsProvider::new()));
     if !args.endpoint.is_empty() {
         config = config.with_endpoint(&args.endpoint);
     }

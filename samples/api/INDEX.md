@@ -1,8 +1,8 @@
 # API Samples
 
 One sample per implemented API, one binary each under `src/bin/`. All samples
-use the async `Client` with V4 signing; see [../INDEX.md](../INDEX.md) for
-configuration and credentials.
+use the async `Client`; see [../INDEX.md](../INDEX.md) for configuration and
+credentials.
 
 Run a sample from this directory with `cargo run --bin <sample> -- <arguments>`,
 for example `cargo run --bin put_object -- --region cn-hangzhou --bucket

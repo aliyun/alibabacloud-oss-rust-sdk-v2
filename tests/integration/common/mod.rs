@@ -63,8 +63,20 @@ macro_rules! env_config_or_skip {
     };
 }
 
+fn client_with(cfg: &EnvConfig, ak: &str, sk: &str, version: Option<SignatureVersion>) -> Client {
+    let mut config = Config::default()
+        .with_endpoint(&cfg.endpoint)
+        .with_region(&cfg.region)
+        .with_credentials_provider(Arc::new(StaticCredentialsProvider::new(ak, sk, &[])));
+    if let Some(version) = version {
+        config = config.with_signature_version(version);
+    }
+    Client::new(&config).unwrap()
+}
+
+/// Builds a client that keeps the signature version the SDK falls back to.
 pub fn make_client(cfg: &EnvConfig, ak: &str, sk: &str) -> Client {
-    make_client_with_version(cfg, ak, sk, SignatureVersion::V4)
+    client_with(cfg, ak, sk, None)
 }
 
 /// Builds a client that signs its requests with `version`.
@@ -74,14 +86,7 @@ pub fn make_client_with_version(
     sk: &str,
     version: SignatureVersion,
 ) -> Client {
-    Client::new(
-        &Config::default()
-            .with_endpoint(&cfg.endpoint)
-            .with_region(&cfg.region)
-            .with_credentials_provider(Arc::new(StaticCredentialsProvider::new(ak, sk, &[])))
-            .with_signature_version(version),
-    )
-    .unwrap()
+    client_with(cfg, ak, sk, Some(version))
 }
 
 pub fn default_client(cfg: &EnvConfig) -> Client {

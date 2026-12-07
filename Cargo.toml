@@ -1,3 +1,239 @@
-[workspace]
-members = ["oss"]
+[package]
+name = "alibabacloud-oss-sdk-rust-v2"
+description = "Rust SDK of Alibaba Cloud OSS Service V2"
+version = "0.1.0-delta.1"
+edition = "2021"
 resolver = "2"
+rust-version = "1.75.0"
+build = "build.rs"
+license = "Apache-2.0"
+repository = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2"
+homepage = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2"
+authors = ["Alibaba Cloud SDK <sdk@alibabacloud.com>"]
+keywords = ["alibabacloud", "oss", "aliyun", "object-storage"]
+categories = ["api-bindings"]
+readme = "README.md"
+
+[package.metadata.cargo-udeps.ignore]
+development = ["tokio-test"] # used only in doc-tests
+
+# Examples and tests are grouped by kind (examples/{api,scenario},
+# tests/{unit,integration}); nested targets are registered explicitly below.
+autoexamples = false
+autotests = false
+
+[[example]]
+name = "quickstart"
+path = "examples/scenario/quickstart.rs"
+
+[[example]]
+name = "file_upload"
+path = "examples/scenario/file_upload.rs"
+
+[[example]]
+name = "bucket_management"
+path = "examples/scenario/bucket_management.rs"
+
+[[example]]
+name = "error_handling"
+path = "examples/scenario/error_handling.rs"
+
+# Per-API samples (examples/api), one per implemented API.
+[[example]]
+name = "put_bucket"
+path = "examples/api/put_bucket.rs"
+
+[[example]]
+name = "delete_bucket"
+path = "examples/api/delete_bucket.rs"
+
+[[example]]
+name = "get_bucket_acl"
+path = "examples/api/get_bucket_acl.rs"
+
+[[example]]
+name = "put_bucket_acl"
+path = "examples/api/put_bucket_acl.rs"
+
+[[example]]
+name = "get_bucket_info"
+path = "examples/api/get_bucket_info.rs"
+
+[[example]]
+name = "list_objects_v2"
+path = "examples/api/list_objects_v2.rs"
+
+[[example]]
+name = "list_buckets"
+path = "examples/api/list_buckets.rs"
+
+[[example]]
+name = "put_object"
+path = "examples/api/put_object.rs"
+
+[[example]]
+name = "get_object"
+path = "examples/api/get_object.rs"
+
+[[example]]
+name = "head_object"
+path = "examples/api/head_object.rs"
+
+[[example]]
+name = "delete_object"
+path = "examples/api/delete_object.rs"
+
+[[example]]
+name = "copy_object"
+path = "examples/api/copy_object.rs"
+
+[[example]]
+name = "delete_multiple_objects"
+path = "examples/api/delete_multiple_objects.rs"
+
+[[example]]
+name = "get_object_meta"
+path = "examples/api/get_object_meta.rs"
+
+[[example]]
+name = "get_object_acl"
+path = "examples/api/get_object_acl.rs"
+
+[[example]]
+name = "put_object_acl"
+path = "examples/api/put_object_acl.rs"
+
+[[example]]
+name = "initiate_multipart_upload"
+path = "examples/api/initiate_multipart_upload.rs"
+
+[[example]]
+name = "upload_part"
+path = "examples/api/upload_part.rs"
+
+[[example]]
+name = "upload_part_copy"
+path = "examples/api/upload_part_copy.rs"
+
+[[example]]
+name = "list_parts"
+path = "examples/api/list_parts.rs"
+
+[[example]]
+name = "complete_multipart_upload"
+path = "examples/api/complete_multipart_upload.rs"
+
+[[example]]
+name = "abort_multipart_upload"
+path = "examples/api/abort_multipart_upload.rs"
+
+[[example]]
+name = "list_multipart_uploads"
+path = "examples/api/list_multipart_uploads.rs"
+
+[[example]]
+name = "invoke_operation"
+path = "examples/api/invoke_operation.rs"
+
+[[test]]
+name = "unit_api_model"
+path = "tests/unit/api_model.rs"
+
+[[test]]
+name = "unit_credential_providers"
+path = "tests/unit/credential_providers.rs"
+
+[[test]]
+name = "unit_errors"
+path = "tests/unit/errors.rs"
+
+[[test]]
+name = "unit_logging"
+path = "tests/unit/logging.rs"
+
+[[test]]
+name = "unit_retry"
+path = "tests/unit/retry.rs"
+
+[[test]]
+name = "unit_signer"
+path = "tests/unit/signer.rs"
+
+[[test]]
+name = "integration_client"
+path = "tests/integration/client_integration.rs"
+
+[[test]]
+name = "integration_bucket_basic"
+path = "tests/integration/bucket_basic.rs"
+
+[[test]]
+name = "integration_bucket_acl"
+path = "tests/integration/bucket_acl.rs"
+
+[[test]]
+name = "integration_bucket_objects"
+path = "tests/integration/bucket_objects.rs"
+
+[[test]]
+name = "integration_object_basic"
+path = "tests/integration/object_basic.rs"
+
+[[test]]
+name = "integration_object_acl"
+path = "tests/integration/object_acl.rs"
+
+[[test]]
+name = "integration_object_meta"
+path = "tests/integration/object_meta.rs"
+
+[[test]]
+name = "integration_object_copy"
+path = "tests/integration/object_copy.rs"
+
+[[test]]
+name = "integration_object_multipart"
+path = "tests/integration/object_multipart.rs"
+
+[[test]]
+name = "integration_service_basic"
+path = "tests/integration/service_basic.rs"
+
+[[test]]
+name = "integration_invoke_operation"
+path = "tests/integration/invoke_operation.rs"
+
+[dependencies]
+async-trait = "0.1.80"
+base64 = "0.22.1"
+bitflags = "2.6.0"
+chrono = "0.4.38"
+hex = "0.4.3"
+hmac = "0.12.1"
+http = "1.1.0"
+lazy_static = "1.5.0"
+log = "0.4.22"
+md-5 = "0.10.6"
+mime_guess = "2.0.5"
+quick-xml = { version = "0.36.0", features = ["serialize"] }
+rand = "0.8.5"
+regex = "1.10.5"
+reqwest = { version ="0.12.5", features = ["stream"] }
+serde = { version = "1.0.203", features = ["derive"] }
+serde_json = "1.0.120"
+sha1 = "0.10.6"
+sha2 = "0.10.8"
+tokio = { version = "1.38.0", features = ["rt", "rt-multi-thread", "macros", "time", "fs", "process", "sync"] }
+url = "2.5.2"
+urlencoding = "2.1.3"
+futures-core = "0.3.30"
+futures-util = "0.3.30"  # 添加这行
+bytes = "1.6.0"
+tokio-util = "0.7.11"
+tokio-stream = "0.1.15"
+
+[dev-dependencies]
+mockito = "1.4.0"
+regex = "1.10.5"
+serial_test = "3.1.1"
+tokio-test = "0.4.4"

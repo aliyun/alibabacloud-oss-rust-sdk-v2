@@ -2,7 +2,7 @@
 
 Tests are organized as offline unit tests under `unit/` and integration tests
 against a real OSS endpoint under `integration/`. Pure unit tests for internal
-components also live inline in `oss/src` (`#[cfg(test)]` modules), following
+components also live inline in `src` (`#[cfg(test)]` modules), following
 Rust convention.
 
 ## Directory Structure
@@ -12,15 +12,15 @@ Rust convention.
 | [unit/](unit/) | Offline unit tests: API models, credential providers, errors, logging, retry, signer |
 | [integration/](integration/) | Integration tests against a real OSS endpoint, one file per API group |
 
-Nested targets are registered explicitly in `oss/Cargo.toml`
+Nested targets are registered explicitly in `Cargo.toml`
 (`autotests = false` + `[[test]]` entries). Request/response serde tests for
-the transform layer live inline in `oss/src/transform/serde_*.rs`
+the transform layer live inline in `src/transform/serde_*.rs`
 (`#[cfg(test)]` modules), one set per operation.
 
 ## Unit Tests
 
 ```bash
-cargo test --lib                     # inline unit tests in oss/src
+cargo test --lib                     # inline unit tests in src
 cargo test --test unit_signer        # a specific unit test target
 cargo test --workspace               # everything (integration tests skip without env)
 ```

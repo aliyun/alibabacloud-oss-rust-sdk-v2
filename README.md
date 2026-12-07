@@ -128,7 +128,7 @@ match client.get_object(&request).await {
 }
 ```
 
-See the [error_handling](oss/examples/scenario/error_handling.rs) sample for
+See the [error_handling](examples/scenario/error_handling.rs) sample for
 classification and handling of common errors (404, access denied, invalid input).
 
 ## Thread Safety
@@ -140,7 +140,7 @@ owned by a single consumer and are therefore not `Sync`.
 
 ## Complete Examples
 
-More examples can be found in the [`examples`](oss/examples/INDEX.md) directory:
+More examples can be found in the [`examples`](examples/INDEX.md) directory:
 one sample per implemented API under `api/`, and scenario samples (quickstart,
 file upload, bucket management, error handling) under `scenario/`.
 
@@ -150,7 +150,7 @@ file upload, bucket management, error handling) under `scenario/`.
 cargo test --workspace    # unit tests run offline; integration tests need OSS_TEST_* env vars
 ```
 
-See [tests/INDEX.md](oss/tests/INDEX.md) for the test layout, integration-test
+See [tests/INDEX.md](tests/INDEX.md) for the test layout, integration-test
 configuration, and conventions.
 
 ## License

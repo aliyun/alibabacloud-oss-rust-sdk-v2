@@ -1,53 +1,58 @@
 # API Samples
 
-One sample per implemented API. All samples use the async `Client` with V4
-signing; see [../INDEX.md](../INDEX.md) for configuration and credentials.
+One sample per implemented API, one binary each under `src/bin/`. All samples
+use the async `Client` with V4 signing; see [../INDEX.md](../INDEX.md) for
+configuration and credentials.
+
+Run a sample from this directory with `cargo run --bin <sample> -- <arguments>`,
+for example `cargo run --bin put_object -- --region cn-hangzhou --bucket
+my-bucket --key my-object`.
 
 ## Service
 
 | Sample | API |
 |--------|-----|
-| [list_buckets.rs](list_buckets.rs) | ListBuckets |
+| [list_buckets.rs](src/bin/list_buckets.rs) | ListBuckets |
 
 ## Bucket
 
 | Sample | API |
 |--------|-----|
-| [put_bucket.rs](put_bucket.rs) | PutBucket |
-| [delete_bucket.rs](delete_bucket.rs) | DeleteBucket |
-| [get_bucket_acl.rs](get_bucket_acl.rs) | GetBucketAcl |
-| [put_bucket_acl.rs](put_bucket_acl.rs) | PutBucketAcl |
-| [get_bucket_info.rs](get_bucket_info.rs) | GetBucketInfo |
-| [list_objects_v2.rs](list_objects_v2.rs) | ListObjectsV2 |
+| [put_bucket.rs](src/bin/put_bucket.rs) | PutBucket |
+| [delete_bucket.rs](src/bin/delete_bucket.rs) | DeleteBucket |
+| [get_bucket_acl.rs](src/bin/get_bucket_acl.rs) | GetBucketAcl |
+| [put_bucket_acl.rs](src/bin/put_bucket_acl.rs) | PutBucketAcl |
+| [get_bucket_info.rs](src/bin/get_bucket_info.rs) | GetBucketInfo |
+| [list_objects_v2.rs](src/bin/list_objects_v2.rs) | ListObjectsV2 |
 
 ## Object
 
 | Sample | API |
 |--------|-----|
-| [put_object.rs](put_object.rs) | PutObject |
-| [get_object.rs](get_object.rs) | GetObject |
-| [head_object.rs](head_object.rs) | HeadObject |
-| [delete_object.rs](delete_object.rs) | DeleteObject |
-| [copy_object.rs](copy_object.rs) | CopyObject |
-| [delete_multiple_objects.rs](delete_multiple_objects.rs) | DeleteMultipleObjects |
-| [get_object_meta.rs](get_object_meta.rs) | GetObjectMeta |
-| [get_object_acl.rs](get_object_acl.rs) | GetObjectAcl |
-| [put_object_acl.rs](put_object_acl.rs) | PutObjectAcl |
+| [put_object.rs](src/bin/put_object.rs) | PutObject |
+| [get_object.rs](src/bin/get_object.rs) | GetObject |
+| [head_object.rs](src/bin/head_object.rs) | HeadObject |
+| [delete_object.rs](src/bin/delete_object.rs) | DeleteObject |
+| [copy_object.rs](src/bin/copy_object.rs) | CopyObject |
+| [delete_multiple_objects.rs](src/bin/delete_multiple_objects.rs) | DeleteMultipleObjects |
+| [get_object_meta.rs](src/bin/get_object_meta.rs) | GetObjectMeta |
+| [get_object_acl.rs](src/bin/get_object_acl.rs) | GetObjectAcl |
+| [put_object_acl.rs](src/bin/put_object_acl.rs) | PutObjectAcl |
 
 ## Multipart Upload
 
 | Sample | API |
 |--------|-----|
-| [initiate_multipart_upload.rs](initiate_multipart_upload.rs) | InitiateMultipartUpload |
-| [upload_part.rs](upload_part.rs) | UploadPart |
-| [upload_part_copy.rs](upload_part_copy.rs) | UploadPartCopy |
-| [list_parts.rs](list_parts.rs) | ListParts |
-| [complete_multipart_upload.rs](complete_multipart_upload.rs) | CompleteMultipartUpload (full flow) |
-| [abort_multipart_upload.rs](abort_multipart_upload.rs) | AbortMultipartUpload |
-| [list_multipart_uploads.rs](list_multipart_uploads.rs) | ListMultipartUploads |
+| [initiate_multipart_upload.rs](src/bin/initiate_multipart_upload.rs) | InitiateMultipartUpload |
+| [upload_part.rs](src/bin/upload_part.rs) | UploadPart |
+| [upload_part_copy.rs](src/bin/upload_part_copy.rs) | UploadPartCopy |
+| [list_parts.rs](src/bin/list_parts.rs) | ListParts |
+| [complete_multipart_upload.rs](src/bin/complete_multipart_upload.rs) | CompleteMultipartUpload (full flow) |
+| [abort_multipart_upload.rs](src/bin/abort_multipart_upload.rs) | AbortMultipartUpload |
+| [list_multipart_uploads.rs](src/bin/list_multipart_uploads.rs) | ListMultipartUploads |
 
 ## Generic
 
 | Sample | API |
 |--------|-----|
-| [invoke_operation.rs](invoke_operation.rs) | InvokeOperation (raw OperationInput) |
+| [invoke_operation.rs](src/bin/invoke_operation.rs) | InvokeOperation (raw OperationInput) |

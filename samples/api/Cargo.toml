@@ -1,0 +1,13 @@
+[package]
+name = "oss-samples-api"
+description = "Per-API samples for the Alibaba Cloud OSS Rust SDK v2"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.75.0"
+publish = false
+
+[dependencies]
+alibabacloud-oss-sdk-rust-v2 = { path = "../.." }
+bytes = "1.6.0"
+http = "1.1.0"
+tokio = { version = "1.38.0", features = ["rt-multi-thread", "macros"] }

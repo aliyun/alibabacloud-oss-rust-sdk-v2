@@ -128,7 +128,7 @@ match client.get_object(&request).await {
 }
 ```
 
-See the [error_handling](samples/scenario/error_handling.rs) sample for
+See the [error_handling](samples/scenario/error_handling/src/main.rs) sample for
 classification and handling of common errors (404, access denied, invalid input).
 
 ## Thread Safety
@@ -143,6 +143,13 @@ owned by a single consumer and are therefore not `Sync`.
 More samples can be found in the [`samples`](samples/INDEX.md) directory:
 one sample per implemented API under `api/`, and scenario samples (quickstart,
 file upload, bucket management, error handling) under `scenario/`.
+
+Samples are standalone crates, so run them from their own directory:
+
+```bash
+cd samples/api
+cargo run --bin put_object -- --region cn-hangzhou --bucket my-bucket --key my-object
+```
 
 ## Testing
 

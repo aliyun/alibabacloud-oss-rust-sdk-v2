@@ -21,3 +21,12 @@ repos:
     rev: v1.1
     hooks:
       - id: fmt
+
+  - repo: local
+    hooks:
+      - id: cargo-check-samples
+        name: cargo check samples
+        entry: cargo check --manifest-path samples/Cargo.toml --workspace --all-targets
+        language: system
+        files: ^samples/
+        pass_filenames: false

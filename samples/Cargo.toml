@@ -1,0 +1,5 @@
+# Samples are standalone crates: they may pull in other repositories as
+# dependencies without joining the SDK's build graph.
+[workspace]
+members = ["api", "scenario/*"]
+resolver = "2"

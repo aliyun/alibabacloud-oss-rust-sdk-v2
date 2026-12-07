@@ -15,8 +15,8 @@ use crate::retry::{Retryer, Standard as StandardRetryer};
 use crate::signer::{Signer, SignerV1, SignerV4};
 use crate::transport::{HttpTransport, RequestMessage, ReqwestHttpTransport, TransportConfig};
 use crate::utils::{
-    add_endpoint_scheme, build_url, endpoint_from_region, escape_path, is_valid_endpoint,
-    is_valid_region, EndpointKind, DEFAULT_USER_AGENT,
+    add_endpoint_scheme, build_url, default_user_agent, endpoint_from_region, escape_path,
+    is_valid_endpoint, is_valid_region, EndpointKind,
 };
 use crate::{
     AuthMethod, ClientError, FeatureFlags, Headers, OperationInput, OperationMetadata,
@@ -634,8 +634,8 @@ fn resolve_feature_flags(config: &Config) -> FeatureFlags {
 /// agent is appended to the default one.
 fn resolve_user_agent(config: &Config) -> String {
     match config.user_agent.as_ref() {
-        Some(user_agent) => format!("{}/{}", DEFAULT_USER_AGENT.clone(), user_agent),
-        None => DEFAULT_USER_AGENT.clone(),
+        Some(user_agent) => format!("{}/{}", default_user_agent(), user_agent),
+        None => default_user_agent().to_string(),
     }
 }
 
@@ -695,7 +695,7 @@ mod tests {
             TypeId::of::<SignerV4>()
         );
         assert!(inner.options.additional_headers.is_empty());
-        assert_eq!(inner.inner_options.user_agent, *DEFAULT_USER_AGENT);
+        assert_eq!(inner.inner_options.user_agent, default_user_agent());
     }
 
     /// `fns` may override the resolved product.
@@ -1169,7 +1169,7 @@ mod tests {
 
         let user_agent = resolve_user_agent(&config);
 
-        assert_eq!(user_agent, *DEFAULT_USER_AGENT);
+        assert_eq!(user_agent, default_user_agent());
     }
 
     #[test]

@@ -1,4 +1,5 @@
-use lazy_static::lazy_static;
+use std::sync::OnceLock;
+
 use regex::Regex;
 
 /// Represents the type of endpoint for accessing OSS.
@@ -21,8 +22,9 @@ pub enum EndpointKind {
     DualStack,
 }
 
-lazy_static! {
-    static ref SCHEME_PATTERN: Regex = Regex::new(r"^([^:]+)://").expect("Invalid regex pattern");
+fn scheme_pattern() -> &'static Regex {
+    static SCHEME_PATTERN: OnceLock<Regex> = OnceLock::new();
+    SCHEME_PATTERN.get_or_init(|| Regex::new(r"^([^:]+)://").expect("Invalid regex pattern"))
 }
 
 /// Adds the scheme (http or https) to the endpoint if it doesn't already have
@@ -37,7 +39,7 @@ lazy_static! {
 ///
 /// The endpoint URL with the scheme added.
 pub(crate) fn add_endpoint_scheme(endpoint: &str, disable_ssl: bool) -> String {
-    if !endpoint.is_empty() && !SCHEME_PATTERN.is_match(endpoint) {
+    if !endpoint.is_empty() && !scheme_pattern().is_match(endpoint) {
         let scheme = if disable_ssl { "http" } else { "https" };
         format!("{}://{}", scheme, endpoint)
     } else {

@@ -1,10 +1,9 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
 use base64::{self, Engine};
 use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
-use lazy_static::lazy_static;
 use sha1::Sha1;
 use url::Url;
 
@@ -12,43 +11,39 @@ use super::{Signer, SigningContext};
 use crate::transport::RequestMessage;
 use crate::ClientError;
 
-lazy_static! {
-    static ref REQUIRED_SIGNED_PARAMETERS: HashSet<&'static str> = [
-        "acl",
-        "bucketInfo",
-        "location",
-        "stat",
-        "delete",
-        "append",
-        "tagging",
-        "objectMeta",
-        "uploads",
-        "uploadId",
-        "partNumber",
-        "security-token",
-        "position",
-        "response-content-type",
-        "response-content-language",
-        "response-expires",
-        "response-cache-control",
-        "response-content-disposition",
-        "response-content-encoding",
-        "restore",
-        "callback",
-        "callback-var",
-        "versions",
-        "versioning",
-        "versionId",
-        "sequential",
-        "continuation-token",
-        "regionList",
-        "cloudboxes",
-        "symlink",
-    ]
-    .iter()
-    .cloned()
-    .collect();
-}
+/// Query parameters that are part of a V1 signature.
+const REQUIRED_SIGNED_PARAMETERS: &[&str] = &[
+    "acl",
+    "bucketInfo",
+    "location",
+    "stat",
+    "delete",
+    "append",
+    "tagging",
+    "objectMeta",
+    "uploads",
+    "uploadId",
+    "partNumber",
+    "security-token",
+    "position",
+    "response-content-type",
+    "response-content-language",
+    "response-expires",
+    "response-cache-control",
+    "response-content-disposition",
+    "response-content-encoding",
+    "restore",
+    "callback",
+    "callback-var",
+    "versions",
+    "versioning",
+    "versionId",
+    "sequential",
+    "continuation-token",
+    "regionList",
+    "cloudboxes",
+    "symlink",
+];
 
 fn get_query(uri: &Url) -> HashMap<String, String> {
     uri.query_pairs().into_owned().collect()
@@ -141,7 +136,7 @@ impl SignerV1 {
             .query_pairs()
             .filter_map(|(k, v)| {
                 let key = k.into_owned();
-                if REQUIRED_SIGNED_PARAMETERS.contains(key.as_str())
+                if REQUIRED_SIGNED_PARAMETERS.contains(&key.as_str())
                     || key.starts_with("X-Oss-")
                     || Self::is_sub_resource(&signing_ctx.sub_resource, &key)
                 {

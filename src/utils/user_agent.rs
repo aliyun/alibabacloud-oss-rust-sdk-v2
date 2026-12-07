@@ -1,8 +1,12 @@
-lazy_static::lazy_static! {
-    pub(crate) static ref DEFAULT_USER_AGENT: String = default_user_agent();
+use std::sync::OnceLock;
+
+/// The `User-Agent` value used when the client configuration does not set one.
+pub(crate) fn default_user_agent() -> &'static str {
+    static USER_AGENT: OnceLock<String> = OnceLock::new();
+    USER_AGENT.get_or_init(build_default_user_agent)
 }
 
-fn default_user_agent() -> String {
+fn build_default_user_agent() -> String {
     format!(
         "{}/{} ({}/{}/{};{})",
         option_env!("CARGO_PKG_NAME").unwrap_or("alibabacloud-oss-sdk-rust-v2"),
@@ -23,7 +27,7 @@ mod tests {
 
     #[test]
     fn test_default_user_agent() {
-        println!("{}", *DEFAULT_USER_AGENT);
-        assert!(DEFAULT_USER_AGENT.starts_with("alibabacloud-oss-sdk-rust-v2/"));
+        println!("{}", default_user_agent());
+        assert!(default_user_agent().starts_with("alibabacloud-oss-sdk-rust-v2/"));
     }
 }

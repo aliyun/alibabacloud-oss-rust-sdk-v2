@@ -1,12 +1,15 @@
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::OnceLock;
 
 use mime_guess::from_ext;
 use regex::Regex;
 
-lazy_static::lazy_static! {
-    /// https://github.com/abonander/mime_guess/blob/master/src/mime_types.rs
-    static ref EXT_TO_MIME_TYPE: HashMap<&'static str, &'static str> = {
+/// Extension to MIME type table, covering the entries `mime_guess` does not.
+/// https://github.com/abonander/mime_guess/blob/master/src/mime_types.rs
+fn ext_to_mime_type() -> &'static HashMap<&'static str, &'static str> {
+    static TABLE: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
+    TABLE.get_or_init(|| {
         let mut m = HashMap::new();
         m.insert(
             ".ppsx",
@@ -585,7 +588,7 @@ lazy_static::lazy_static! {
         m.insert("zac", "application/x-zaurus-zac");
         m.insert("json", "application/json");
         m
-    };
+    })
 }
 
 #[allow(unused)]
@@ -605,7 +608,7 @@ pub(crate) fn type_by_extension(file_path: &str) -> String {
                 typ_str
             }
         }
-        None => EXT_TO_MIME_TYPE
+        None => ext_to_mime_type()
             .get(ext.as_str())
             .cloned()
             .unwrap_or("")

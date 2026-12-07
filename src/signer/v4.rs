@@ -13,6 +13,15 @@ use crate::transport::RequestMessage;
 use crate::utils::escape_path;
 use crate::ClientError;
 
+/// Encodes `bytes` as a lowercase hexadecimal string.
+fn to_hex(bytes: &[u8]) -> String {
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(encoded, "{byte:02x}");
+    }
+    encoded
+}
+
 fn get_decoded_query_from_str(query: &str) -> HashMap<String, String> {
     let mut params = HashMap::new();
     for pair in query.split('&') {
@@ -95,7 +104,7 @@ impl SignerV4 {
     fn calc_string_to_sign(&self, datetime: &str, scope: &str, canonical_request: &str) -> String {
         let mut hasher = Sha256::new();
         hasher.update(canonical_request.as_bytes());
-        let canonical_hash = hex::encode(hasher.finalize());
+        let canonical_hash = to_hex(&hasher.finalize());
 
         format!(
             "{}\n{}\n{}\n{}",
@@ -211,7 +220,7 @@ impl SignerV4 {
         hmac_key.update(string_to_sign.as_bytes());
         let h5_key = hmac_key.finalize().into_bytes();
 
-        Ok(hex::encode(h5_key))
+        Ok(to_hex(&h5_key))
     }
 
     fn auth_header(

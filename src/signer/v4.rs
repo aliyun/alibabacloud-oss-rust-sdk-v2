@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt::Write;
 use std::time::{Duration, SystemTime};
 
@@ -6,11 +6,10 @@ use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
 use md5::digest::InvalidLength;
 use sha2::{Digest, Sha256};
-use url::Url;
 
 use super::{Signer, SigningContext};
 use crate::transport::RequestMessage;
-use crate::utils::{url_decode, url_encode, url_encode_path};
+use crate::utils::{set_url_query, upsert_url_query_pair, url_encode_path, url_query_pairs};
 use crate::ClientError;
 
 /// Encodes `bytes` as a lowercase hexadecimal string.
@@ -20,48 +19,6 @@ fn to_hex(bytes: &[u8]) -> String {
         let _ = write!(encoded, "{byte:02x}");
     }
     encoded
-}
-
-fn get_decoded_query_from_str(query: &str) -> HashMap<String, String> {
-    let mut params = HashMap::new();
-    for pair in query.split('&') {
-        let mut iter = pair.split('=');
-        if let Some(key) = iter.next() {
-            let decoded_key = url_decode(key).into_owned();
-            let decoded_value = iter
-                .next()
-                .map_or_else(String::new, |value| url_decode(value).into_owned());
-            params.insert(decoded_key, decoded_value);
-        }
-    }
-    params
-}
-
-fn get_encoded_query_from_str(query: &str) -> HashMap<String, String> {
-    // Decode the pairs first, then re-encode them to the canonical OSS form.
-    get_decoded_query_from_str(query)
-        .into_iter()
-        .map(|(k, v)| (url_encode(&k), url_encode(&v)))
-        .collect()
-}
-
-fn set_query(uri: &mut Url, query: &HashMap<String, String>) {
-    // Keys and values are percent-escaped ('/' and '+' included).
-    uri.set_query(
-        query
-            .iter()
-            .map(|(k, v)| {
-                if !v.is_empty() {
-                    format!("{}={}", url_encode(k), url_encode(v))
-                } else {
-                    url_encode(k)
-                }
-            })
-            .collect::<Vec<String>>()
-            .join("&")
-            .as_str()
-            .into(),
-    );
 }
 
 fn is_default_signed_header(header: &str) -> bool {
@@ -119,24 +76,22 @@ impl SignerV4 {
         }
         let canonical_uri = url_encode_path(&uri);
 
-        // Canonical Query
-        let query_str = request.uri.query().unwrap_or_default();
-        let query = get_encoded_query_from_str(query_str);
-        let mut keys: Vec<&String> = query.keys().collect();
-        keys.sort();
-        let mut canonical_query = String::new();
-        for (i, key) in keys.iter().enumerate() {
-            if i > 0 {
-                canonical_query.push('&');
-            }
-            canonical_query.push_str(key);
-            if let Some(val) = query.get(*key) {
-                if !val.is_empty() {
-                    canonical_query.push('=');
-                    canonical_query.push_str(val);
+        // Canonical Query: the query of the URL is written by url_encode, so its
+        // escaped pairs are already in the canonical form; ordering is by key
+        // and then by value.
+        let mut query = url_query_pairs(&request.uri);
+        query.sort_unstable();
+        let canonical_query = query
+            .iter()
+            .map(|(key, value)| {
+                if value.is_empty() {
+                    (*key).to_string()
+                } else {
+                    format!("{}={}", key, value)
                 }
-            }
-        }
+            })
+            .collect::<Vec<String>>()
+            .join("&");
 
         // Canonical Headers
         let mut add_headers_set = HashSet::new();
@@ -235,7 +190,10 @@ impl SignerV4 {
         let datetime = utc_datetime.format("%Y%m%dT%H%M%SZ").to_string();
         let date = utc_datetime.format("%Y%m%d").to_string();
         request.insert_header("X-Oss-Date", datetime.clone())?;
-        request.insert_header("Date", utc_datetime.to_rfc2822())?;
+        request.insert_header(
+            "Date",
+            utc_datetime.format("%a, %d %b %Y %H:%M:%S GMT").to_string(),
+        )?;
 
         // Credentials information
         if !cred.security_token.is_empty() {
@@ -331,32 +289,37 @@ impl SignerV4 {
         let additional_headers =
             get_common_additional_headers(&request.headers, &additional_headers);
 
-        // Credentials information
-        let mut query = get_decoded_query_from_str(request.uri.query().unwrap_or_default());
+        // Credentials information: the escaped pairs the URL already carries,
+        // plus the authorization ones.
+        let mut query: Vec<(String, String)> = url_query_pairs(&request.uri)
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect();
         if !cred.security_token.is_empty() {
-            query.insert(
-                "X-Oss-Security-Token".to_lowercase(),
-                cred.security_token.clone(),
-            );
+            upsert_url_query_pair(&mut query, "x-oss-security-token", &cred.security_token);
         }
-        query.insert(
-            "X-Oss-Signature-Version".to_lowercase(),
-            "OSS4-HMAC-SHA256".to_string(),
-        );
-        query.insert("X-Oss-Date".to_lowercase(), datetime.clone());
-        query.insert("X-Oss-Expires".to_lowercase(), expires.to_string());
-        query.insert(
-            "X-Oss-Credential".to_lowercase(),
-            format!("{}/{}", cred.access_key_id, scope),
+        upsert_url_query_pair(&mut query, "x-oss-signature-version", "OSS4-HMAC-SHA256");
+        upsert_url_query_pair(&mut query, "x-oss-date", &datetime);
+        upsert_url_query_pair(&mut query, "x-oss-expires", &expires.to_string());
+        upsert_url_query_pair(
+            &mut query,
+            "x-oss-credential",
+            &format!("{}/{}", cred.access_key_id, scope),
         );
         if !additional_headers.is_empty() {
-            query.insert(
-                "X-Oss-Additional-Headers".to_lowercase(),
-                additional_headers.join(";"),
+            upsert_url_query_pair(
+                &mut query,
+                "x-oss-additional-headers",
+                &additional_headers.join(";"),
             );
         }
 
-        set_query(&mut request.uri, &query);
+        set_url_query(
+            &mut request.uri,
+            query
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.as_str())),
+        );
 
         // CanonicalRequest
         let canonical_request = self.calc_canonical_request(
@@ -382,9 +345,14 @@ impl SignerV4 {
         )?;
 
         // Authorization Query
-        query.insert("X-Oss-Signature".to_lowercase(), signature);
+        upsert_url_query_pair(&mut query, "x-oss-signature", &signature);
 
-        set_query(&mut request.uri, &query);
+        set_url_query(
+            &mut request.uri,
+            query
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.as_str())),
+        );
 
         Ok(())
     }
@@ -430,10 +398,6 @@ mod tests {
     use super::*;
     use crate::credential::{self, Credentials, CredentialsProvider};
 
-    fn get_query(uri: &Url) -> HashMap<String, String> {
-        uri.query_pairs().into_owned().collect()
-    }
-
     async fn get_cred(id: &str, secret: &str, tokens: &[&str]) -> Credentials {
         let credentials_provider = credential::StaticCredentialsProvider::new(id, secret, tokens);
         credentials_provider.get_credentials().await.unwrap()
@@ -442,7 +406,7 @@ mod tests {
     fn build_request() -> RequestMessage {
         let mut request = RequestMessage::new(
             Method::PUT,
-            Url::parse("http://bucket.oss-cn-hangzhou.aliyuncs.com").unwrap(),
+            "http://bucket.oss-cn-hangzhou.aliyuncs.com".to_string(),
         );
         request.insert_header("x-oss-head1", "value").unwrap();
         request.insert_header("abc", "value").unwrap();
@@ -456,14 +420,22 @@ mod tests {
     }
 
     fn add_test_queries(request: &mut RequestMessage) {
-        let mut query = get_query(&request.uri);
-        query.insert("param1".into(), "value1".into());
-        query.insert("+param1".into(), "value3".into());
-        query.insert("|param1".into(), "value4".into());
-        query.insert("+param2".into(), "".into());
-        query.insert("|param2".into(), "".into());
-        query.insert("param2".into(), "".into());
-        set_query(&mut request.uri, &query);
+        let mut query: Vec<(String, String)> = url_query_pairs(&request.uri)
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect();
+        upsert_url_query_pair(&mut query, "param1", "value1");
+        upsert_url_query_pair(&mut query, "+param1", "value3");
+        upsert_url_query_pair(&mut query, "|param1", "value4");
+        upsert_url_query_pair(&mut query, "+param2", "");
+        upsert_url_query_pair(&mut query, "|param2", "");
+        upsert_url_query_pair(&mut query, "param2", "");
+        set_url_query(
+            &mut request.uri,
+            query
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.as_str())),
+        );
     }
 
     #[tokio::test]
@@ -586,7 +558,7 @@ mod tests {
     fn build_query_request() -> RequestMessage {
         let mut request = RequestMessage::new(
             Method::PUT,
-            Url::parse("http://bucket.oss-cn-hangzhou.aliyuncs.com").unwrap(),
+            "http://bucket.oss-cn-hangzhou.aliyuncs.com".to_string(),
         );
         request.insert_header("x-oss-head1", "value").unwrap();
         request.insert_header("abc", "value").unwrap();
@@ -621,7 +593,7 @@ mod tests {
 
         let _ = SignerV4 {}.sign(&mut sign_ctx, &mut request);
 
-        let sign_url = &request.uri;
+        let sign_url = Url::parse(request.uri.as_str()).unwrap();
         assert_eq!(
             sign_url
                 .query_pairs()
@@ -688,7 +660,7 @@ mod tests {
 
         let _ = SignerV4 {}.sign(&mut sign_ctx, &mut request);
 
-        let sign_url = &request.uri;
+        let sign_url = Url::parse(request.uri.as_str()).unwrap();
         assert_eq!(
             sign_url
                 .query_pairs()
@@ -768,7 +740,7 @@ mod tests {
 
         let _ = SignerV4 {}.sign(&mut sign_ctx, &mut request);
 
-        let sign_url = &request.uri;
+        let sign_url = Url::parse(request.uri.as_str()).unwrap();
         assert_eq!(
             sign_url
                 .query_pairs()

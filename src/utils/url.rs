@@ -34,6 +34,68 @@ pub(crate) fn url_decode(input: &str) -> Cow<'_, str> {
         .unwrap_or(Cow::Borrowed(input))
 }
 
+/// The query of `url`: the part after the first '?'. The path never carries a
+/// bare '?' because url_encode_path escapes it, so the first one separates the
+/// query. A URL without a query yields None.
+pub(crate) fn url_query(url: &str) -> Option<&str> {
+    url.split_once('?').map(|(_, query)| query)
+}
+
+/// Splits the query of `url` into its key/value pairs, keeping the escaping as
+/// it is on the wire. A pair without '=' yields an empty value. The query of an
+/// OSS URL is always written by url_encode, so this escaped form is the
+/// canonical one a signature is computed over; unescape with url_decode when
+/// the value itself is needed.
+pub(crate) fn url_query_pairs(url: &str) -> Vec<(&str, &str)> {
+    let Some(query) = url_query(url) else {
+        return Vec::new();
+    };
+    query
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| pair.split_once('=').unwrap_or((pair, "")))
+        .collect()
+}
+
+/// Writes `pairs` as the query of `url`, replacing any query it already had.
+/// Keys and values are taken as they are, so they must be escaped already, and
+/// a pair with an empty value is written as the bare key. An empty `pairs`
+/// leaves the URL without a query.
+pub(crate) fn set_url_query<'a, I: IntoIterator<Item = (&'a str, &'a str)>>(
+    url: &mut String,
+    pairs: I,
+) {
+    if let Some(position) = url.find('?') {
+        url.truncate(position);
+    }
+    let query = pairs
+        .into_iter()
+        .map(|(key, value)| {
+            if value.is_empty() {
+                key.to_string()
+            } else {
+                format!("{}={}", key, value)
+            }
+        })
+        .collect::<Vec<String>>()
+        .join("&");
+    if !query.is_empty() {
+        url.push('?');
+        url.push_str(&query);
+    }
+}
+
+/// Adds `key` and its escaped `value` to `pairs`, replacing the value of an
+/// earlier pair with the same key.
+pub(crate) fn upsert_url_query_pair(pairs: &mut Vec<(String, String)>, key: &str, value: &str) {
+    let key = url_encode(key);
+    let value = url_encode(value);
+    match pairs.iter_mut().find(|(k, _)| *k == key) {
+        Some(pair) => pair.1.clone_from(&value),
+        None => pairs.push((key, value)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,5 +220,122 @@ mod tests {
                 key
             );
         }
+    }
+
+    #[test]
+    fn test_url_query() {
+        let cases = [
+            ("https://example.com", None),
+            ("https://example.com/key", None),
+            ("https://example.com/key?", Some("")),
+            ("https://example.com/?acl", Some("acl")),
+            (
+                "https://example.com/key?versionId=1&uploadId=2",
+                Some("versionId=1&uploadId=2"),
+            ),
+            ("https://example.com/a?b?c", Some("b?c")),
+        ];
+        for (input, want) in cases {
+            assert_eq!(url_query(input), want, "input: {}", input);
+        }
+    }
+
+    #[test]
+    fn test_url_query_pairs() {
+        let cases: [(&str, Vec<(&str, &str)>); 9] = [
+            ("https://example.com", Vec::new()),
+            ("https://example.com/key", Vec::new()),
+            ("https://example.com/key?", Vec::new()),
+            ("https://example.com/?acl", vec![("acl", "")]),
+            (
+                "https://example.com/?acl&uploadId=1",
+                vec![("acl", ""), ("uploadId", "1")],
+            ),
+            ("https://example.com/?a=1&a=2", vec![("a", "1"), ("a", "2")]),
+            (
+                "https://example.com/?name=a%20b%2Fc%2Bd%3De",
+                vec![("name", "a%20b%2Fc%2Bd%3De")],
+            ),
+            ("https://example.com/?a=b=c", vec![("a", "b=c")]),
+            ("https://example.com/?a&&b=1", vec![("a", ""), ("b", "1")]),
+        ];
+        for (input, want) in cases {
+            assert_eq!(url_query_pairs(input), want, "input: {}", input);
+        }
+    }
+
+    #[test]
+    fn test_set_url_query() {
+        fn check(url: &str, pairs: &[(&str, &str)], want: &str) {
+            let mut actual = url.to_string();
+            set_url_query(&mut actual, pairs.iter().copied());
+            assert_eq!(actual, want, "url: {}", url);
+        }
+
+        check(
+            "https://example.com/key?acl",
+            &[],
+            "https://example.com/key",
+        );
+        check(
+            "https://example.com/key",
+            &[("acl", "")],
+            "https://example.com/key?acl",
+        );
+        check(
+            "https://example.com/key?acl",
+            &[("versionId", "1"), ("x-oss-signature", "a%2Bb%3Dc")],
+            "https://example.com/key?versionId=1&x-oss-signature=a%2Bb%3Dc",
+        );
+        check(
+            "https://example.com/a?b?c",
+            &[("d", "1")],
+            "https://example.com/a?d=1",
+        );
+    }
+
+    #[test]
+    fn test_upsert_url_query_pair() {
+        let mut pairs = vec![("acl".to_string(), String::new())];
+        upsert_url_query_pair(&mut pairs, "name", "a b/c");
+        assert_eq!(
+            pairs,
+            vec![
+                ("acl".to_string(), String::new()),
+                ("name".to_string(), "a%20b%2Fc".to_string()),
+            ]
+        );
+
+        upsert_url_query_pair(&mut pairs, "name", "other");
+        assert_eq!(
+            pairs,
+            vec![
+                ("acl".to_string(), String::new()),
+                ("name".to_string(), "other".to_string()),
+            ]
+        );
+    }
+
+    /// A query written by url_encode comes back out of url_query_pairs
+    /// unchanged, which is what lets the signers canonicalize it without
+    /// decoding and re-encoding it.
+    #[test]
+    fn test_url_query_pairs_keeps_escaped_form() {
+        let params = [
+            ("acl", ""),
+            ("name", "a b/c+d=e"),
+            ("token", "中文/+=*"),
+            ("marker", "a%b&c"),
+        ];
+        let want: Vec<String> = params
+            .iter()
+            .map(|(k, v)| format!("{}={}", url_encode(k), url_encode(v)))
+            .collect();
+        let url = format!("https://example.com/key?{}", want.join("&"));
+        let got: Vec<String> = url_query_pairs(&url)
+            .into_iter()
+            .map(|(k, v)| format!("{}={}", k, v))
+            .collect();
+        assert_eq!(got, want);
     }
 }

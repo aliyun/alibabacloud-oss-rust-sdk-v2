@@ -72,7 +72,6 @@ mod tests {
     use std::time::Duration;
 
     use http::{Method, StatusCode};
-    use url::Url;
 
     use super::*;
     use crate::client::ByteStream;
@@ -132,7 +131,7 @@ mod tests {
     }
 
     fn request() -> RequestMessage {
-        RequestMessage::new(Method::GET, Url::parse("https://example.com").unwrap())
+        RequestMessage::new(Method::GET, "https://example.com".to_string())
     }
 
     #[tokio::test]

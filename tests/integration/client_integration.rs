@@ -11,7 +11,9 @@ use alibabacloud_oss_sdk_rust_v2::models::ListObjectsV2Request;
 use alibabacloud_oss_sdk_rust_v2::models::{
     DeleteObjectRequest, GetObjectRequest, HeadObjectRequest, PutObjectRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::{OperationInput, OperationOptions, RequestBody, ServiceError};
+use alibabacloud_oss_sdk_rust_v2::{
+    OperationInput, OperationOptions, RequestBody, ServiceError, SignatureVersion,
+};
 
 // Scenario: normal case. Upload, head, get, list and delete an object,
 // verifying the actual response content at each step.
@@ -230,4 +232,93 @@ async fn test_invalid_credentials() {
     assert!(!e.request_id.is_empty());
 
     delete_bucket(&good_client, &bucket).await;
+}
+
+// Scenario: signature version 1. The V1 canonicalized resource is built from
+// the query parameters the request carries, so an object whose key needs
+// escaping, a response override and a pagination token cover the whole signing
+// path against the service.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_signature_version_v1() {
+    let cfg = env_config_or_skip!();
+    let client = make_client_with_version(
+        &cfg,
+        &cfg.access_key_id,
+        &cfg.access_key_secret,
+        SignatureVersion::V1,
+    );
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("v1 sign+=/x");
+    let content = "hello v1 signature";
+
+    create_bucket(&client, &bucket).await;
+    put_text(&client, &bucket, &key, content).await;
+    assert_eq!(get_data(&client, &bucket, &key).await, content.as_bytes());
+
+    // A response override is signed and reaches the response headers.
+    let mut result = client
+        .get_object(&GetObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            response_content_disposition: Some("attachment; filename=\"v1.txt\"".to_string()),
+            ..Default::default()
+        })
+        .await
+        .expect("get_object with a response override failed");
+    assert_eq!(
+        result
+            .get_all_data()
+            .await
+            .expect("read body of the override request"),
+        content.as_bytes()
+    );
+    assert!(result
+        .headers()
+        .get("content-disposition")
+        .is_some_and(|value| value.contains("v1.txt")));
+
+    // A continuation token is a signed parameter carrying an escaped value.
+    let other_key = unique_key("v1 other");
+    put_text(&client, &bucket, &other_key, "second object").await;
+    let prefix = "test-oss-object/".to_string();
+    let first = client
+        .list_objects_v2(&ListObjectsV2Request {
+            bucket: Some(bucket.clone()),
+            prefix: Some(prefix.clone()),
+            max_keys: Some(1),
+            ..Default::default()
+        })
+        .await
+        .expect("list_objects_v2 failed");
+    assert_eq!(first.contents().len(), 1);
+    assert!(first.is_truncated());
+    let token = first.next_continuation_token().to_string();
+    assert!(!token.is_empty());
+
+    let second = client
+        .list_objects_v2(&ListObjectsV2Request {
+            bucket: Some(bucket.clone()),
+            prefix: Some(prefix),
+            continuation_token: Some(token.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect("list_objects_v2 with a continuation token failed");
+    assert_eq!(second.continuation_token(), token);
+    assert_eq!(second.contents().len(), 1);
+
+    for key in [key, other_key] {
+        let delete_result = client
+            .delete_object(&DeleteObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(key),
+                ..Default::default()
+            })
+            .await
+            .expect("delete_object failed");
+        assert_eq!(delete_result.status(), 204);
+    }
+
+    delete_bucket(&client, &bucket).await;
 }

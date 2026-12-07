@@ -64,12 +64,22 @@ macro_rules! env_config_or_skip {
 }
 
 pub fn make_client(cfg: &EnvConfig, ak: &str, sk: &str) -> Client {
+    make_client_with_version(cfg, ak, sk, SignatureVersion::V4)
+}
+
+/// Builds a client that signs its requests with `version`.
+pub fn make_client_with_version(
+    cfg: &EnvConfig,
+    ak: &str,
+    sk: &str,
+    version: SignatureVersion,
+) -> Client {
     Client::new(
         &Config::default()
             .with_endpoint(&cfg.endpoint)
             .with_region(&cfg.region)
             .with_credentials_provider(Arc::new(StaticCredentialsProvider::new(ak, sk, &[])))
-            .with_signature_version(SignatureVersion::V4),
+            .with_signature_version(version),
     )
     .unwrap()
 }

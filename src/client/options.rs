@@ -1,10 +1,6 @@
 use std::sync::Arc;
-use std::time::Duration;
-
-use url::Url;
 
 use crate::credential::CredentialsProvider;
-use crate::log::Logger;
 use crate::retry::Retryer;
 use crate::signer::Signer;
 use crate::transport::HttpTransport;
@@ -43,7 +39,10 @@ pub type EndpointProvider = Arc<
 pub struct ClientOptions {
     pub product: String,
     pub region: String,
-    pub endpoint: Option<Url>,
+    /// The endpoint of the service, given as a URL string with its scheme,
+    /// e.g. `https://oss-cn-hangzhou.aliyuncs.com`. `None` means the client has
+    /// no endpoint and every operation fails as a configuration error.
+    pub endpoint: Option<String>,
     pub retryer: Arc<dyn Retryer>,
     pub signer: Arc<dyn Signer>,
     pub credentials_provider: Option<Arc<dyn CredentialsProvider>>,
@@ -61,10 +60,3 @@ pub struct ClientOptions {
 /// The entries are applied in order after the configuration is resolved and
 /// can override any resolved client option.
 pub type ClientOptionsFn = Arc<dyn Fn(&mut ClientOptions) + Send + Sync>;
-
-#[derive(Clone, Default)]
-pub struct ClientInnerOptions {
-    pub clock_offset: Duration,
-    pub logger: Option<Arc<dyn Logger>>,
-    pub user_agent: String,
-}

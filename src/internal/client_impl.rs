@@ -1,16 +1,15 @@
 use std::any::TypeId;
 use std::net::IpAddr;
-use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
 use url::Url;
 
-use crate::client::{ClientInnerOptions, ClientOptions, ClientOptionsFn, PresignResult};
+use crate::client::{ClientOptions, ClientOptionsFn, PresignResult};
 use crate::config::Config;
 use crate::credential::AnonymousCredentialsProvider;
-use crate::log::{StandardLogPrinter, StandardLogger};
+use crate::log::{Logger, StandardLogPrinter, StandardLogger};
 use crate::retry::{Retryer, Standard as StandardRetryer};
 use crate::signer::{Signer, SignerV1, SignerV4};
 use crate::transport::{HttpTransport, RequestMessage, ReqwestHttpTransport, TransportConfig};
@@ -27,6 +26,20 @@ use super::{
     try_convert_service_error, ExecuteContext, ExecuteStack, ResponseCheckerExecuteMiddleware,
     RetryerExecuteMiddleware, SignerExecuteMiddleware, TransportExecuteMiddleware,
 };
+
+/// The runtime state derived from the client options once, at the end of
+/// construction.
+#[derive(Clone, Default)]
+pub(crate) struct ClientInnerOptions {
+    pub(crate) clock_offset: Duration,
+    /// The client logger, built from the configured log level and log printer.
+    #[allow(dead_code)]
+    pub(crate) logger: Option<Arc<dyn Logger>>,
+    pub(crate) user_agent: String,
+    /// The parsed [`ClientOptions::endpoint`], the base every request URL is
+    /// built from.
+    pub(crate) endpoint_url: Option<Url>,
+}
 
 /// The shared implementation core behind the public `Client` facade.
 ///
@@ -59,7 +72,7 @@ impl ClientImpl {
         let retryer = resolve_retryer(config);
         let http_transport = resolve_http_transport(config)?;
         let signer = resolve_signer(config);
-        let url_style = resolve_url_style(config, endpoint.as_ref());
+        let url_style = resolve_url_style(config, endpoint.as_deref());
         let feature_flags = resolve_feature_flags(config);
 
         let mut options = ClientOptions {
@@ -86,6 +99,7 @@ impl ClientImpl {
         // Build the internal runtime options after the client options are
         // finalized (resolved + fns applied).
         let inner_options = ClientInnerOptions {
+            endpoint_url: parse_endpoint(options.endpoint.as_deref()),
             logger: Some(Arc::new(StandardLogger::new(
                 config
                     .log_printer
@@ -326,16 +340,25 @@ impl ClientImpl {
             }
         }
 
-        let endpoint = self
-            .options
-            .endpoint
-            .as_ref()
-            .ok_or_else(|| ClientError::new("InvalidConfiguration", "endpoint is not set"))?;
-        if !is_valid_endpoint(endpoint.as_str()) {
-            return Err(Box::new(ClientError::new(
-                "InvalidConfiguration",
-                &format!("endpoint {} is invalid", endpoint),
-            )));
+        // The endpoint is required, and one set by a client-option modifier has
+        // to be a parsable URL.
+        match (
+            self.options.endpoint.as_deref(),
+            self.inner_options.endpoint_url.as_ref(),
+        ) {
+            (None, _) => {
+                return Err(Box::new(ClientError::new(
+                    "InvalidConfiguration",
+                    "endpoint is not set",
+                )))
+            }
+            (Some(endpoint), None) => {
+                return Err(Box::new(ClientError::new(
+                    "InvalidConfiguration",
+                    &format!("endpoint {} is invalid", endpoint),
+                )))
+            }
+            (Some(_), Some(_)) => {}
         }
 
         // Region is required for the V4 signature.
@@ -413,11 +436,6 @@ impl ClientImpl {
         // URL: the endpoint provider fully replaces the default host/path
         // construction; the query string is appended in both cases and is
         // covered by the signature.
-        let endpoint = self
-            .options
-            .endpoint
-            .as_ref()
-            .expect("endpoint verified by verify_operation");
         let mut url = if let Some(provider) = &self.options.endpoint_provider {
             provider(&input).map_err(|e| {
                 ClientError::new(
@@ -426,7 +444,11 @@ impl ClientImpl {
                 )
             })?
         } else {
-            let (host, path) = self.build_url(&input);
+            let endpoint =
+                self.inner_options.endpoint_url.as_ref().ok_or_else(|| {
+                    ClientError::new("InvalidConfiguration", "endpoint is not set")
+                })?;
+            let (host, path) = self.build_url(endpoint, &input);
             format!("{}://{}{}", endpoint.scheme(), host, path)
         };
         if !input.parameters.is_empty() {
@@ -450,9 +472,7 @@ impl ClientImpl {
                     .join("&")
             );
         }
-        let uri = Url::parse(&url)?;
-
-        let mut request = RequestMessage::new(input.method, uri);
+        let mut request = RequestMessage::new(input.method, url);
         for (k, v) in input.headers {
             request.insert_header(&k, v)?;
         }
@@ -494,18 +514,15 @@ impl ClientImpl {
         Ok(request)
     }
 
-    /// Builds the host and the path of the request URL from the endpoint and
-    /// the addressing style: virtual-hosted style puts the bucket in the host,
-    /// path style puts it first in the path, and cname style uses the endpoint
-    /// as it is. The key is escaped as a path. An unset endpoint yields an empty
-    /// pair.
-    fn build_url(&self, input: &OperationInput) -> (String, String) {
-        let Some(endpoint) = self.options.endpoint.as_ref() else {
+    /// Builds the host and the path of the request URL from the parsed endpoint
+    /// and the addressing style: virtual-hosted style puts the bucket in the
+    /// host, path style puts it first in the path, and cname style uses the
+    /// endpoint as it is. The key is escaped as a path.
+    fn build_url(&self, endpoint: &Url, input: &OperationInput) -> (String, String) {
+        // The authority keeps the endpoint port.
+        let Some(endpoint_host) = endpoint.host_str() else {
             return (String::new(), String::new());
         };
-
-        // The authority keeps the endpoint port.
-        let endpoint_host = endpoint.host_str().expect("Endpoint host not set");
         let endpoint_string = match endpoint.port() {
             Some(port) => format!("{}:{}", endpoint_host, port),
             None => endpoint_host.to_string(),
@@ -549,8 +566,8 @@ impl ClientImpl {
 
 /// Resolves the endpoint from the configuration. A custom endpoint wins;
 /// otherwise it is derived from the region and the endpoint-kind flags.
-/// Returns `None` when neither is given.
-fn resolve_endpoint(config: &Config) -> Option<Url> {
+/// Returns `None` when neither is given, or when the value is not a URL.
+fn resolve_endpoint(config: &Config) -> Option<String> {
     let disable_ssl = config.disable_ssl.unwrap_or(false);
     let mut endpoint = config.endpoint.clone().unwrap_or_default();
     let region = config.region.clone().unwrap_or_default();
@@ -573,10 +590,17 @@ fn resolve_endpoint(config: &Config) -> Option<Url> {
         );
     }
 
-    if endpoint.is_empty() {
+    if endpoint.is_empty() || !is_valid_endpoint(&endpoint) {
         return None;
     }
-    Url::from_str(&endpoint).ok()
+    Some(endpoint)
+}
+
+/// Parses the resolved endpoint into the form the engine builds URLs from. An
+/// unparsable string, which only a client-option modifier can set, yields
+/// `None` and is reported when an operation is verified.
+fn parse_endpoint(endpoint: Option<&str>) -> Option<Url> {
+    endpoint.and_then(|endpoint| Url::parse(endpoint).ok())
 }
 
 /// Resolves the retryer: the configured one, else a `StandardRetryer`
@@ -602,21 +626,24 @@ fn resolve_http_transport(
         return Ok(http_transport.clone());
     }
 
+    // The proxy host is kept as it is and parsed by the transport, so an
+    // unparsable value is rejected here.
+    if let Some(proxy_host) = &config.proxy_host {
+        Url::parse(proxy_host).map_err(|e| {
+            ClientError::new(
+                "InvalidConfiguration",
+                &format!("invalid proxy host {}: {}", proxy_host, e),
+            )
+        })?;
+    }
+
     let transport_config = TransportConfig {
         connect_timeout: config.connect_timeout,
         read_write_timeout: config.read_write_timeout,
         enabled_redirect: config.enabled_redirect,
         insecure_skip_verify: config.insecure_skip_verify,
         use_env_proxy: config.proxy_from_environment,
-        all_proxy: match &config.proxy_host {
-            Some(proxy_string) => Some(proxy_string.parse().map_err(|e| {
-                ClientError::new(
-                    "InvalidConfiguration",
-                    &format!("invalid proxy host {}: {}", proxy_string, e),
-                )
-            })?),
-            None => None,
-        },
+        all_proxy: config.proxy_host.clone(),
         ..Default::default()
     };
 
@@ -636,7 +663,7 @@ fn resolve_signer(config: &Config) -> Arc<dyn Signer> {
 
 /// Resolves the URL style from the configuration flags: CName, Path or
 /// VirtualHosted. An IP endpoint forces path style.
-fn resolve_url_style(config: &Config, endpoint: Option<&Url>) -> UrlStyle {
+fn resolve_url_style(config: &Config, endpoint: Option<&str>) -> UrlStyle {
     let mut url_style = if config.use_cname.unwrap_or(false) {
         UrlStyle::CName
     } else if config.use_path_style.unwrap_or(false) {
@@ -646,11 +673,13 @@ fn resolve_url_style(config: &Config, endpoint: Option<&Url>) -> UrlStyle {
     };
 
     // if the endpoint is ip, set to path-style
-    if let Some(endpoint) = endpoint {
-        if let Some(host_str) = endpoint.host_str() {
-            if host_str.parse::<IpAddr>().is_ok() {
-                url_style = UrlStyle::Path;
-            }
+    let parsed = endpoint.and_then(|endpoint| Url::parse(endpoint).ok());
+    if let Some(endpoint) = parsed.as_ref() {
+        if endpoint
+            .host_str()
+            .is_some_and(|host_str| host_str.parse::<IpAddr>().is_ok())
+        {
+            url_style = UrlStyle::Path;
         }
     }
     url_style
@@ -704,6 +733,13 @@ mod tests {
     }
 
     #[test]
+    fn engine_state_is_send_and_sync() {
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<ClientInnerOptions>();
+        assert_send_sync::<ClientImpl>();
+    }
+
+    #[test]
     fn new_applies_fns_after_resolution() {
         let override_region: ClientOptionsFn = Arc::new(|opts: &mut ClientOptions| {
             opts.region = "cn-beijing".to_string();
@@ -728,8 +764,8 @@ mod tests {
         assert_eq!(inner.options.product, "oss");
         assert_eq!(inner.options.region, "cn-hangzhou");
         assert_eq!(
-            inner.options.endpoint.as_ref().unwrap().as_str(),
-            "https://oss-cn-hangzhou.aliyuncs.com/"
+            inner.options.endpoint.as_ref().unwrap(),
+            "https://oss-cn-hangzhou.aliyuncs.com"
         );
         assert_eq!(inner.options.url_style, UrlStyle::VirtualHosted);
         assert_eq!(inner.options.retryer.max_attempts(), 3);
@@ -826,10 +862,9 @@ mod tests {
             Some("mybucket-physical")
         );
         assert_eq!(
-            request.uri.host_str(),
-            Some("mybucket.oss-cn-hangzhou.aliyuncs.com")
+            request.uri,
+            "https://mybucket.oss-cn-hangzhou.aliyuncs.com/key.txt"
         );
-        assert_eq!(request.uri.path(), "/key.txt");
         assert_eq!(input.bucket.as_deref(), Some("mybucket"));
     }
 
@@ -951,7 +986,7 @@ mod tests {
 
         let endpoint = resolve_endpoint(&config);
 
-        assert_eq!(endpoint.unwrap().as_str(), "https://custom-endpoint.com/");
+        assert_eq!(endpoint.unwrap(), "https://custom-endpoint.com");
     }
 
     #[test]
@@ -960,10 +995,7 @@ mod tests {
 
         let endpoint = resolve_endpoint(&config);
 
-        assert_eq!(
-            endpoint.unwrap().as_str(),
-            "https://oss-hangzhou.aliyuncs.com/"
-        );
+        assert_eq!(endpoint.unwrap(), "https://oss-hangzhou.aliyuncs.com");
     }
 
     /// Internal endpoint variant.
@@ -974,8 +1006,8 @@ mod tests {
             .with_use_internal_endpoint(true);
 
         assert_eq!(
-            resolve_endpoint(&config).unwrap().as_str(),
-            "https://oss-cn-shanghai-internal.aliyuncs.com/"
+            resolve_endpoint(&config).unwrap(),
+            "https://oss-cn-shanghai-internal.aliyuncs.com"
         );
     }
 
@@ -987,8 +1019,8 @@ mod tests {
             .with_use_accelerate_endpoint(true);
 
         assert_eq!(
-            resolve_endpoint(&config).unwrap().as_str(),
-            "https://oss-accelerate.aliyuncs.com/"
+            resolve_endpoint(&config).unwrap(),
+            "https://oss-accelerate.aliyuncs.com"
         );
     }
 
@@ -1000,8 +1032,8 @@ mod tests {
             .with_use_dual_stack_endpoint(true);
 
         assert_eq!(
-            resolve_endpoint(&config).unwrap().as_str(),
-            "https://cn-shenzhen.oss.aliyuncs.com/"
+            resolve_endpoint(&config).unwrap(),
+            "https://cn-shenzhen.oss.aliyuncs.com"
         );
     }
 
@@ -1013,8 +1045,8 @@ mod tests {
             .with_disable_ssl(true);
 
         assert_eq!(
-            resolve_endpoint(&config).unwrap().as_str(),
-            "http://oss-cn-shanghai.aliyuncs.com/"
+            resolve_endpoint(&config).unwrap(),
+            "http://oss-cn-shanghai.aliyuncs.com"
         );
     }
 
@@ -1026,9 +1058,10 @@ mod tests {
             .with_endpoint("http://oss-cn-shenzhen.aliyuncs.com:8080");
 
         let endpoint = resolve_endpoint(&config).unwrap();
-        assert_eq!(endpoint.host_str(), Some("oss-cn-shenzhen.aliyuncs.com"));
-        assert_eq!(endpoint.port(), Some(8080));
-        assert_eq!(endpoint.scheme(), "http");
+        let url = parse_endpoint(Some(endpoint.as_str())).unwrap();
+        assert_eq!(url.host_str(), Some("oss-cn-shenzhen.aliyuncs.com"));
+        assert_eq!(url.port(), Some(8080));
+        assert_eq!(url.scheme(), "http");
     }
 
     /// A custom endpoint keeps its authority even when it carries a path and
@@ -1040,9 +1073,10 @@ mod tests {
             .with_endpoint("https://oss-cn-shenzhen.aliyuncs.com:8080/path?key=123");
 
         let endpoint = resolve_endpoint(&config).unwrap();
-        assert_eq!(endpoint.host_str(), Some("oss-cn-shenzhen.aliyuncs.com"));
-        assert_eq!(endpoint.port(), Some(8080));
-        assert_eq!(endpoint.scheme(), "https");
+        let url = parse_endpoint(Some(endpoint.as_str())).unwrap();
+        assert_eq!(url.host_str(), Some("oss-cn-shenzhen.aliyuncs.com"));
+        assert_eq!(url.port(), Some(8080));
+        assert_eq!(url.scheme(), "https");
     }
 
     #[test]
@@ -1145,7 +1179,7 @@ mod tests {
         let endpoint = resolve_endpoint(&config); // resolve endpoint first
 
         assert_eq!(
-            resolve_url_style(&config, endpoint.as_ref()),
+            resolve_url_style(&config, endpoint.as_deref()),
             UrlStyle::Path
         );
     }

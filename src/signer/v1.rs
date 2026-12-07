@@ -1,14 +1,13 @@
-use std::collections::HashMap;
 use std::time::{Duration, SystemTime};
 
 use base64::{self, Engine};
 use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
 use sha1::Sha1;
-use url::Url;
 
 use super::{Signer, SigningContext};
 use crate::transport::RequestMessage;
+use crate::utils::{set_url_query, upsert_url_query_pair, url_decode, url_query_pairs};
 use crate::ClientError;
 
 /// Query parameters that are part of a V1 signature.
@@ -44,28 +43,6 @@ const REQUIRED_SIGNED_PARAMETERS: &[&str] = &[
     "cloudboxes",
     "symlink",
 ];
-
-fn get_query(uri: &Url) -> HashMap<String, String> {
-    uri.query_pairs().into_owned().collect()
-}
-
-fn set_query(uri: &mut Url, query: &HashMap<String, String>) {
-    uri.set_query(
-        query
-            .iter()
-            .map(|(k, v)| {
-                if !v.is_empty() {
-                    format!("{}={}", k, v)
-                } else {
-                    k.to_string()
-                }
-            })
-            .collect::<Vec<String>>()
-            .join("&")
-            .as_str()
-            .into(),
-    );
-}
 
 /// This module provides the implementation of the SignerV1 struct, which is
 /// responsible for signing requests using the OSS (Object Storage Service) V1
@@ -131,19 +108,15 @@ impl SignerV1 {
 
         let canonicalized_oss_headers = header_items.join("");
 
-        let query_pairs: Vec<(String, String)> = request
-            .uri
-            .query_pairs()
-            .filter_map(|(k, v)| {
-                let key = k.into_owned();
-                if REQUIRED_SIGNED_PARAMETERS.contains(&key.as_str())
+        // The canonicalized resource carries the unescaped values, so the
+        // escaped pairs of the URL are decoded before being selected.
+        let query_pairs: Vec<(String, String)> = url_query_pairs(&request.uri)
+            .into_iter()
+            .map(|(key, value)| (url_decode(key).into_owned(), url_decode(value).into_owned()))
+            .filter(|(key, _)| {
+                REQUIRED_SIGNED_PARAMETERS.contains(&key.as_str())
                     || key.starts_with("X-Oss-")
-                    || Self::is_sub_resource(&signing_ctx.sub_resource, &key)
-                {
-                    Some((key, v.into_owned()))
-                } else {
-                    None
-                }
+                    || Self::is_sub_resource(&signing_ctx.sub_resource, key)
             })
             .collect();
 
@@ -183,7 +156,7 @@ impl SignerV1 {
             request.method,
             content_md5,
             content_type,
-            date.replace("+0000", "GMT"),
+            date,
             canonicalized_oss_headers,
             canonicalized_resource
         )
@@ -211,7 +184,9 @@ impl SignerV1 {
             ctx.time
                 .ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?,
         );
-        let datetime_string = datetime.to_rfc2822();
+        // The service only accepts the GMT form of an RFC 1123 date, and the
+        // value is signed as it is sent.
+        let datetime_string = datetime.format("%a, %d %b %Y %H:%M:%S GMT").to_string();
 
         let string_to_sign = self.calc_string_to_sign(datetime_string.as_str(), ctx, request);
         ctx.string_to_sign.clone_from(&string_to_sign);
@@ -261,12 +236,20 @@ impl SignerV1 {
                 .as_secs()
         );
 
-        let mut query = get_query(&request.uri);
+        // The escaped pairs the URL already carries, plus the security token;
+        // the token has to be in the URL before the signature is calculated.
+        let mut query: Vec<(String, String)> = url_query_pairs(&request.uri)
+            .into_iter()
+            .map(|(key, value)| (key.to_string(), value.to_string()))
+            .collect();
         if !cred.security_token.is_empty() {
-            query.insert("security-token".to_string(), cred.security_token.clone());
-            // Add "security-token=xxx" to the request query for later signature
-            // calculation
-            set_query(&mut request.uri, &query);
+            upsert_url_query_pair(&mut query, "security-token", &cred.security_token);
+            set_url_query(
+                &mut request.uri,
+                query
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value.as_str())),
+            );
         }
 
         let string_to_sign = self.calc_string_to_sign(&datetime, ctx, request);
@@ -277,12 +260,16 @@ impl SignerV1 {
         let signature =
             base64::engine::general_purpose::STANDARD.encode(hmac.finalize().into_bytes());
 
-        query.insert("Expires".to_string(), datetime);
-        query.insert("OSSAccessKeyId".to_string(), cred.access_key_id.clone());
-        query.insert("Signature".to_string(), signature);
+        upsert_url_query_pair(&mut query, "Expires", &datetime);
+        upsert_url_query_pair(&mut query, "OSSAccessKeyId", &cred.access_key_id);
+        upsert_url_query_pair(&mut query, "Signature", &signature);
 
-        let url = Url::parse_with_params(request.uri.as_str(), query.iter())?;
-        request.uri = url;
+        set_url_query(
+            &mut request.uri,
+            query
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.as_str())),
+        );
 
         Ok(())
     }
@@ -364,7 +351,7 @@ mod tests {
 
         let mut request = RequestMessage::new(
             Method::PUT,
-            Url::parse("http://examplebucket.oss-cn-hangzhou.aliyuncs.com").unwrap(),
+            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com".to_string(),
         );
         request
             .insert_header("Content-MD5", "eB5eJF1ptWaXm4bijSPyxw==")
@@ -402,6 +389,10 @@ mod tests {
             "OSS ak:kSHKmLxlyEAKtZPkJhG9bZb5k7M=",
             request.header("Authorization").unwrap()
         );
+        assert_eq!(
+            "Wed, 28 Dec 2022 10:27:41 GMT",
+            request.header("Date").unwrap()
+        );
     }
 
     #[tokio::test]
@@ -410,7 +401,7 @@ mod tests {
 
         let mut request = RequestMessage::new(
             Method::PUT,
-            Url::parse("http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?acl").unwrap(),
+            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?acl".to_string(),
         );
         request
             .insert_header("Content-MD5", "eB5eJF1ptWaXm4bijSPyxw==")
@@ -454,10 +445,8 @@ mod tests {
 
         let mut request = RequestMessage::new(
             Method::GET,
-            Url::parse(
-                "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?resourceGroup&non-resousce=null",
-            )
-            .unwrap(),
+            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?resourceGroup&non-resousce=null"
+                .to_string(),
         );
         request
             .insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT")
@@ -491,8 +480,7 @@ mod tests {
 
         let mut request = RequestMessage::new(
             Method::GET,
-            Url::parse("http://bucket.oss-cn-hangzhou.aliyuncs.com/key?versionId=versionId")
-                .unwrap(),
+            "http://bucket.oss-cn-hangzhou.aliyuncs.com/key?versionId=versionId".to_string(),
         );
 
         let sign_datetime = DateTime::parse_from_rfc2822("Sun, 12 Nov 2023 16:43:40 GMT").unwrap();
@@ -509,7 +497,7 @@ mod tests {
         let _ = SignerV1 {}.sign(sign_ctx, &mut request);
 
         // http://bucket.oss-cn-hangzhou.aliyuncs.com/key?Expires=1699807420&OSSAccessKeyId=ak&Signature=dcLTea%2BYh9ApirQ8o8dOPqtvJXQ%3D&versionId=versionId
-        let sign_url = &request.uri;
+        let sign_url = Url::parse(request.uri.as_str()).unwrap();
         assert_eq!(
             sign_url.domain().unwrap(),
             "bucket.oss-cn-hangzhou.aliyuncs.com"
@@ -547,8 +535,7 @@ mod tests {
 
         let mut request = RequestMessage::new(
             Method::GET,
-            Url::parse("http://bucket.oss-cn-hangzhou.aliyuncs.com/key%2B123?versionId=versionId")
-                .unwrap(),
+            "http://bucket.oss-cn-hangzhou.aliyuncs.com/key%2B123?versionId=versionId".to_string(),
         );
 
         let sign_datetime = DateTime::parse_from_rfc2822("Sun, 12 Nov 2023 16:56:44 GMT").unwrap();
@@ -565,7 +552,7 @@ mod tests {
         let _ = SignerV1 {}.sign(sign_ctx, &mut request);
 
         // http://bucket.oss-cn-hangzhou.aliyuncs.com/key%2B123?Expires=1699808204&OSSAccessKeyId=ak&Signature=jzKYRrM5y6Br0dRFPaTGOsbrDhY%3D&security-token=token&versionId=versionId
-        let sign_url = &request.uri;
+        let sign_url = Url::parse(request.uri.as_str()).unwrap();
         assert_eq!(
             sign_url.domain().unwrap(),
             "bucket.oss-cn-hangzhou.aliyuncs.com"
@@ -610,7 +597,7 @@ mod tests {
         let signer = SignerV1;
         let mut request = RequestMessage::new(
             Method::GET,
-            Url::parse("http://bucket.oss-cn-hangzhou.aliyuncs.com").unwrap(),
+            "http://bucket.oss-cn-hangzhou.aliyuncs.com".to_string(),
         );
 
         let mut sign_ctx = SigningContext {

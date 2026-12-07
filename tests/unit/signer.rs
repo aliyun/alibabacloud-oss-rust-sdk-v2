@@ -7,10 +7,21 @@ use alibabacloud_oss_sdk_rust_v2::signer::{Signer, SignerV4, SigningContext};
 use alibabacloud_oss_sdk_rust_v2::transport::RequestMessage;
 use http::Method;
 use std::time::{Duration, UNIX_EPOCH};
-use url::Url;
 
 fn request(method: Method, url: &str) -> RequestMessage {
-    RequestMessage::new(method, Url::parse(url).unwrap())
+    RequestMessage::new(method, url.to_string())
+}
+
+/// The keys of the query part of a URL string, in order.
+fn query_keys(url: &str) -> Vec<&str> {
+    url.split_once('?')
+        .map(|(_, query)| {
+            query
+                .split('&')
+                .map(|pair| pair.split('=').next().unwrap_or(pair))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[tokio::test]
@@ -120,11 +131,11 @@ async fn test_signer_v4_query_string_authentication() {
     assert!(result.is_ok());
 
     // Check that signature is in query string
-    let query_pairs: Vec<_> = req.uri.query_pairs().collect();
+    let keys = query_keys(&req.uri);
 
-    let has_signature = query_pairs.iter().any(|(k, _)| k == "x-oss-signature");
-    let has_credential = query_pairs.iter().any(|(k, _)| k == "x-oss-credential");
-    let has_expires = query_pairs.iter().any(|(k, _)| k == "x-oss-expires");
+    let has_signature = keys.contains(&"x-oss-signature");
+    let has_credential = keys.contains(&"x-oss-credential");
+    let has_expires = keys.contains(&"x-oss-expires");
 
     assert!(has_signature);
     assert!(has_credential);

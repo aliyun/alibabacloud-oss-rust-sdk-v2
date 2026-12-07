@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use reqwest::tls;
-use url::Url;
 
 pub use self::http::*;
 pub use self::message::*;
@@ -59,8 +58,8 @@ pub struct TransportConfig {
     pub max_connections: Option<usize>,
     /// The minimum version of TLS to use.
     pub tls_min_version: Option<tls::Version>,
-    /// The HTTP and HTTPS proxy to use.
-    pub all_proxy: Option<Url>,
+    /// The HTTP and HTTPS proxy to use, given as a URL string.
+    pub all_proxy: Option<String>,
     /// Indicates whether to use the proxy specified in the environment
     /// variables. Only valid when `all_proxy` is not set.
     pub use_env_proxy: Option<bool>,
@@ -138,7 +137,7 @@ mod tests {
             insecure_skip_verify: Some(true),
             max_connections: Some(50),
             tls_min_version: Some(tls::Version::TLS_1_3),
-            all_proxy: Some(Url::parse("http://proxy.example.com").unwrap()),
+            all_proxy: Some("http://proxy.example.com".to_string()),
             use_env_proxy: Some(false),
         };
 
@@ -159,7 +158,7 @@ mod tests {
         assert_eq!(config1.tls_min_version, Some(tls::Version::TLS_1_3));
         assert_eq!(
             config1.all_proxy,
-            Some(Url::parse("http://proxy.example.com").unwrap())
+            Some("http://proxy.example.com".to_string())
         );
         assert_eq!(config1.use_env_proxy, Some(false));
     }

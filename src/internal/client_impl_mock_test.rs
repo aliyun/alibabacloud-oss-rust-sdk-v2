@@ -990,6 +990,75 @@ async fn presign_inner_v1() {
     assert!(result.url.as_str().contains("security-token=token%2B1"));
 }
 
+/// The query of a URL string, as the raw pairs written on it.
+fn presign_query(url: &str) -> Vec<&str> {
+    url.split_once('?')
+        .map(|(_, query)| query.split('&').collect())
+        .unwrap_or_default()
+}
+
+/// A request that already carries query parameters keeps each of them once:
+/// the authentication parameters are added, not appended over a copy.
+#[tokio::test]
+async fn presign_inner_query_parameters_appear_once() {
+    let mut input = presign_input();
+    input
+        .parameters
+        .insert("versionId".to_string(), "1".to_string());
+    input.parameters.insert("acl".to_string(), String::new());
+
+    let inner = mock_client(
+        static_config().with_signature_version(SignatureVersion::V1),
+        Arc::new(MockTransport::new()),
+    );
+    let result = inner
+        .presign(input.clone(), OperationOptions::default())
+        .await
+        .unwrap();
+    let pairs = presign_query(result.url.as_str());
+    assert_eq!(pairs.len(), 5, "url: {}", result.url);
+    for key in [
+        "versionId=1",
+        "acl",
+        "OSSAccessKeyId=ak",
+        "Expires=",
+        "Signature=",
+    ] {
+        assert_eq!(
+            pairs.iter().filter(|pair| pair.starts_with(key)).count(),
+            1,
+            "key {} in url: {}",
+            key,
+            result.url
+        );
+    }
+
+    let inner = mock_client(static_config(), Arc::new(MockTransport::new()));
+    let result = inner
+        .presign(input, OperationOptions::default())
+        .await
+        .unwrap();
+    let pairs = presign_query(result.url.as_str());
+    assert_eq!(pairs.len(), 7, "url: {}", result.url);
+    for key in [
+        "versionId=1",
+        "acl",
+        "x-oss-credential=",
+        "x-oss-date=",
+        "x-oss-expires=",
+        "x-oss-signature-version=",
+        "x-oss-signature=",
+    ] {
+        assert_eq!(
+            pairs.iter().filter(|pair| pair.starts_with(key)).count(),
+            1,
+            "key {} in url: {}",
+            key,
+            result.url
+        );
+    }
+}
+
 /// The V1 default expiration.
 #[tokio::test]
 async fn presign_inner_v1_default_expiration() {

@@ -37,7 +37,6 @@ mod tests {
     use std::sync::Mutex;
 
     use http::{Method, StatusCode};
-    use url::Url;
 
     use super::*;
     use crate::transport::ResponseBody;
@@ -77,8 +76,7 @@ mod tests {
             Ok(())
         }));
 
-        let mut request =
-            RequestMessage::new(Method::GET, Url::parse("https://example.com").unwrap());
+        let mut request = RequestMessage::new(Method::GET, "https://example.com".to_string());
         middleware
             .execute(&mut request, &mut context)
             .await
@@ -101,8 +99,7 @@ mod tests {
             Ok(())
         }));
 
-        let mut request =
-            RequestMessage::new(Method::GET, Url::parse("https://example.com").unwrap());
+        let mut request = RequestMessage::new(Method::GET, "https://example.com".to_string());
         let result = middleware.execute(&mut request, &mut context).await;
         assert!(result.is_err());
         // Handlers after the failing one must not run.

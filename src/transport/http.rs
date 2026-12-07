@@ -59,12 +59,12 @@ pub fn new_http_client_builder(
             )
         })?);
     } else if let Some(env_proxy) = config.use_env_proxy {
-        // Only when config.http_proxy is not set
-        let get_proxy_url = |env_str: &str| -> Option<Url> {
+        // Only when "all_proxy" is not set
+        let get_proxy_url = |env_str: &str| -> Option<String> {
             env::var(env_str.to_uppercase())
                 .or_else(|_| env::var(env_str.to_lowercase()))
                 .ok()
-                .and_then(|proxy_str| Url::parse(&proxy_str).ok())
+                .filter(|proxy_str| Url::parse(proxy_str).is_ok())
         };
         if env_proxy {
             if let Some(proxy_url) = get_proxy_url("all_proxy") {
@@ -263,7 +263,7 @@ mod tests {
     #[ignore = "cannot inspect whether the proxy is set correctly in client"]
     fn test_all_proxy() {
         // let config = TransportConfig {
-        //     all_proxy: Some(Url::parse("http://proxy.example.com").unwrap()),
+        //     all_proxy: Some("http://proxy.example.com".to_string()),
         //     use_env_proxy: Some(false),
         //     ..Default::default()
         // };

@@ -64,10 +64,7 @@ mod tests {
     #[test]
     fn test_nop_signer() {
         let mut ctx = SigningContext::default();
-        let mut request = RequestMessage::new(
-            http::Method::GET,
-            url::Url::parse("https://example.com").unwrap(),
-        );
+        let mut request = RequestMessage::new(http::Method::GET, "https://example.com".to_string());
         let signer = NopSigner;
         let result = signer.sign(&mut ctx, &mut request);
         assert!(result.is_ok());

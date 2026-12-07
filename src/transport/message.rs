@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use http::{HeaderMap, Method, StatusCode};
-use url::Url;
 
 use crate::types::operation::BodyStream;
 use crate::ByteContent;
@@ -14,13 +13,15 @@ use crate::ByteContent;
 /// accepted directly by the transport.
 pub struct RequestMessage {
     pub method: Method,
-    pub uri: Url,
+    /// The full request URL, scheme included, with the key already escaped and
+    /// the query appended. The transport parses it at the network boundary.
+    pub uri: String,
     pub headers: HeaderMap,
     pub body: Option<Arc<dyn ByteContent>>,
 }
 
 impl RequestMessage {
-    pub fn new(method: Method, uri: Url) -> Self {
+    pub fn new(method: Method, uri: String) -> Self {
         Self {
             method,
             uri,
@@ -150,7 +151,7 @@ mod tests {
     fn test_request_message_headers_case_insensitive() {
         let mut request = RequestMessage::new(
             Method::GET,
-            Url::parse("https://bucket.oss-cn-hangzhou.aliyuncs.com/key").unwrap(),
+            "https://bucket.oss-cn-hangzhou.aliyuncs.com/key".to_string(),
         );
         request.insert_header("Content-Type", "text/plain").unwrap();
         request.insert_header("X-Oss-Meta-Author", "alice").unwrap();
@@ -166,7 +167,7 @@ mod tests {
     fn test_request_message_body_replayable() {
         let mut request = RequestMessage::new(
             Method::PUT,
-            Url::parse("https://bucket.oss-cn-hangzhou.aliyuncs.com/key").unwrap(),
+            "https://bucket.oss-cn-hangzhou.aliyuncs.com/key".to_string(),
         );
         // No body is replayable.
         assert!(request.is_body_replayable());
@@ -187,7 +188,7 @@ mod tests {
     fn test_request_message_request_target() {
         let request = RequestMessage::new(
             Method::GET,
-            Url::parse("https://bucket.oss-cn-hangzhou.aliyuncs.com/key").unwrap(),
+            "https://bucket.oss-cn-hangzhou.aliyuncs.com/key".to_string(),
         );
         assert_eq!(
             request.request_target(),

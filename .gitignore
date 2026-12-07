@@ -1,6 +1,9 @@
 # cache
 target/
 
+# lockfile
+Cargo.lock
+
 # config
 /.vscode/
 

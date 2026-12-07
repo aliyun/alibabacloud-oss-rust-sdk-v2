@@ -13,6 +13,11 @@ authors = ["Alibaba Cloud SDK <sdk@alibabacloud.com>"]
 keywords = ["alibabacloud", "oss", "aliyun", "object-storage"]
 categories = ["api-bindings"]
 readme = "README.md"
+exclude = [
+    ".gitignore",
+    ".pre-commit-config.yaml",
+    "rustfmt.toml",
+]
 
 [package.metadata.cargo-udeps.ignore]
 development = ["tokio-test"] # used only in doc-tests

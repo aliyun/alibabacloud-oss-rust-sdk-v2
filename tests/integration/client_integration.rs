@@ -3,9 +3,8 @@
 // Configuration comes from the OSS_TEST_* environment variables (see
 // common/mod.rs). When the variables are absent the tests skip.
 
-mod common;
-
-use common::*;
+use crate::common::*;
+use crate::env_config_or_skip;
 
 use alibabacloud_oss_sdk_rust_v2::client::BodyDataReader;
 use alibabacloud_oss_sdk_rust_v2::models::ListObjectsV2Request;

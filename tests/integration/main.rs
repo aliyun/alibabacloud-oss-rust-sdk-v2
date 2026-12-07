@@ -1,0 +1,17 @@
+//! Integration tests against a real OSS endpoint, one module per API group.
+//!
+//! `env_config_or_skip!` skips a test when the `OSS_TEST_*` variables are absent.
+
+mod common;
+
+mod bucket_acl;
+mod bucket_basic;
+mod bucket_objects;
+mod client_integration;
+mod invoke_operation;
+mod object_acl;
+mod object_basic;
+mod object_copy;
+mod object_meta;
+mod object_multipart;
+mod service_basic;

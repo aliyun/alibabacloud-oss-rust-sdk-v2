@@ -53,7 +53,7 @@ pub fn load_env_config() -> Option<EnvConfig> {
 #[macro_export]
 macro_rules! env_config_or_skip {
     () => {
-        match common::load_env_config() {
+        match $crate::common::load_env_config() {
             Some(cfg) => cfg,
             None => {
                 eprintln!("OSS_TEST_* environment variables not set. Skipping test.");

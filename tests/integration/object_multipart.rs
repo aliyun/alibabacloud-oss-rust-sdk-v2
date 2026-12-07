@@ -2,9 +2,8 @@
 // InitiateMultipartUpload, UploadPart, UploadPartCopy, ListParts,
 // CompleteMultipartUpload, AbortMultipartUpload, ListMultipartUploads.
 
-mod common;
-
-use common::*;
+use crate::common::*;
+use crate::env_config_or_skip;
 
 use alibabacloud_oss_sdk_rust_v2::models::{
     AbortMultipartUploadRequest, CompleteMultipartUpload, CompleteMultipartUploadRequest,

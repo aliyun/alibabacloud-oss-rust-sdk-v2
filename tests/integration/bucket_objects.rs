@@ -1,9 +1,8 @@
 // Integration tests for ListObjectsV2: prefix filtering, delimiter grouping,
 // pagination and empty-bucket listing.
 
-mod common;
-
-use common::*;
+use crate::common::*;
+use crate::env_config_or_skip;
 
 use alibabacloud_oss_sdk_rust_v2::models::DeleteObjectRequest;
 use alibabacloud_oss_sdk_rust_v2::models::ListObjectsV2Request;

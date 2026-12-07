@@ -1,9 +1,8 @@
 // Integration tests for basic bucket operations:
 // PutBucket, GetBucketInfo, DeleteBucket, ListBuckets verification.
 
-mod common;
-
-use common::*;
+use crate::common::*;
+use crate::env_config_or_skip;
 
 use alibabacloud_oss_sdk_rust_v2::models::ListBucketsRequest;
 use alibabacloud_oss_sdk_rust_v2::models::{

@@ -2,9 +2,8 @@
 // PutObject (text/bytes/empty/stream/custom headers), GetObject (full/range/
 // streaming read), HeadObject (conditions), DeleteObject.
 
-mod common;
-
-use common::*;
+use crate::common::*;
+use crate::env_config_or_skip;
 
 use alibabacloud_oss_sdk_rust_v2::client::{BodyDataReader, ByteStream};
 use alibabacloud_oss_sdk_rust_v2::models::{

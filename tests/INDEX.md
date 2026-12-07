@@ -9,19 +9,21 @@ Rust convention.
 
 | Directory | Description |
 |-----------|-------------|
-| [unit/](unit/) | Offline unit tests: API models, credential providers, errors, logging, retry, signer |
-| [integration/](integration/) | Integration tests against a real OSS endpoint, one file per API group |
+| [unit/](unit/main.rs) | Offline unit tests: API models, credential providers, errors, logging, retry, signer |
+| [integration/](integration/main.rs) | Integration tests against a real OSS endpoint, one module per API group |
 
-Nested targets are registered explicitly in `Cargo.toml`
-(`autotests = false` + `[[test]]` entries). Request/response serde tests for
-the transform layer live inline in `src/transform/serde_*.rs`
+Each directory is a test target through its `main.rs`, which cargo discovers
+automatically, so `Cargo.toml` declares no test targets. Adding a test file
+means adding one `mod <file>;` line to the group's `main.rs`. Request/response
+serde tests for the transform layer live inline in `src/transform/serde_*.rs`
 (`#[cfg(test)]` modules), one set per operation.
 
 ## Unit Tests
 
 ```bash
 cargo test --lib                     # inline unit tests in src
-cargo test --test unit_signer        # a specific unit test target
+cargo test --test unit               # all of tests/unit
+cargo test --test unit signer::      # one module of tests/unit
 cargo test --workspace               # everything (integration tests skip without env)
 ```
 
@@ -50,21 +52,22 @@ Conventions:
 - Some test accounts forbid public bucket/object ACLs; ACL tests accept either
   success or `403 AccessDenied`.
 
-| Target | Covers |
+| Module | Covers |
 |--------|--------|
-| `integration_client` | Client lifecycle: normal flow, invalid input, missing resources, invalid credentials |
-| `integration_bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |
-| `integration_bucket_acl` | PutBucketAcl, GetBucketAcl |
-| `integration_bucket_objects` | ListObjectsV2: prefix, delimiter, pagination |
-| `integration_object_basic` | PutObject (text/bytes/empty/stream/headers), GetObject (full/range/streaming), HeadObject, DeleteObject, DeleteMultipleObjects |
-| `integration_object_acl` | PutObjectAcl, GetObjectAcl |
-| `integration_object_meta` | GetObjectMeta, HeadObject metadata |
-| `integration_object_copy` | CopyObject: basic, metadata REPLACE, forbid-overwrite, missing source |
-| `integration_object_multipart` | Initiate/UploadPart/UploadPartCopy/ListParts/Complete/Abort/ListMultipartUploads |
-| `integration_service_basic` | ListBuckets |
-| `integration_invoke_operation` | Raw OperationInput/OperationOutput path |
+| `client_integration` | Client lifecycle: normal flow, invalid input, missing resources, invalid credentials |
+| `bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |
+| `bucket_acl` | PutBucketAcl, GetBucketAcl |
+| `bucket_objects` | ListObjectsV2: prefix, delimiter, pagination |
+| `object_basic` | PutObject (text/bytes/empty/stream/headers), GetObject (full/range/streaming), HeadObject, DeleteObject, DeleteMultipleObjects |
+| `object_acl` | PutObjectAcl, GetObjectAcl |
+| `object_meta` | GetObjectMeta, HeadObject metadata |
+| `object_copy` | CopyObject: basic, metadata REPLACE, forbid-overwrite, missing source |
+| `object_multipart` | Initiate/UploadPart/UploadPartCopy/ListParts/Complete/Abort/ListMultipartUploads |
+| `service_basic` | ListBuckets |
+| `invoke_operation` | Raw OperationInput/OperationOutput path |
 
 ```bash
-cargo test --test integration_object_basic
-cargo test --workspace               # full suite with env configured
+cargo test --test integration                 # all integration modules
+cargo test --test integration object_basic::  # one module
+cargo test --workspace                        # full suite with env configured
 ```

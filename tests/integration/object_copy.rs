@@ -1,9 +1,8 @@
 // Integration tests for CopyObject: basic copy, metadata directive,
 // storage class, forbid-overwrite and missing source.
 
-mod common;
-
-use common::*;
+use crate::common::*;
+use crate::env_config_or_skip;
 
 use alibabacloud_oss_sdk_rust_v2::models::{CopyObjectRequest, DeleteObjectRequest};
 

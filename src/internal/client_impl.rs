@@ -192,21 +192,22 @@ impl ClientImpl {
     /// query parameters. The request is signed directly without going through
     /// the executor stack (no retry, no transport).
     ///
-    /// The expiration is carried on the operation metadata (`ExpirationTime`),
-    /// defaulting to 15 minutes from now.
+    /// `expiration` is the moment the URL stops being valid and defaults to 15
+    /// minutes from now.
     ///
     /// The input is taken by value: its method, headers and body move into the
     /// request message. Callers that borrow an input from elsewhere clone it at
     /// their own boundary.
-    #[allow(dead_code)]
     pub(crate) async fn presign(
         &self,
         input: OperationInput,
-        opts: OperationOptions,
+        expiration: Option<SystemTime>,
     ) -> Result<PresignResult, Box<dyn std::error::Error + Send + Sync>> {
         // Presigned URLs always carry the signature in query parameters.
-        let mut opts = opts;
-        opts.auth_method = Some(AuthMethod::Query);
+        let opts = OperationOptions {
+            auth_method: Some(AuthMethod::Query),
+            ..Default::default()
+        };
 
         self.verify_operation(&input, &opts)?;
 
@@ -222,11 +223,7 @@ impl ClientImpl {
         };
 
         let now = SystemTime::now() + self.inner_options.clock_offset;
-        let expiration = input
-            .op_metadata
-            .get("ExpirationTime")
-            .and_then(|value| value.downcast_ref::<SystemTime>().copied())
-            .unwrap_or(now + Duration::from_secs(15 * 60));
+        let expiration = expiration.unwrap_or(now + Duration::from_secs(15 * 60));
 
         let mut context = ExecuteContext::default();
         self.apply_operation_options(&mut context, &input, &opts);
@@ -249,7 +246,8 @@ impl ClientImpl {
         context.signing_context.time = Some(expiration);
 
         // Anonymous credentials yield an unsigned URL.
-        if provider.as_ref().type_id() != TypeId::of::<AnonymousCredentialsProvider>() {
+        let signed = provider.as_ref().type_id() != TypeId::of::<AnonymousCredentialsProvider>();
+        if signed {
             let credentials = provider
                 .get_credentials()
                 .await
@@ -270,9 +268,9 @@ impl ClientImpl {
                 .sign(&mut context.signing_context, &mut request)?;
         }
 
-        // Signed headers: only the headers covered by the signature travel
-        // back to the caller (content-type, content-md5, x-oss-* and, for V4,
-        // the configured additional headers).
+        // Signed headers: only the headers covered by the signature travel back
+        // to the caller (content-type, content-md5, x-oss-* and, for V4, the
+        // configured additional headers).
         let additional_keys: Vec<String> = if self.is_v4_signer() {
             self.options
                 .additional_headers
@@ -283,15 +281,17 @@ impl ClientImpl {
             Vec::new()
         };
         let mut signed_headers = Headers::new();
-        for (name, value) in request.headers.iter() {
-            let low = name.as_str();
-            if low == "content-type"
-                || low == "content-md5"
-                || low.starts_with("x-oss-")
-                || additional_keys.iter().any(|key| key == low)
-            {
-                if let Ok(value) = value.to_str() {
-                    signed_headers.insert(low, value);
+        if signed {
+            for (name, value) in request.headers.iter() {
+                let low = name.as_str();
+                if low == "content-type"
+                    || low == "content-md5"
+                    || low.starts_with("x-oss-")
+                    || additional_keys.iter().any(|key| key == low)
+                {
+                    if let Ok(value) = value.to_str() {
+                        signed_headers.insert(low, value);
+                    }
                 }
             }
         }
@@ -299,7 +299,7 @@ impl ClientImpl {
         Ok(PresignResult {
             url: request.uri,
             method: request.method,
-            expiration: Some(expiration),
+            expiration: signed.then_some(expiration),
             signed_headers,
         })
     }

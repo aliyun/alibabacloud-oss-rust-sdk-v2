@@ -14,4 +14,5 @@ mod object_basic;
 mod object_copy;
 mod object_meta;
 mod object_multipart;
+mod presign;
 mod service_basic;

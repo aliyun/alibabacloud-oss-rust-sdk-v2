@@ -802,16 +802,10 @@ fn static_config() -> Config {
 #[tokio::test]
 async fn presign_inner_v4() {
     let expiration = SystemTime::now() + Duration::from_secs(3600);
-    let mut input = presign_input();
-    input
-        .op_metadata
-        .set("ExpirationTime", Arc::new(expiration));
+    let input = presign_input();
     let inner = mock_client(static_config(), Arc::new(MockTransport::new()));
 
-    let result = inner
-        .presign(input, OperationOptions::default())
-        .await
-        .unwrap();
+    let result = inner.presign(input, Some(expiration)).await.unwrap();
 
     assert_eq!(result.method, Method::GET);
     assert_eq!(result.expiration, Some(expiration));
@@ -849,10 +843,7 @@ async fn presign_inner_v4_default_signed_header() {
         .insert("key".to_string(), "value".to_string());
     let inner = mock_client(static_config(), Arc::new(MockTransport::new()));
 
-    let result = inner
-        .presign(input, OperationOptions::default())
-        .await
-        .unwrap();
+    let result = inner.presign(input, None).await.unwrap();
 
     assert_eq!(result.signed_headers.len(), 3);
     assert_eq!(result.signed_headers.get("content-type"), Some("text"));
@@ -876,10 +867,7 @@ async fn presign_inner_v4_additional_signed_header() {
     let config = static_config().with_additional_headers(vec!["Abc".to_string()]);
     let inner = mock_client(config, Arc::new(MockTransport::new()));
 
-    let result = inner
-        .presign(input, OperationOptions::default())
-        .await
-        .unwrap();
+    let result = inner.presign(input, None).await.unwrap();
 
     assert_eq!(result.signed_headers.len(), 4);
     assert_eq!(result.signed_headers.get("abc"), Some("abc-value1"));
@@ -896,10 +884,7 @@ async fn presign_inner_v4_token() {
     )));
     let inner = mock_client(config, Arc::new(MockTransport::new()));
 
-    let result = inner
-        .presign(presign_input(), OperationOptions::default())
-        .await
-        .unwrap();
+    let result = inner.presign(presign_input(), None).await.unwrap();
 
     assert!(result
         .url
@@ -913,10 +898,7 @@ async fn presign_inner_v4_default_expiration() {
     let inner = mock_client(static_config(), Arc::new(MockTransport::new()));
     let before = SystemTime::now();
 
-    let result = inner
-        .presign(presign_input(), OperationOptions::default())
-        .await
-        .unwrap();
+    let result = inner.presign(presign_input(), None).await.unwrap();
 
     let expiration = result.expiration.unwrap();
     let expected = before + Duration::from_secs(900);
@@ -934,17 +916,11 @@ async fn presign_inner_v4_default_expiration() {
 #[tokio::test]
 async fn presign_inner_v1() {
     let expiration = SystemTime::now() + Duration::from_secs(3600);
-    let mut input = presign_input();
-    input
-        .op_metadata
-        .set("ExpirationTime", Arc::new(expiration));
+    let input = presign_input();
     let config = static_config().with_signature_version(SignatureVersion::V1);
     let inner = mock_client(config, Arc::new(MockTransport::new()));
 
-    let result = inner
-        .presign(input, OperationOptions::default())
-        .await
-        .unwrap();
+    let result = inner.presign(input, Some(expiration)).await.unwrap();
 
     assert_eq!(result.method, Method::GET);
     assert_eq!(result.expiration, Some(expiration));
@@ -967,10 +943,7 @@ async fn presign_inner_v1() {
         .with_signature_version(SignatureVersion::V1)
         .with_additional_headers(vec!["Abc".to_string()]);
     let inner = mock_client(config, Arc::new(MockTransport::new()));
-    let result = inner
-        .presign(input, OperationOptions::default())
-        .await
-        .unwrap();
+    let result = inner.presign(input, None).await.unwrap();
     assert_eq!(result.signed_headers.len(), 3);
     assert!(result.signed_headers.get("abc").is_none());
 
@@ -983,10 +956,7 @@ async fn presign_inner_v1() {
             &["token+1"],
         )));
     let inner = mock_client(config, Arc::new(MockTransport::new()));
-    let result = inner
-        .presign(presign_input(), OperationOptions::default())
-        .await
-        .unwrap();
+    let result = inner.presign(presign_input(), None).await.unwrap();
     assert!(result.url.as_str().contains("security-token=token%2B1"));
 }
 
@@ -1011,10 +981,7 @@ async fn presign_inner_query_parameters_appear_once() {
         static_config().with_signature_version(SignatureVersion::V1),
         Arc::new(MockTransport::new()),
     );
-    let result = inner
-        .presign(input.clone(), OperationOptions::default())
-        .await
-        .unwrap();
+    let result = inner.presign(input.clone(), None).await.unwrap();
     let pairs = presign_query(result.url.as_str());
     assert_eq!(pairs.len(), 5, "url: {}", result.url);
     for key in [
@@ -1034,10 +1001,7 @@ async fn presign_inner_query_parameters_appear_once() {
     }
 
     let inner = mock_client(static_config(), Arc::new(MockTransport::new()));
-    let result = inner
-        .presign(input, OperationOptions::default())
-        .await
-        .unwrap();
+    let result = inner.presign(input, None).await.unwrap();
     let pairs = presign_query(result.url.as_str());
     assert_eq!(pairs.len(), 7, "url: {}", result.url);
     for key in [
@@ -1066,10 +1030,7 @@ async fn presign_inner_v1_default_expiration() {
     let inner = mock_client(config, Arc::new(MockTransport::new()));
     let before = SystemTime::now();
 
-    let result = inner
-        .presign(presign_input(), OperationOptions::default())
-        .await
-        .unwrap();
+    let result = inner.presign(presign_input(), None).await.unwrap();
 
     let expiration = result.expiration.unwrap();
     let expected = before + Duration::from_secs(900);
@@ -1090,10 +1051,7 @@ async fn presign_misc() {
         &[],
     )));
     let inner = mock_client(config, Arc::new(MockTransport::new()));
-    let err = inner
-        .presign(presign_input(), OperationOptions::default())
-        .await
-        .unwrap_err();
+    let err = inner.presign(presign_input(), None).await.unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();
     assert_eq!(client_error.code, "CredentialsException");
     assert_eq!(client_error.message, "credentials is empty");
@@ -1101,10 +1059,7 @@ async fn presign_misc() {
     // No credentials provider at all.
     let config = Config::default().with_region("cn-hangzhou");
     let inner = mock_client(config, Arc::new(MockTransport::new()));
-    let err = inner
-        .presign(presign_input(), OperationOptions::default())
-        .await
-        .unwrap_err();
+    let err = inner.presign(presign_input(), None).await.unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();
     assert_eq!(client_error.code, "IllegalArgument");
     assert_eq!(client_error.message, "Credentials provider is null.");
@@ -1116,13 +1071,11 @@ async fn presign_misc() {
 async fn presign_v4_expiration_out_of_range() {
     let inner = mock_client(static_config(), Arc::new(MockTransport::new()));
 
-    let mut input = presign_input();
-    input.op_metadata.set(
-        "ExpirationTime",
-        Arc::new(SystemTime::now() + Duration::from_secs(7 * 24 * 3600 + 60)),
-    );
     let err = inner
-        .presign(input, OperationOptions::default())
+        .presign(
+            presign_input(),
+            Some(SystemTime::now() + Duration::from_secs(7 * 24 * 3600 + 60)),
+        )
         .await
         .unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();
@@ -1132,13 +1085,11 @@ async fn presign_v4_expiration_out_of_range() {
         "expiration exceeds the maximum of 7 days for V4 signature"
     );
 
-    let mut input = presign_input();
-    input.op_metadata.set(
-        "ExpirationTime",
-        Arc::new(SystemTime::now() - Duration::from_secs(60)),
-    );
     let err = inner
-        .presign(input, OperationOptions::default())
+        .presign(
+            presign_input(),
+            Some(SystemTime::now() - Duration::from_secs(60)),
+        )
         .await
         .unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();
@@ -1154,15 +1105,14 @@ async fn presign_v4_expiration_out_of_range() {
 async fn presign_anonymous() {
     let inner = mock_client(base_config(), Arc::new(MockTransport::new()));
 
-    let result = inner
-        .presign(presign_input(), OperationOptions::default())
-        .await
-        .unwrap();
+    let result = inner.presign(presign_input(), None).await.unwrap();
 
     let url = result.url.as_str();
     assert!(url.starts_with("https://bucket.oss-cn-hangzhou.aliyuncs.com/key"));
     assert!(!url.contains("x-oss-signature"));
     assert!(!url.contains("OSSAccessKeyId"));
+    assert_eq!(result.expiration, None);
+    assert!(result.signed_headers.is_empty());
 }
 
 // ---------------------------------------------------------------------------

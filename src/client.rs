@@ -13,7 +13,7 @@ mod service;
 mod stream;
 
 pub use self::options::*;
-pub use self::presign::PresignResult;
+pub use self::presign::{PresignOptions, PresignResult, Presignable};
 pub use self::stream::*;
 use crate::config::Config;
 use crate::internal;

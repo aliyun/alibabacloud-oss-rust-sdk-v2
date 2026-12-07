@@ -1,0 +1,55 @@
+name: Check sample code compilation
+
+on:
+  push:
+    branches:
+      - main
+      - 'dev-*'
+    paths:
+      - 'samples/**'
+      - 'src/**'
+      - 'Cargo.toml'
+      - '.github/workflows/check_samples.yml'
+  pull_request:
+    branches:
+      - main
+      - 'dev-*'
+    paths:
+      - 'samples/**'
+      - 'src/**'
+      - 'Cargo.toml'
+      - '.github/workflows/check_samples.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check-samples:
+    name: Check samples
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+
+      - name: rustfmt
+        run: |
+          rustup component add rustfmt
+          cargo fmt --all --manifest-path samples/Cargo.toml -- --check
+
+      - name: clippy
+        run: |
+          rustup component add clippy
+          cargo clippy --manifest-path samples/Cargo.toml --workspace --all-targets -- --deny warnings

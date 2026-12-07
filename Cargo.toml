@@ -16,7 +16,7 @@ readme = "README.md"
 exclude = [
     ".gitignore",
     ".pre-commit-config.yaml",
-    "rustfmt.toml",
+    ".github",
 ]
 
 [package.metadata.cargo-udeps.ignore]

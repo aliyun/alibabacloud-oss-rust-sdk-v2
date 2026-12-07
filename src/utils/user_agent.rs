@@ -11,8 +11,8 @@ pub(crate) fn default_user_agent() -> &'static str {
 fn build_default_user_agent() -> String {
     format!(
         "{}/{} ({}/-/{};-)",
-        option_env!("CARGO_PKG_NAME").unwrap_or("alibabacloud-oss-sdk-rust-v2"),
-        option_env!("CARGO_PKG_VERSION").unwrap_or("1.0.0"),
+        env!("CARGO_PKG_NAME"),
+        env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,
     )
@@ -24,8 +24,11 @@ mod tests {
 
     #[test]
     fn test_default_user_agent() {
-        let expected_suffix = format!(" ({}/-/{};-)", std::env::consts::OS, std::env::consts::ARCH);
-        assert!(default_user_agent().starts_with("alibabacloud-oss-sdk-rust-v2/"));
-        assert!(default_user_agent().ends_with(&expected_suffix));
+        let expected = format!(
+            "alibabacloud-oss-sdk-rust-v2/1.0.0-dev ({}/-/{};-)",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        assert_eq!(default_user_agent(), expected);
     }
 }

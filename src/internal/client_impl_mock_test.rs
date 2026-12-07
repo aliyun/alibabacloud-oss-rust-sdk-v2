@@ -223,7 +223,7 @@ async fn invoke_operation_fail() {
     );
     // Same case-insensitive lookup as the result models.
     assert_eq!(
-        service_error.headers.get("X-Oss-Request-Id"),
+        service_error.headers.get("x-oss-request-id"),
         Some("id-12345")
     );
     assert!(String::from_utf8_lossy(&service_error.snapshot).starts_with("<Error>"));

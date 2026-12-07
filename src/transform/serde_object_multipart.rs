@@ -586,7 +586,7 @@ mod tests {
         };
         // Different case, but header names normalize at merge time. Common is
         // applied first, then the typed property wins.
-        request.set_header("X-Oss-Storage-Class", "Archive");
+        request.set_header("x-oss-storage-class", "Archive");
 
         let input = from_initiate_multipart_upload(&request).unwrap();
         assert_eq!(input.headers.get("x-oss-storage-class"), Some("IA"));

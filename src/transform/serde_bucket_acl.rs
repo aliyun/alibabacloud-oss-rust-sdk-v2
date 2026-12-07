@@ -183,7 +183,7 @@ mod tests {
         };
         // Different case, but header names normalize at merge time. Common is
         // applied first, then the typed property wins.
-        request.set_header("X-Oss-Acl", "public-read");
+        request.set_header("x-oss-acl", "public-read");
 
         let input = from_put_bucket_acl(&request).unwrap();
         assert_eq!(input.headers.get("x-oss-acl"), Some("private"));

@@ -479,14 +479,14 @@ impl ClientImpl {
         request.insert_header("User-Agent", self.inner_options.user_agent.clone())?;
 
         // Signing time: from the x-oss-date header or the "SignTime" metadata.
-        context.signing_context.time = if let Some(date_str) = request.header("X-Oss-Date") {
+        context.signing_context.time = if let Some(date_str) = request.header("x-oss-date") {
             let datetime: DateTime<Utc> = DateTime::parse_from_rfc2822(date_str)
                 .map(|dt| dt.into())
                 .or_else(|_| date_str.parse::<DateTime<Utc>>())
                 .map_err(|_| {
                     ClientError::new(
                         "InvalidParameter",
-                        &format!("invalid {} header: {}", "X-Oss-Date", date_str),
+                        &format!("invalid {} header: {}", "x-oss-date", date_str),
                     )
                 })?;
             Some(datetime.into())

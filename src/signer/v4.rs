@@ -23,9 +23,9 @@ fn to_hex(bytes: &[u8]) -> String {
 
 fn is_default_signed_header(header: &str) -> bool {
     let lowercase_header = header.to_lowercase();
-    lowercase_header.starts_with("X-Oss-".to_lowercase().as_str())
-        || lowercase_header == "Content-Type".to_lowercase()
-        || lowercase_header == "Content-MD5".to_lowercase()
+    lowercase_header.starts_with("x-oss-")
+        || lowercase_header == "content-type"
+        || lowercase_header == "content-md5"
 }
 
 fn get_common_additional_headers<'a>(
@@ -118,7 +118,7 @@ impl SignerV4 {
 
         // Hashed Payload
         let hash_payload = request
-            .header("X-Oss-Content-Sha256")
+            .header("x-oss-content-sha256")
             .unwrap_or("UNSIGNED-PAYLOAD")
             .to_string();
 
@@ -189,7 +189,7 @@ impl SignerV4 {
             .into();
         let datetime = utc_datetime.format("%Y%m%dT%H%M%SZ").to_string();
         let date = utc_datetime.format("%Y%m%d").to_string();
-        request.insert_header("X-Oss-Date", datetime.clone())?;
+        request.insert_header("x-oss-date", datetime.clone())?;
         request.insert_header(
             "Date",
             utc_datetime.format("%a, %d %b %Y %H:%M:%S GMT").to_string(),
@@ -197,11 +197,11 @@ impl SignerV4 {
 
         // Credentials information
         if !cred.security_token.is_empty() {
-            request.insert_header("X-Oss-Security-Token", cred.security_token.clone())?;
+            request.insert_header("x-oss-security-token", cred.security_token.clone())?;
         }
 
         // Other Headers
-        request.insert_header("X-Oss-Content-Sha256", "UNSIGNED-PAYLOAD")?;
+        request.insert_header("x-oss-content-sha256", "UNSIGNED-PAYLOAD")?;
 
         // Scope
         let region = ctx.region.as_deref().unwrap_or_default();
@@ -414,7 +414,7 @@ mod tests {
         request.insert_header("XYZ", "value").unwrap();
         request.insert_header("Content-Type", "text/plain").unwrap();
         request
-            .insert_header("X-Oss-Content-Sha256", "UNSIGNED-PAYLOAD")
+            .insert_header("x-oss-content-sha256", "UNSIGNED-PAYLOAD")
             .unwrap();
         request
     }
@@ -597,7 +597,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Signature-Version".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-signature-version")
                 .unwrap()
                 .1,
             "OSS4-HMAC-SHA256"
@@ -605,7 +605,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Expires".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-expires")
                 .unwrap()
                 .1,
             "599"
@@ -613,7 +613,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Credential".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-credential")
                 .unwrap()
                 .1,
             "ak/20231217/cn-hangzhou/oss/aliyun_v4_request"
@@ -621,7 +621,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Signature".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-signature")
                 .unwrap()
                 .1,
             "a39966c61718be0d5b14e668088b3fa07601033f6518ac7b523100014269c0fe"
@@ -629,7 +629,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Additional-Headers".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-additional-headers")
                 .unwrap_or_default()
                 .1,
             ""
@@ -664,7 +664,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Signature-Version".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-signature-version")
                 .unwrap()
                 .1,
             "OSS4-HMAC-SHA256"
@@ -672,7 +672,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Date".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-date")
                 .unwrap()
                 .1,
             "20231217T033009Z"
@@ -680,7 +680,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Expires".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-expires")
                 .unwrap()
                 .1,
             "599"
@@ -688,7 +688,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Credential".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-credential")
                 .unwrap()
                 .1,
             "ak/20231217/cn-hangzhou/oss/aliyun_v4_request"
@@ -696,7 +696,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Signature".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-signature")
                 .unwrap()
                 .1,
             "6bd984bfe531afb6db1f7550983a741b103a8c58e5e14f83ea474c2322dfa2b7"
@@ -704,7 +704,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Additional-Headers".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-additional-headers")
                 .unwrap_or_default()
                 .1,
             "abc;zabc"
@@ -744,7 +744,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Signature-Version".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-signature-version")
                 .unwrap()
                 .1,
             "OSS4-HMAC-SHA256"
@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Date".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-date")
                 .unwrap()
                 .1,
             "20231217T033009Z"
@@ -760,7 +760,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Expires".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-expires")
                 .unwrap()
                 .1,
             "599"
@@ -768,7 +768,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Credential".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-credential")
                 .unwrap()
                 .1,
             "ak/20231217/cn-hangzhou/oss/aliyun_v4_request"
@@ -776,7 +776,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Signature".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-signature")
                 .unwrap()
                 .1,
             "6bd984bfe531afb6db1f7550983a741b103a8c58e5e14f83ea474c2322dfa2b7"
@@ -784,7 +784,7 @@ mod tests {
         assert_eq!(
             sign_url
                 .query_pairs()
-                .find(|(k, _)| k == "X-Oss-Additional-Headers".to_lowercase().as_str())
+                .find(|(k, _)| k == "x-oss-additional-headers")
                 .unwrap_or_default()
                 .1,
             "abc;zabc"

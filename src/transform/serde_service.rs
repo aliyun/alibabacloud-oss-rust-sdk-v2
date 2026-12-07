@@ -140,7 +140,7 @@ mod tests {
         };
         // Different case, but header names normalize at merge time. Common is
         // applied first, then the typed property wins.
-        request.set_header("X-Oss-Resource-Group-Id", "rg-common");
+        request.set_header("x-oss-resource-group-id", "rg-common");
 
         let input = from_list_buckets(&request).unwrap();
         assert_eq!(

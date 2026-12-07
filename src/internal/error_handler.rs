@@ -31,7 +31,7 @@ pub(crate) fn try_convert_service_error(
     };
 
     if snapshot.is_empty() {
-        if let Some(encoded_err) = response.header("X-Oss-Err") {
+        if let Some(encoded_err) = response.header("x-oss-err") {
             if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(encoded_err) {
                 snapshot = decoded;
             }
@@ -44,7 +44,7 @@ pub(crate) fn try_convert_service_error(
         status_code: i32::from(response.status.as_u16()),
         code: "BadErrorResponse".to_string(),
         request_id: response
-            .header("X-Oss-Request-Id")
+            .header("x-oss-request-id")
             .unwrap_or_default()
             .to_string(),
         timestamp: Some(timestamp),

@@ -115,7 +115,7 @@ impl SignerV1 {
             .map(|(key, value)| (url_decode(key).into_owned(), url_decode(value).into_owned()))
             .filter(|(key, _)| {
                 REQUIRED_SIGNED_PARAMETERS.contains(&key.as_str())
-                    || key.starts_with("X-Oss-")
+                    || key.starts_with("x-oss-")
                     || Self::is_sub_resource(&signing_ctx.sub_resource, key)
             })
             .collect();
@@ -199,7 +199,7 @@ impl SignerV1 {
         request.insert_header("Date", datetime_string)?;
 
         if !cred.security_token.is_empty() {
-            request.insert_header("X-Oss-Security-Token", cred.security_token.clone())?;
+            request.insert_header("x-oss-security-token", cred.security_token.clone())?;
         }
         request.insert_header(
             "Authorization",
@@ -276,14 +276,14 @@ impl SignerV1 {
 
     /// Checks if a given header is a signed header.
     ///
-    /// This method checks if the header starts with the "X-Oss-" or if
+    /// This method checks if the header starts with "x-oss-" or if
     /// it is one of the predefined headers.
     pub fn is_signed_header(&self, header: &str) -> bool {
         let lowercase_header = header.to_lowercase();
-        lowercase_header.starts_with("X-Oss-".to_lowercase().as_str())
-            || lowercase_header == "Date".to_lowercase()
-            || lowercase_header == "Content-Type".to_lowercase()
-            || lowercase_header == "Content-MD5".to_lowercase()
+        lowercase_header.starts_with("x-oss-")
+            || lowercase_header == "date"
+            || lowercase_header == "content-type"
+            || lowercase_header == "content-md5"
     }
 }
 
@@ -362,7 +362,7 @@ mod tests {
             .insert_header("x-oss-meta-magic", "abracadabra")
             .unwrap();
         request
-            .insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
             .unwrap();
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
@@ -412,7 +412,7 @@ mod tests {
             .insert_header("x-oss-meta-magic", "abracadabra")
             .unwrap();
         request
-            .insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
             .unwrap();
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
@@ -449,7 +449,7 @@ mod tests {
                 .to_string(),
         );
         request
-            .insert_header("X-Oss-Date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
             .unwrap();
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();

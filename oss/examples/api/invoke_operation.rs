@@ -6,7 +6,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-use alibabacloud_oss_sdk_rust_v2::{BodyContent, OperationInput, OperationOptions};
+use alibabacloud_oss_sdk_rust_v2::{OperationInput, OperationOptions, RequestBody};
 
 #[tokio::main]
 async fn main() {
@@ -21,9 +21,8 @@ async fn main() {
         method: http::Method::PUT,
         bucket: Some(args.bucket.clone()),
         key: Some(args.key.clone()),
-        body: Some(BodyContent::from_text(
+        body: Some(RequestBody::from_string(
             "hello from InvokeOperation".to_string(),
-            None,
         )),
         ..Default::default()
     };

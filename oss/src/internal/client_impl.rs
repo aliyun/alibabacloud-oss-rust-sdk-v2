@@ -147,18 +147,18 @@ impl ClientImpl {
     /// runs them through the executor stack (Retryer -> Signer ->
     /// ResponseChecker -> Transport).
     ///
-    /// The input is borrowed: the caller owns the intermediate input across
-    /// the await, and the body is shallow-copied into the request, leaving
-    /// the input intact.
+    /// The input is taken by value: its method, headers and body move into the
+    /// request message. Callers that borrow an input from elsewhere clone it at
+    /// their own boundary.
     pub(crate) async fn invoke_operation(
         &self,
-        input: &OperationInput,
+        input: OperationInput,
         opts: OperationOptions,
     ) -> Result<OperationOutput, Box<dyn std::error::Error + Send + Sync>> {
-        self.verify_operation(input, &opts)?;
+        self.verify_operation(&input, &opts)?;
 
         let mut context = ExecuteContext::default();
-        self.apply_operation_options(&mut context, input, &opts);
+        self.apply_operation_options(&mut context, &input, &opts);
         let mut request = self.apply_operation_input(&mut context, input)?;
 
         let mut response = self
@@ -167,7 +167,7 @@ impl ClientImpl {
             .await?;
         let body = response.into_body_stream();
         Ok(OperationOutput {
-            status: response.status,
+            status: i32::from(response.status.as_u16()),
             headers: Headers::from_header_map(&response.headers),
             body,
             op_metadata: OperationMetadata::default(),
@@ -180,17 +180,21 @@ impl ClientImpl {
     ///
     /// The expiration is carried on the operation metadata (`ExpirationTime`),
     /// defaulting to 15 minutes from now.
+    ///
+    /// The input is taken by value: its method, headers and body move into the
+    /// request message. Callers that borrow an input from elsewhere clone it at
+    /// their own boundary.
     #[allow(dead_code)]
     pub(crate) async fn presign(
         &self,
-        input: &OperationInput,
+        input: OperationInput,
         opts: OperationOptions,
     ) -> Result<PresignResult, Box<dyn std::error::Error + Send + Sync>> {
         // Presigned URLs always carry the signature in query parameters.
         let mut opts = opts;
         opts.auth_method = Some(AuthMethod::Query);
 
-        self.verify_operation(input, &opts)?;
+        self.verify_operation(&input, &opts)?;
 
         // A missing credentials provider is rejected.
         let provider = match &self.options.credentials_provider {
@@ -211,7 +215,7 @@ impl ClientImpl {
             .unwrap_or(now + Duration::from_secs(15 * 60));
 
         let mut context = ExecuteContext::default();
-        self.apply_operation_options(&mut context, input, &opts);
+        self.apply_operation_options(&mut context, &input, &opts);
         let mut request = self.apply_operation_input(&mut context, input)?;
 
         // V4 presigned URLs are valid for at most 7 days.
@@ -379,18 +383,19 @@ impl ClientImpl {
         signing.auth_method_query = opts
             .auth_method
             .as_ref()
-            .map_or(false, |auth_method| auth_method.eq(&AuthMethod::Query));
+            .is_some_and(|auth_method| auth_method.eq(&AuthMethod::Query));
         signing.clock_offset = self.inner_options.clock_offset;
         signing.additional_headers = self.options.additional_headers.clone();
     }
 
     /// Builds the request message from the operation input and fills the
-    /// input-derived signing fields: signing bucket/key, URL, headers,
-    /// signing time and body.
+    /// input-derived signing fields: signing bucket/key, URL, headers, signing
+    /// time and body. Takes the input by value and moves its method, headers
+    /// and body into the request.
     fn apply_operation_input(
         &self,
         context: &mut ExecuteContext,
-        input: &OperationInput,
+        input: OperationInput,
     ) -> Result<RequestMessage, Box<dyn std::error::Error + Send + Sync>> {
         // Resolve the bucket name for signing only; input.bucket stays the
         // logical name used for addressing. An empty resolved name means the
@@ -399,7 +404,7 @@ impl ClientImpl {
             .bucket
             .as_ref()
             .map(|bucket| match &self.options.bucket_name_resolver {
-                Some(resolver) => resolver(input),
+                Some(resolver) => resolver(&input),
                 None => bucket.clone(),
             })
             .filter(|name| !name.is_empty());
@@ -414,14 +419,14 @@ impl ClientImpl {
             .as_ref()
             .expect("endpoint verified by verify_operation");
         let mut url = if let Some(provider) = &self.options.endpoint_provider {
-            provider(input).map_err(|e| {
+            provider(&input).map_err(|e| {
                 ClientError::new(
                     "IllegalArgument",
                     &format!("EndpointProvider returns error, detail is {}", e),
                 )
             })?
         } else {
-            let (host, path) = build_url(input, &self.options);
+            let (host, path) = build_url(&input, &self.options);
             format!("{}://{}{}", endpoint.scheme(), host, path)
         };
         if !input.parameters.is_empty() {
@@ -447,9 +452,9 @@ impl ClientImpl {
         }
         let uri = Url::parse(&url)?;
 
-        let mut request = RequestMessage::new(input.method.clone(), uri);
-        for (k, v) in input.headers.iter() {
-            request.insert_header(k, v)?;
+        let mut request = RequestMessage::new(input.method, uri);
+        for (k, v) in input.headers {
+            request.insert_header(&k, v)?;
         }
         request.insert_header("User-Agent", self.inner_options.user_agent.clone())?;
 
@@ -483,9 +488,8 @@ impl ClientImpl {
             .cloned()
             .unwrap_or_default();
 
-        // Body: shallow copy into the request (stream handles are shared);
-        // the input stays intact.
-        request.body = input.body.clone();
+        // Body: the shared content handle moves into the request.
+        request.body = input.body;
 
         Ok(request)
     }
@@ -751,7 +755,9 @@ mod tests {
     ) -> (RequestMessage, ExecuteContext) {
         let mut context = ExecuteContext::default();
         inner.apply_operation_options(&mut context, input, &OperationOptions::default());
-        let request = inner.apply_operation_input(&mut context, input).unwrap();
+        let request = inner
+            .apply_operation_input(&mut context, input.clone())
+            .unwrap();
         (request, context)
     }
 
@@ -852,7 +858,7 @@ mod tests {
         let input = resolver_test_input();
         let mut context = ExecuteContext::default();
         inner.apply_operation_options(&mut context, &input, &OperationOptions::default());
-        let err = match inner.apply_operation_input(&mut context, &input) {
+        let err = match inner.apply_operation_input(&mut context, input) {
             Ok(_) => panic!("expected the endpoint provider error to surface"),
             Err(err) => err,
         };
@@ -1202,7 +1208,7 @@ mod tests {
                 let service_error = err
                     .downcast_ref::<crate::ServiceError>()
                     .expect("expected ServiceError");
-                assert_eq!(service_error.status_code.as_u16(), 403);
+                assert_eq!(service_error.status_code, 403);
                 assert!(!service_error.code.is_empty());
             }
         }

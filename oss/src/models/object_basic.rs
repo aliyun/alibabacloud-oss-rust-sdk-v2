@@ -1,219 +1,255 @@
 //! Object basic operations: put/get/head/delete/copy/meta and batch delete.
 
+use super::RequestCommon;
 use crate::models::Owner;
-use crate::models::{RequestCommon, ResultCommon};
 use crate::utils::option_time_rfc3339_serde;
-use crate::{BodyContent, BodyStream};
-use alibabacloud_oss_sdk_rust_v2_api_model::{OssRequestModel, OssResultModel};
+use crate::{BodyStream, ByteContent, Headers};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 // ===== Shared object shapes =====
 
-#[derive(Debug, Default, Deserialize)]
+/// The metadata of a returned object, serialized as the `<Contents>` XML
+/// element.
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct ObjectProperties {
     /// The name of the object.
-    #[serde(rename = "Key")]
+    #[serde(rename = "Key", skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
 
     /// The type of the object. Valid values: Normal, Multipart and Appendable.
-    #[serde(rename = "Type")]
+    #[serde(rename = "Type", skip_serializing_if = "Option::is_none")]
     pub obj_type: Option<String>,
 
     /// The size of the returned object. Unit: bytes.
-    #[serde(rename = "Size")]
-    pub size: i64,
+    #[serde(rename = "Size", skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
 
-    /// The entity tag (ETag). An ETag is created when an object is created to
-    /// identify the content of the object.
-    #[serde(rename = "ETag")]
+    /// The entity tag (ETag).
+    #[serde(rename = "ETag", skip_serializing_if = "Option::is_none")]
     pub etag: Option<String>,
 
     /// The time when the returned objects were last modified.
-    #[serde(rename = "LastModified", with = "option_time_rfc3339_serde")]
+    #[serde(
+        rename = "LastModified",
+        with = "option_time_rfc3339_serde",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub last_modified: Option<SystemTime>,
 
     /// The storage class of the object.
-    #[serde(rename = "StorageClass")]
+    #[serde(rename = "StorageClass", skip_serializing_if = "Option::is_none")]
     pub storage_class: Option<String>,
 
     /// The container that stores information about the bucket owner.
-    #[serde(rename = "Owner")]
+    #[serde(rename = "Owner", skip_serializing_if = "Option::is_none")]
     pub owner: Option<Owner>,
 
     /// The restoration status of the object.
-    #[serde(rename = "RestoreInfo")]
+    #[serde(rename = "RestoreInfo", skip_serializing_if = "Option::is_none")]
     pub restore_info: Option<String>,
+
+    /// The time when the storage class of the object is converted to Cold
+    /// Archive or Deep Cold Archive based on lifecycle rules.
+    #[serde(rename = "TransitionTime", skip_serializing_if = "Option::is_none")]
+    pub transition_time: Option<String>,
 }
 
 // ===== put_object =====
 
-#[derive(Default, OssRequestModel)]
+/// Request for [`Client::put_object`](crate::client::Client::put_object).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct PutObjectRequest {
     /// The name of the bucket.
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The name of the object.
-    pub key: String,
-
+    pub key: Option<String>,
+    /// Object data.
+    pub body: Option<Arc<dyn ByteContent>>,
     /// The caching behavior of the web page when the object is downloaded.
-    #[field(type = "header", rename = "Cache-Control")]
     pub cache_control: Option<String>,
-
     /// The method that is used to access the object.
-    #[field(type = "header", rename = "Content-Disposition")]
     pub content_disposition: Option<String>,
-
     /// The method that is used to encode the object.
-    #[field(type = "header", rename = "Content-Encoding")]
     pub content_encoding: Option<String>,
-
     /// The size of the data in the HTTP message body. Unit: bytes.
-    #[field(type = "header", rename = "Content-Length")]
     pub content_length: Option<u64>,
-
     /// The MD5 hash of the object that you want to upload.
-    #[field(type = "header", rename = "Content-MD5")]
     pub content_md5: Option<String>,
-
     /// A standard MIME type describing the format of the contents.
-    #[field(type = "header", rename = "Content-Type")]
     pub content_type: Option<String>,
-
     /// The expiration time of the cache in UTC.
-    #[field(type = "header", rename = "Expires")]
     pub expires: Option<String>,
-
     /// Specifies whether the object that is uploaded by calling the PutObject
     /// operation overwrites an existing object that has the same name.
     /// Valid values: true and false
-    #[field(type = "header", rename = "x-oss-forbid-overwrite")]
     pub forbid_overwrite: Option<String>,
-
     /// The encryption method on the server side when an object is created.
-    /// Valid values: AES256 and KMS
-    #[field(type = "header", rename = "x-oss-server-side-encryption")]
+    /// Valid values: AES256, KMS, SM4.
     pub server_side_encryption: Option<String>,
-
-    /// The ID of the customer master key (CMK) that is managed by Key
-    /// Management Service (KMS). This header is valid only when the
-    /// x-oss-server-side-encryption header is set to KMS.
-    #[field(type = "header", rename = "x-oss-server-side-data-encryption")]
+    /// The server-side data encryption algorithm. Valid value: SM4.
+    /// If this option is not specified, the object uses AES256 encryption.
+    /// This header is valid only when the x-oss-server-side-encryption
+    /// header is set to KMS.
     pub server_side_data_encryption: Option<String>,
-
     /// The ID of the customer master key (CMK) that is managed by Key
     /// Management Service (KMS).
-    #[field(type = "header", rename = "x-oss-server-side-encryption-key-id")]
-    pub sse_kms_key_id: Option<String>,
-
-    /// The access control list (ACL) of the object.
-    #[field(type = "header", rename = "x-oss-object-acl")]
-    pub object_acl: String,
-
-    /// The storage class of the object.
-    #[field(type = "header", rename = "x-oss-storage-class")]
-    pub storage_class: String,
-
-    /// The metadata of the object that you want to upload.
-    // #[field(type = "header", rename = "x-oss-object-meta-")]
-    // pub metadata: HashMap<String, String>, // TODO `input:"header,x-oss-meta-,usermeta"`
-
+    /// This header is valid only when the x-oss-server-side-encryption
+    /// header is set to KMS.
+    pub server_side_encryption_key_id: Option<String>,
     /// The tags that are specified for the object using a key-value pair.
     /// You can specify multiple tags for an object. Example: TagA=A&TagB=B.
-    #[field(type = "header", rename = "x-oss-tagging")]
     pub tagging: Option<String>,
-
     /// A callback parameter is a Base64-encoded string that contains multiple
     /// fields in the JSON format.
-    #[field(type = "header", rename = "x-oss-callback")]
     pub callback: Option<String>,
-
     /// Configure custom parameters by using the callback-var parameter.
-    #[field(type = "header", rename = "x-oss-callback-var")]
     pub callback_var: Option<String>,
-
     /// Specify the speed limit value. The speed limit value ranges from 245760
     /// to 838860800, with a unit of bit/s.
-    #[field(type = "header", rename = "x-oss-traffic-limit")]
     pub traffic_limit: Option<u64>,
-
-    /// Object data.
-    pub body: Option<BodyContent>, /* TODO find if rust supports Seek at
-                                    * runtime */
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
+    /// The access control list (ACL) of the object.
+    pub object_acl: Option<String>,
+    /// The storage class of the object.
+    pub storage_class: Option<String>,
+    /// User-defined metadata, serialized as `x-oss-meta-*` request headers.
+    pub metadata: HashMap<String, String>,
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, OssResultModel)]
+impl PutObjectRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+#[derive(Default)]
 pub struct PutObjectResult {
+    pub(crate) callback_result: HashMap<String, Box<dyn std::any::Any>>,
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
+
+impl PutObjectResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
     /// Content-Md5 for the uploaded object.
-    #[field(type = "header", rename = "Content-Md5")]
-    pub content_md5: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn content_md5(&self) -> &str {
+        self.headers.get("Content-MD5").unwrap_or("")
+    }
 
     /// Entity tag for the uploaded object.
-    #[field(type = "header", rename = "ETag")]
-    pub etag: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn etag(&self) -> &str {
+        self.headers.get("ETag").unwrap_or("")
+    }
 
     /// The 64-bit CRC value of the object.
     /// This value is calculated based on the ECMA-182 standard.
-    #[field(type = "header", rename = "x-oss-hash-crc64ecma")]
-    pub hash_crc64: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn hash_crc64(&self) -> &str {
+        self.headers.get("x-oss-hash-crc64ecma").unwrap_or("")
+    }
 
     /// Version of the object.
-    #[field(type = "header", rename = "x-oss-version-id")]
-    pub version_id: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn version_id(&self) -> &str {
+        self.headers.get("x-oss-version-id").unwrap_or("")
+    }
 
-    /// Callback result
-    pub callback_result: HashMap<String, Box<dyn std::any::Any>>,
-
-    /// Common result fields
-    pub common: ResultCommon,
+    /// Callback result.
+    #[inline]
+    pub fn callback_result(&self) -> &HashMap<String, Box<dyn std::any::Any>> {
+        &self.callback_result
+    }
 }
 
 // ===== get_object =====
 
-#[derive(Default, OssRequestModel)]
+/// Request for [`Client::get_object`](crate::client::Client::get_object).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct GetObjectRequest {
     /// The name of the bucket.
-    #[field(type = "header", rename = "Bucket")]
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The name of the object.
-    #[field(type = "header", rename = "Key")]
-    pub key: String,
-
+    pub key: Option<String>,
     /// If the ETag specified in the request matches the ETag value of the
     /// object, the object and 200 OK are returned. Otherwise, 412
     /// Precondition Failed is returned.
-    #[field(type = "header", rename = "If-Match")]
     pub if_match: Option<String>,
-
     /// If the ETag specified in the request does not match the ETag value of
     /// the object, the object and 200 OK are returned. Otherwise, 304 Not
     /// Modified is returned.
-    #[field(type = "header", rename = "If-None-Match")]
     pub if_none_match: Option<String>,
-
     /// If the time specified in this header is earlier than the object modified
     /// time or is invalid, the object and 200 OK are returned. Otherwise,
     /// 304 Not Modified is returned. The time must be in GMT. Example: Fri,
     /// 13 Nov 2015 14:47:53 GMT.
-    #[field(type = "header", rename = "If-Modified-Since")]
     pub if_modified_since: Option<String>,
-
     /// If the time specified in this header is the same as or later than the
     /// object modified time, the object and 200 OK are returned. Otherwise,
     /// 412 Precondition Failed is returned. The time must be in GMT.
     /// Example: Fri, 13 Nov 2015 14:47:53 GMT.
-    #[field(type = "header", rename = "If-Unmodified-Since")]
     pub if_unmodified_since: Option<String>,
-
     /// The content range of the object to be returned.
     /// If the value of Range is valid, the total size of the object and the
     /// content range are returned. For example, `Range: bytes=0-9`
@@ -221,104 +257,154 @@ pub struct GetObjectRequest {
     /// However, if the value of Range is invalid, the entire object is
     /// returned, and the response does not include the Content-Range
     /// parameter.
-    #[field(type = "header", rename = "Range")]
     pub range: Option<String>,
-
     /// Specify standard behaviors to download data by range
     /// If the value is "standard", the download behavior is modified when the
     /// specified range is not within the valid range. For an object whose
     /// size is 1,000 bytes:
     /// 1) If you set Range: bytes to 500-2000, the value at the end of the
     ///    range is invalid.
-    /// In this case, OSS returns HTTP status code 206 and the data that is
-    /// within the range of byte 500 to byte 999.
+    ///    In this case, OSS returns HTTP status code 206 and the data that is
+    ///    within the range of byte 500 to byte 999.
     /// 2) If you set Range: bytes to 1000-2000, the value at the start of the
     ///    range is invalid.
-    /// In this case, OSS returns HTTP status code 416 and the InvalidRange
-    /// error code.
-    #[field(type = "header", rename = "x-oss-range-behavior")]
+    ///    In this case, OSS returns HTTP status code 416 and the InvalidRange
+    ///    error code.
     pub range_behavior: Option<String>,
-
-    /// The cache-control header to be returned in the response.
-    #[field(type = "query", rename = "response-cache-control")]
-    pub response_cache_control: Option<String>,
-
-    /// The content-disposition header to be returned in the response.
-    #[field(type = "query", rename = "response-content-disposition")]
-    pub response_content_disposition: Option<String>,
-
-    /// The content-encoding header to be returned in the response.
-    #[field(type = "query", rename = "response-content-encoding")]
-    pub response_content_encoding: Option<String>,
-
-    /// The content-language header to be returned in the response.
-    #[field(type = "query", rename = "response-content-language")]
-    pub response_content_language: Option<String>,
-
-    /// The content-type header to be returned in the response.
-    #[field(type = "query", rename = "response-content-type")]
-    pub response_content_type: Option<String>,
-
-    /// The expires header to be returned in the response.
-    #[field(type = "query", rename = "response-expires")]
-    pub response_expires: Option<String>,
-
-    /// VersionId used to reference a specific version of the object.
-    #[field(type = "query", rename = "versionId")]
-    pub version_id: Option<String>,
-
     /// Specify the speed limit value. The speed limit value ranges from 245760
     /// to 838860800, with a unit of bit/s.
-    #[field(type = "header", rename = "x-oss-traffic-limit")]
     pub traffic_limit: Option<u64>,
-
+    /// The cache-control header to be returned in the response.
+    pub response_cache_control: Option<String>,
+    /// The content-disposition header to be returned in the response.
+    pub response_content_disposition: Option<String>,
+    /// The content-encoding header to be returned in the response.
+    pub response_content_encoding: Option<String>,
+    /// The content-language header to be returned in the response.
+    pub response_content_language: Option<String>,
+    /// The content-type header to be returned in the response.
+    pub response_content_type: Option<String>,
+    /// The expires header to be returned in the response.
+    pub response_expires: Option<String>,
+    /// VersionId used to reference a specific version of the object.
+    pub version_id: Option<String>,
     /// Image processing parameters
-    #[field(type = "query", rename = "x-oss-process")]
     pub process: Option<String>,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Default, OssResultModel)]
+impl GetObjectRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+#[derive(Default)]
 pub struct GetObjectResult {
-    /// Size of the body in bytes. -1 indicates that the Content-Length does not
-    /// exist.
-    #[field(type = "header", rename = "Content-Length")]
-    pub content_length: Option<u64>,
+    pub(crate) body: Option<BodyStream>,
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
+
+impl GetObjectResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// Size of the body in bytes.
+    ///
+    /// Returns -1 when the server did not return this value.
+    #[inline]
+    pub fn content_length(&self) -> i64 {
+        self.headers.as_i64_or("Content-Length", -1)
+    }
 
     /// The portion of the object returned in the response.
-    #[field(type = "header", rename = "Content-Range")]
-    pub content_range: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn content_range(&self) -> &str {
+        self.headers.get("Content-Range").unwrap_or("")
+    }
 
     /// A standard MIME type describing the format of the object data.
-    #[field(type = "header", rename = "Content-Type")]
-    pub content_type: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn content_type(&self) -> &str {
+        self.headers.get("Content-Type").unwrap_or("")
+    }
 
     /// The entity tag (ETag). An ETag is created when an object is created to
     /// identify the content of the object.
-    #[field(type = "header", rename = "ETag")]
-    pub etag: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn etag(&self) -> &str {
+        self.headers.get("ETag").unwrap_or("")
+    }
 
     /// The time when the returned objects were last modified.
-    #[field(type = "header", rename = "Last-Modified")]
-    pub last_modified: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn last_modified(&self) -> &str {
+        self.headers.get("Last-Modified").unwrap_or("")
+    }
 
     /// The storage class of the object.
-    #[field(type = "header", rename = "x-oss-storage-class")]
-    pub storage_class: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn storage_class(&self) -> &str {
+        self.headers.get("x-oss-storage-class").unwrap_or("")
+    }
 
     /// Content-Md5 for the uploaded object.
-    #[field(type = "header", rename = "Content-MD5")]
-    pub content_md5: Option<String>,
-
-    /// A map of metadata to store with the object.
-    // #[field(type = "header", rename = "x-oss-meta-")]
-    // pub metadata: HashMap<String, String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn content_md5(&self) -> &str {
+        self.headers.get("Content-MD5").unwrap_or("")
+    }
 
     /// If the requested object is encrypted by using a server-side encryption
     /// algorithm based on entropy encoding, OSS automatically decrypts the
@@ -326,33 +412,63 @@ pub struct GetObjectResult {
     /// request. The x-oss-server-side-encryption header is included in the
     /// response to indicate the encryption algorithm used to encrypt the
     /// object on the server.
-    #[field(type = "header", rename = "x-oss-server-side-encryption")]
-    pub server_side_encryption: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn server_side_encryption(&self) -> &str {
+        self.headers
+            .get("x-oss-server-side-encryption")
+            .unwrap_or("")
+    }
 
     /// The ID of the customer master key (CMK) that is managed by Key
     /// Management Service (KMS).
-    #[field(type = "header", rename = "x-oss-server-side-data-encryption")]
-    pub server_side_data_encryption: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn server_side_data_encryption(&self) -> &str {
+        self.headers
+            .get("x-oss-server-side-data-encryption")
+            .unwrap_or("")
+    }
 
     /// The ID of the customer master key (CMK) that is managed by Key
     /// Management Service (KMS).
-    #[field(type = "header", rename = "x-oss-server-side-encryption-key-id")]
-    pub sse_kms_key_id: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn sse_kms_key_id(&self) -> &str {
+        self.headers
+            .get("x-oss-server-side-encryption-key-id")
+            .unwrap_or("")
+    }
 
     /// The type of the object.
-    #[field(type = "header", rename = "x-oss-object-type")]
-    pub object_type: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn object_type(&self) -> &str {
+        self.headers.get("x-oss-object-type").unwrap_or("")
+    }
 
     /// The position for the next append operation.
     /// If the type of the object is Appendable, this header is included in the
     /// response.
-    #[field(type = "header", rename = "x-oss-next-append-position")]
-    pub next_append_position: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn next_append_position(&self) -> &str {
+        self.headers.get("x-oss-next-append-position").unwrap_or("")
+    }
 
     /// The 64-bit CRC value of the object.
     /// This value is calculated based on the ECMA-182 standard.
-    #[field(type = "header", rename = "x-oss-hash-crc64ecma")]
-    pub hash_crc64: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn hash_crc64(&self) -> &str {
+        self.headers.get("x-oss-hash-crc64ecma").unwrap_or("")
+    }
 
     /// The lifecycle information about the object.
     /// If lifecycle rules are configured for the object, this header is
@@ -360,72 +476,70 @@ pub struct GetObjectResult {
     /// parameters: expiry-date that indicates the expiration time of the
     /// object, and rule-id that indicates the ID of the matched lifecycle
     /// rule.
-    #[field(type = "header", rename = "x-oss-expiration")]
-    pub expiration: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn expiration(&self) -> &str {
+        self.headers.get("x-oss-expiration").unwrap_or("")
+    }
 
     /// The status of the object when you restore an object.
     /// If the storage class of the bucket is Archive and a RestoreObject
     /// request is submitted,
-    #[field(type = "header", rename = "x-oss-restore")]
-    pub restore: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn restore(&self) -> &str {
+        self.headers.get("x-oss-restore").unwrap_or("")
+    }
 
     /// The result of an event notification that is triggered for the object.
-    #[field(type = "header", rename = "x-oss-process-status")]
-    pub process_status: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn process_status(&self) -> &str {
+        self.headers.get("x-oss-process-status").unwrap_or("")
+    }
 
     /// The number of tags added to the object.
     /// This header is included in the response only when you have read
     /// permissions on tags.
-    #[field(type = "header", rename = "x-oss-tagging-count")]
-    pub tagging_count: Option<u32>,
+    ///
+    /// Returns -1 when the server did not return this value.
+    #[inline]
+    pub fn tagging_count(&self) -> i32 {
+        self.headers.as_i32_or("x-oss-tagging-count", -1)
+    }
 
     /// Specifies whether the object retrieved was (true) or was not (false) a
     /// Delete Marker.
-    #[field(type = "header", rename = "x-oss-delete-marker")]
-    pub delete_marker: Option<bool>,
+    ///
+    /// Returns `false` when the server did not return this value.
+    #[inline]
+    pub fn delete_marker(&self) -> bool {
+        self.headers.as_bool_or("x-oss-delete-marker", false)
+    }
 
     /// Version of the object.
-    #[field(type = "header", rename = "x-oss-version-id")]
-    pub version_id: Option<String>,
-
-    /// Object data.
-    pub body: Option<BodyStream>,
-
-    pub common: ResultCommon,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn version_id(&self) -> &str {
+        self.headers.get("x-oss-version-id").unwrap_or("")
+    }
 }
 
 impl std::fmt::Debug for GetObjectResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Header-backed values are already visible through `headers`.
         f.debug_struct("GetObjectResult")
-            .field("content_length", &self.content_length)
-            .field("content_range", &self.content_range)
-            .field("content_type", &self.content_type)
-            .field("etag", &self.etag)
-            .field("last_modified", &self.last_modified)
-            .field("storage_class", &self.storage_class)
-            .field("content_md5", &self.content_md5)
-            .field("server_side_encryption", &self.server_side_encryption)
-            .field(
-                "server_side_data_encryption",
-                &self.server_side_data_encryption,
-            )
-            .field("sse_kms_key_id", &self.sse_kms_key_id)
-            .field("object_type", &self.object_type)
-            .field("next_append_position", &self.next_append_position)
-            .field("hash_crc64", &self.hash_crc64)
-            .field("expiration", &self.expiration)
-            .field("restore", &self.restore)
-            .field("process_status", &self.process_status)
-            .field("tagging_count", &self.tagging_count)
-            .field("delete_marker", &self.delete_marker)
-            .field("version_id", &self.version_id)
-            .field("body_stream", &"<stream>") // Don't print the stream itself
-            .field("common", &self.common)
+            .field("body_stream", &"<stream>")
+            .field("status", &self.status)
+            .field("headers", &self.headers)
             .finish()
     }
 }
 
-// Implement BodyDataReader for GetObjectResult
 impl crate::client::BodyDataReader for GetObjectResult {
     fn take_body(&mut self) -> Option<crate::client::BodyStream> {
         self.body.take()
@@ -438,81 +552,143 @@ impl crate::client::BodyDataReader for GetObjectResult {
 
 // ===== head_object =====
 
-#[derive(Debug, Default, OssRequestModel)]
+/// Request for [`Client::head_object`](crate::client::Client::head_object).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct HeadObjectRequest {
     /// The name of the bucket.
-    #[field(type = "header", rename = "Bucket")]
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The name of the object.
-    #[field(type = "header", rename = "Key")]
-    pub key: String,
-
+    pub key: Option<String>,
     /// If the ETag specified in the request matches the ETag value of the
     /// object, the object and 200 OK are returned. Otherwise, 412
     /// Precondition Failed is returned.
-    #[field(type = "header", rename = "If-Match")]
     pub if_match: Option<String>,
-
     /// If the ETag specified in the request does not match the ETag value of
     /// the object, the object and 200 OK are returned. Otherwise, 304 Not
     /// Modified is returned.
-    #[field(type = "header", rename = "If-None-Match")]
     pub if_none_match: Option<String>,
-
     /// If the time specified in this header is earlier than the object modified
     /// time or is invalid, the object and 200 OK are returned. Otherwise,
     /// 304 Not Modified is returned. The time must be in GMT. Example: Fri,
     /// 13 Nov 2015 14:47:53 GMT.
-    #[field(type = "header", rename = "If-Modified-Since")]
     pub if_modified_since: Option<String>,
-
     /// If the time specified in this header is the same as or later than the
     /// object modified time, the object and 200 OK are returned. Otherwise,
     /// 412 Precondition Failed is returned. The time must be in GMT.
     /// Example: Fri, 13 Nov 2015 14:47:53 GMT.
-    #[field(type = "header", rename = "If-Unmodified-Since")]
     pub if_unmodified_since: Option<String>,
-
     /// VersionId used to reference a specific version of the object.
-    #[field(type = "query", rename = "versionId")]
     pub version_id: Option<String>,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, OssResultModel)]
+impl HeadObjectRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+#[derive(Debug, Default)]
 pub struct HeadObjectResult {
-    /// Size of the body in bytes. -1 indicates that the Content-Length does not
-    /// exist.
-    #[field(type = "header", rename = "Content-Length")]
-    pub content_length: Option<u64>,
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
+
+impl HeadObjectResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// Size of the body in bytes.
+    ///
+    /// Returns -1 when the server did not return this value.
+    #[inline]
+    pub fn content_length(&self) -> i64 {
+        self.headers.as_i64_or("Content-Length", -1)
+    }
 
     /// A standard MIME type describing the format of the object data.
-    #[field(type = "header", rename = "Content-Type")]
-    pub content_type: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn content_type(&self) -> &str {
+        self.headers.get("Content-Type").unwrap_or("")
+    }
 
     /// The entity tag (ETag). An ETag is created when an object is created to
     /// identify the content of the object.
-    #[field(type = "header", rename = "ETag")]
-    pub etag: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn etag(&self) -> &str {
+        self.headers.get("ETag").unwrap_or("")
+    }
 
     /// The time when the returned objects were last modified.
-    #[field(type = "header", rename = "Last-Modified")]
-    pub last_modified: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn last_modified(&self) -> &str {
+        self.headers.get("Last-Modified").unwrap_or("")
+    }
 
     /// The storage class of the object.
-    #[field(type = "header", rename = "x-oss-storage-class")]
-    pub storage_class: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn storage_class(&self) -> &str {
+        self.headers.get("x-oss-storage-class").unwrap_or("")
+    }
 
     /// Content-Md5 for the uploaded object.
-    #[field(type = "header", rename = "Content-MD5")]
-    pub content_md5: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn content_md5(&self) -> &str {
+        self.headers.get("Content-MD5").unwrap_or("")
+    }
 
     /// If the requested object is encrypted by using a server-side encryption
     /// algorithm based on entropy encoding, OSS automatically decrypts the
@@ -520,33 +696,63 @@ pub struct HeadObjectResult {
     /// request. The x-oss-server-side-encryption header is included in the
     /// response to indicate the encryption algorithm used to encrypt the
     /// object on the server.
-    #[field(type = "header", rename = "x-oss-server-side-encryption")]
-    pub server_side_encryption: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn server_side_encryption(&self) -> &str {
+        self.headers
+            .get("x-oss-server-side-encryption")
+            .unwrap_or("")
+    }
 
     /// The ID of the customer master key (CMK) that is managed by Key
     /// Management Service (KMS).
-    #[field(type = "header", rename = "x-oss-server-side-data-encryption")]
-    pub server_side_data_encryption: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn server_side_data_encryption(&self) -> &str {
+        self.headers
+            .get("x-oss-server-side-data-encryption")
+            .unwrap_or("")
+    }
 
     /// The ID of the customer master key (CMK) that is managed by Key
     /// Management Service (KMS).
-    #[field(type = "header", rename = "x-oss-server-side-encryption-key-id")]
-    pub sse_kms_key_id: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn sse_kms_key_id(&self) -> &str {
+        self.headers
+            .get("x-oss-server-side-encryption-key-id")
+            .unwrap_or("")
+    }
 
     /// The type of the object.
-    #[field(type = "header", rename = "x-oss-object-type")]
-    pub object_type: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn object_type(&self) -> &str {
+        self.headers.get("x-oss-object-type").unwrap_or("")
+    }
 
     /// The position for the next append operation.
     /// If the type of the object is Appendable, this header is included in the
     /// response.
-    #[field(type = "header", rename = "x-oss-next-append-position")]
-    pub next_append_position: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn next_append_position(&self) -> &str {
+        self.headers.get("x-oss-next-append-position").unwrap_or("")
+    }
 
     /// The 64-bit CRC value of the object.
     /// This value is calculated based on the ECMA-182 standard.
-    #[field(type = "header", rename = "x-oss-hash-crc64ecma")]
-    pub hash_crc64: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn hash_crc64(&self) -> &str {
+        self.headers.get("x-oss-hash-crc64ecma").unwrap_or("")
+    }
 
     /// The lifecycle information about the object.
     /// If lifecycle rules are configured for the object, this header is
@@ -554,295 +760,495 @@ pub struct HeadObjectResult {
     /// parameters: expiry-date that indicates the expiration time of the
     /// object, and rule-id that indicates the ID of the matched lifecycle
     /// rule.
-    #[field(type = "header", rename = "x-oss-expiration")]
-    pub expiration: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn expiration(&self) -> &str {
+        self.headers.get("x-oss-expiration").unwrap_or("")
+    }
 
     /// The status of the object when you restore an object.
     /// If the storage class of the bucket is Archive and a RestoreObject
     /// request is submitted,
-    #[field(type = "header", rename = "x-oss-restore")]
-    pub restore: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn restore(&self) -> &str {
+        self.headers.get("x-oss-restore").unwrap_or("")
+    }
 
     /// The result of an event notification that is triggered for the object.
-    #[field(type = "header", rename = "x-oss-process-status")]
-    pub process_status: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn process_status(&self) -> &str {
+        self.headers.get("x-oss-process-status").unwrap_or("")
+    }
 
     /// The number of tags added to the object.
     /// This header is included in the response only when you have read
     /// permissions on tags.
-    #[field(type = "header", rename = "x-oss-tagging-count")]
-    pub tagging_count: Option<u32>,
+    ///
+    /// Returns -1 when the server did not return this value.
+    #[inline]
+    pub fn tagging_count(&self) -> i32 {
+        self.headers.as_i32_or("x-oss-tagging-count", -1)
+    }
 
     /// Specifies whether the object retrieved was (true) or was not (false) a
     /// Delete Marker.
-    #[field(type = "header", rename = "x-oss-delete-marker")]
-    pub delete_marker: Option<bool>,
-
-    /// Version of the object.
-    #[field(type = "header", rename = "x-oss-version-id")]
-    pub version_id: Option<String>,
-
-    /// The time when the object was sealed.
-    #[field(type = "header", rename = "x-oss-sealed-time")]
-    pub sealed_time: Option<String>,
-
-    /// The time when the object was transitioned.
-    #[field(type = "header", rename = "x-oss-transition-time")]
-    pub transition_time: Option<String>,
-
-    /// The last access time of the object.
-    #[field(type = "header", rename = "x-oss-last-access-time")]
-    pub last_access_time: Option<String>,
-
-    pub common: ResultCommon,
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_head_object_request_creation() {
-        let request = HeadObjectRequest {
-            bucket: "test-bucket".to_string(),
-            key: "test-key".to_string(),
-            if_match: Some("test-etag".to_string()),
-            ..Default::default()
-        };
-
-        assert_eq!(request.bucket, "test-bucket");
-        assert_eq!(request.key, "test-key");
-        assert_eq!(request.if_match, Some("test-etag".to_string()));
+    ///
+    /// Returns `false` when the server did not return this value.
+    #[inline]
+    pub fn delete_marker(&self) -> bool {
+        self.headers.as_bool_or("x-oss-delete-marker", false)
     }
 
-    #[test]
-    fn test_head_object_result_creation() {
-        let result = HeadObjectResult {
-            content_length: Some(1024),
-            content_type: Some("text/plain".to_string()),
-            etag: Some("\"test-etag\"".to_string()),
-            ..Default::default()
-        };
+    /// Version of the object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn version_id(&self) -> &str {
+        self.headers.get("x-oss-version-id").unwrap_or("")
+    }
 
-        assert_eq!(result.content_length, Some(1024));
-        assert_eq!(result.content_type, Some("text/plain".to_string()));
-        assert_eq!(result.etag, Some("\"test-etag\"".to_string()));
+    /// The time when the object was sealed.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn sealed_time(&self) -> &str {
+        self.headers.get("x-oss-sealed-time").unwrap_or("")
+    }
+
+    /// The time when the object was transitioned.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn transition_time(&self) -> &str {
+        self.headers.get("x-oss-transition-time").unwrap_or("")
+    }
+
+    /// The last access time of the object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn last_access_time(&self) -> &str {
+        self.headers.get("x-oss-last-access-time").unwrap_or("")
     }
 }
 
 // ===== delete_object =====
 
-#[derive(Debug, Default, OssRequestModel)]
+/// Request for [`Client::delete_object`](crate::client::Client::delete_object).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct DeleteObjectRequest {
     /// The name of the bucket.
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The name of the object to delete.
-    pub key: String,
-
+    pub key: Option<String>,
     /// VersionId used to reference a specific version of the object.
     /// Used to permanently delete a specific version of an object in a versioned bucket.
-    #[field(type = "query", rename = "versionId")]
     pub version_id: Option<String>,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
-    /// Common request fields
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, OssResultModel)]
+impl DeleteObjectRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+#[derive(Debug, Default)]
 pub struct DeleteObjectResult {
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
+
+impl DeleteObjectResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
     /// Indicates whether the object was a delete marker.
     /// Returns true if the object was a delete marker.
-    #[field(type = "header", rename = "x-oss-delete-marker")]
-    pub delete_marker: Option<bool>,
+    ///
+    /// Returns `false` when the server did not return this value.
+    #[inline]
+    pub fn delete_marker(&self) -> bool {
+        self.headers.as_bool_or("x-oss-delete-marker", false)
+    }
 
     /// The version ID of the object that was deleted or the version ID of the
     /// delete marker that was created.
-    #[field(type = "header", rename = "x-oss-version-id")]
-    pub version_id: Option<String>,
-
-    /// Common result fields
-    pub common: ResultCommon,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn version_id(&self) -> &str {
+        self.headers.get("x-oss-version-id").unwrap_or("")
+    }
 }
 
 // ===== copy_object =====
 
-#[derive(Debug, Default, OssRequestModel)]
+/// Request for [`Client::copy_object`](crate::client::Client::copy_object).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct CopyObjectRequest {
     /// The name of the bucket.
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The name of the object.
-    pub key: String,
-
-    /// The source of the copy operation in the format `/SourceBucketName/SourceObjectName`
-    /// or `/SourceBucketName/SourceObjectName?versionId=xxx` to specify a version.
-    #[field(type = "header", rename = "x-oss-copy-source")]
-    pub copy_source: String,
-
+    pub key: Option<String>,
     /// Specifies whether to overwrite the target object if it already exists.
     /// Valid values: true and false
-    #[field(type = "header", rename = "x-oss-forbid-overwrite")]
     pub forbid_overwrite: Option<String>,
-
     /// Specifies the ETag value to match against the source object.
-    #[field(type = "header", rename = "x-oss-copy-source-if-match")]
     pub copy_source_if_match: Option<String>,
-
     /// Specifies the ETag value to match against the source object (should not match).
-    #[field(type = "header", rename = "x-oss-copy-source-if-none-match")]
     pub copy_source_if_none_match: Option<String>,
-
     /// Specifies the time to compare with the modification time of the source object.
-    /// If the source object was modified after this time, the copy operation proceeds.
-    #[field(type = "header", rename = "x-oss-copy-source-if-unmodified-since")]
+    /// If the source object has not been modified since this time, the copy operation proceeds.
     pub copy_source_if_unmodified_since: Option<String>,
-
     /// Specifies the time to compare with the modification time of the source object.
-    /// If the source object was modified before this time, the copy operation proceeds.
-    #[field(type = "header", rename = "x-oss-copy-source-if-modified-since")]
+    /// If the source object has been modified since this time, the copy operation proceeds.
     pub copy_source_if_modified_since: Option<String>,
-
     /// Specifies how to handle metadata during the copy operation.
     /// Valid values: COPY (default) and REPLACE
-    #[field(type = "header", rename = "x-oss-metadata-directive")]
     pub metadata_directive: Option<String>,
-
     /// The encryption method on the server side when the target object is created.
-    #[field(type = "header", rename = "x-oss-server-side-encryption")]
+    /// Valid values: AES256, KMS, SM4.
     pub server_side_encryption: Option<String>,
-
-    /// The ID of the customer master key (CMK) that is managed by KMS.
-    #[field(type = "header", rename = "x-oss-server-side-encryption-key-id")]
+    /// The ID of the customer master key (CMK) that is managed by Key
+    /// Management Service (KMS).
+    /// This header is valid only when the x-oss-server-side-encryption
+    /// header is set to KMS.
     pub server_side_encryption_key_id: Option<String>,
-
     /// The access control list (ACL) of the target object.
-    #[field(type = "header", rename = "x-oss-object-acl")]
     pub object_acl: Option<String>,
-
     /// The storage class of the target object.
-    #[field(type = "header", rename = "x-oss-storage-class")]
     pub storage_class: Option<String>,
-
     /// The tags that are specified for the target object using a key-value pair.
-    #[field(type = "header", rename = "x-oss-tagging")]
     pub tagging: Option<String>,
-
     /// Specifies how to handle object tagging during the copy operation.
-    #[field(type = "header", rename = "x-oss-tagging-directive")]
     pub tagging_directive: Option<String>,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
-    /// Common request fields
+    /// The name of the source bucket. When empty, the destination `bucket` is
+    /// used as the source bucket.
+    pub source_bucket: Option<String>,
+    /// The name of the source object. Required; URL-encoded into the
+    /// `x-oss-copy-source` header.
+    pub source_key: Option<String>,
+    /// The version ID of the source object. When set, appended to the
+    /// `x-oss-copy-source` header as `?versionId=...`.
+    pub source_version_id: Option<String>,
+    /// User-defined metadata for the target object, serialized as `x-oss-meta-*`
+    /// request headers. Honored when `metadata_directive` is `REPLACE`.
+    pub metadata: HashMap<String, String>,
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-// Main result structure for API
-#[derive(Debug, Default, OssResultModel)]
-pub struct CopyObjectResult {
-    /// The ETag of the copied object
-    #[field(type = "header", rename = "ETag")]
-    pub etag: Option<String>,
+impl CopyObjectRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
 
-    /// The last modified time of the copied object
-    #[field(type = "header", rename = "LastModified")]
-    pub last_modified: Option<String>,
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
 
-    /// The version ID of the copied object
-    #[field(type = "header", rename = "x-oss-version-id")]
-    pub version_id: Option<String>,
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
 
-    /// The version ID of the source object that was copied
-    #[field(type = "header", rename = "x-oss-copy-source-version-id")]
-    pub copy_source_version_id: Option<String>,
-
-    /// The 64-bit CRC value of the object
-    #[field(type = "header", rename = "x-oss-hash-crc64ecma")]
-    pub hash_crc64: Option<String>,
-
-    /// Common result fields
-    pub common: ResultCommon,
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
 }
 
-/// Struct to parse the XML response
-#[derive(Debug, Deserialize, Default)]
+/// The result for the CopyObject operation.
+///
+/// Values are evaluated lazily: `etag`/`last_modified` prefer the parsed XML
+/// body and fall back to the response headers; the remaining getters read the
+/// headers directly. Every getter returns a default when the value is absent.
+#[derive(Debug, Default)]
+pub struct CopyObjectResult {
+    /// The parsed `<CopyObjectResult>` XML body, or `None` when the response
+    /// carries no (parseable) body.
+    pub(crate) xml_body: Option<CopyObjectResultXml>,
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
+
+impl CopyObjectResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The ETag of the copied object.
+    ///
+    /// Prefers the XML body value, falls back to the `ETag` header.
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn etag(&self) -> &str {
+        self.xml_body
+            .as_ref()
+            .and_then(|x| x.etag.as_deref())
+            .unwrap_or_else(|| self.headers.get("ETag").unwrap_or(""))
+    }
+
+    /// The last modified time of the copied object.
+    ///
+    /// Prefers the XML body value, falls back to the `LastModified` header.
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn last_modified(&self) -> &str {
+        self.xml_body
+            .as_ref()
+            .and_then(|x| x.last_modified.as_deref())
+            .unwrap_or_else(|| self.headers.get("LastModified").unwrap_or(""))
+    }
+
+    /// The version ID of the copied object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn version_id(&self) -> &str {
+        self.headers.get("x-oss-version-id").unwrap_or("")
+    }
+
+    /// The version ID of the source object that was copied.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn copy_source_version_id(&self) -> &str {
+        self.headers
+            .get("x-oss-copy-source-version-id")
+            .unwrap_or("")
+    }
+
+    /// The 64-bit CRC value of the object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn hash_crc64(&self) -> &str {
+        self.headers.get("x-oss-hash-crc64ecma").unwrap_or("")
+    }
+}
+
+/// The XML wire-format body (`<CopyObjectResult>`) of the CopyObject response.
+///
+/// Used only by the transform layer; read the parsed values through
+/// [`CopyObjectResult`].
+#[derive(Debug, Serialize, Deserialize, Default)]
 #[serde(rename = "CopyObjectResult")]
-pub struct CopyObjectResultBody {
-    #[serde(rename = "ETag")]
+pub struct CopyObjectResultXml {
+    /// The entity tag (ETag) of the destination object.
+    #[serde(rename = "ETag", skip_serializing_if = "Option::is_none")]
     pub etag: Option<String>,
 
-    #[serde(rename = "LastModified")]
+    /// The time when the destination object was last modified.
+    #[serde(rename = "LastModified", skip_serializing_if = "Option::is_none")]
     pub last_modified: Option<String>,
 }
 
 // ===== delete_multiple_objects =====
 
-#[derive(Debug, Default, Serialize, OssRequestModel)]
+/// Request for [`Client::delete_multiple_objects`](crate::client::Client::delete_multiple_objects).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct DeleteMultipleObjectsRequest {
     /// The name of the bucket.
-    #[serde(skip)]
-    pub bucket: String,
-
+    pub bucket: Option<String>,
+    /// The delete configuration carried in the `<Delete>` XML request body:
+    /// the objects to delete and the quiet return mode.
+    pub delete: Option<Delete>,
     /// The encoding type of the object names in the response. Valid value: url
-    #[serde(skip)]
-    #[field(type = "query", rename = "encoding-type")]
     pub encoding_type: Option<String>,
-
-    /// The size of the data in the HTTP message body. Unit: bytes.
-    #[serde(skip)]
-    #[field(type = "header", rename = "Content-Length")]
-    pub content_length: Option<u64>,
-
-    /// The container that stores information about you want to delete objects.
-    #[serde(rename = "Object")]
-    pub objects: Vec<DeleteObject>,
-
-    /// Specifies whether to enable the Quiet return mode.
-    /// The DeleteMultipleObjects operation provides the following return modes:
-    /// Valid value: true, false
-    #[serde(rename = "Quiet")]
-    pub quiet: bool,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
-    #[serde(skip)]
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, Deserialize, OssResultModel)]
-pub struct DeleteMultipleObjectsResult {
+impl DeleteMultipleObjectsRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The XML wire-format body of the DeleteMultipleObjects response.
+///
+/// Used only by the transform layer for deserialization; read the parsed
+/// values through [`DeleteMultipleObjectsResult`].
+#[derive(Debug, Default, Deserialize)]
+pub struct DeleteMultipleObjectsResultXml {
     /// The container that stores information about the deleted objects.
-    #[serde(rename = "Deleted")]
+    #[serde(rename = "Deleted", default)]
     pub deleted_objects: Vec<DeleteInfo>,
 
     /// The encoding type of the name of the deleted object in the response.
-    /// If encoding-type is specified in the request, the object name is encoded
-    /// in the returned result.
     #[serde(rename = "EncodingType")]
     pub encoding_type: Option<String>,
-
-    #[serde(skip)]
-    pub common: ResultCommon,
 }
 
+/// The result for the DeleteMultipleObjects operation.
+///
+/// The getters collapse a missing value to `""`.
+#[derive(Debug, Default)]
+pub struct DeleteMultipleObjectsResult {
+    /// The container that stores information about the deleted objects.
+    pub(crate) deleted_objects: Vec<DeleteInfo>,
+
+    /// The encoding type of the name of the deleted object in the response.
+    pub(crate) encoding_type: Option<String>,
+
+    pub(crate) status: i32,
+
+    pub(crate) headers: Headers,
+}
+
+impl DeleteMultipleObjectsResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The container that stores information about the deleted objects.
+    #[inline]
+    pub fn deleted_objects(&self) -> &Vec<DeleteInfo> {
+        &self.deleted_objects
+    }
+
+    /// The encoding type of the name of the deleted object in the response, or
+    /// `""` when the server did not return one.
+    #[inline]
+    pub fn encoding_type(&self) -> &str {
+        self.encoding_type.as_deref().unwrap_or("")
+    }
+}
+
+/// The `<Delete>` request body of [`DeleteMultipleObjectsRequest`], nesting the
+/// object list and quiet mode.
 #[derive(Debug, Default, Serialize)]
-pub struct DeleteObject {
+pub struct Delete {
+    /// The objects to delete.
+    #[serde(rename = "Object")]
+    pub objects: Vec<ObjectIdentifier>,
+    /// Whether to enable the quiet return mode. Valid values: true, false.
+    #[serde(rename = "Quiet", skip_serializing_if = "Option::is_none")]
+    pub quiet: Option<bool>,
+}
+
+/// Identifies an object to delete (the `<Object>` element of [`Delete`]).
+#[derive(Debug, Default, Serialize)]
+pub struct ObjectIdentifier {
     /// The name of the object.
-    // quick-xml already escapes text content; pre-escaping here would
-    // double-escape special characters in object keys.
     #[serde(rename = "Key")]
     pub key: String,
 
@@ -851,71 +1257,156 @@ pub struct DeleteObject {
     pub version_id: Option<String>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+/// The information about a deleted object, serialized as the `<Deleted>` XML
+/// element.
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct DeleteInfo {
     /// The name of the object.
-    #[serde(rename = "Key")]
-    pub key: String,
+    #[serde(rename = "Key", skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 
     /// The version ID of the source object.
-    #[serde(rename = "VersionId")]
+    #[serde(rename = "VersionId", skip_serializing_if = "Option::is_none")]
     pub version_id: Option<String>,
 
     /// Indicates whether the deleted version is a delete marker.
-    #[serde(rename = "DeleteMarker")]
+    #[serde(rename = "DeleteMarker", skip_serializing_if = "Option::is_none")]
     pub delete_marker: Option<bool>,
 
     /// The version ID of the delete marker.
-    #[serde(rename = "DeleteMarkerVersionId")]
+    #[serde(
+        rename = "DeleteMarkerVersionId",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub delete_marker_version_id: Option<String>,
 }
 
 // ===== get_object_meta =====
 
-#[derive(Debug, Default, OssRequestModel)]
+/// Request for [`Client::get_object_meta`](crate::client::Client::get_object_meta).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct GetObjectMetaRequest {
     /// The name of the bucket.
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The name of the object.
-    pub key: String,
-
+    pub key: Option<String>,
     /// The version ID of the source object.
-    #[field(type = "query", rename = "versionId")]
     pub version_id: Option<String>,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, Deserialize, OssResultModel)]
+impl GetObjectMetaRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+#[derive(Debug, Default)]
 pub struct GetObjectMetaResult {
-    #[field(type = "header", rename = "Content-Length")]
-    pub content_length: Option<u64>,
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
 
-    #[field(type = "header", rename = "ETag")]
-    pub etag: Option<String>,
+impl GetObjectMetaResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
 
-    #[field(type = "header", rename = "x-oss-transition-time")]
-    pub x_oss_transition_time: Option<String>,
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
 
-    #[field(type = "header", rename = "x-oss-last-access-time")]
-    pub x_oss_last_access_time: Option<String>,
+    /// Size of the object body in bytes.
+    ///
+    /// Returns -1 when the server did not return this value.
+    #[inline]
+    pub fn content_length(&self) -> i64 {
+        self.headers.as_i64_or("Content-Length", -1)
+    }
 
-    #[field(type = "header", rename = "Last-Modified")]
-    pub last_modified: Option<String>,
+    /// The entity tag (ETag) of the object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn etag(&self) -> &str {
+        self.headers.get("ETag").unwrap_or("")
+    }
 
-    #[field(type = "header", rename = "x-oss-sealed-time")]
-    pub x_oss_sealed_time: Option<String>,
+    /// The time when the object was transitioned.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn x_oss_transition_time(&self) -> &str {
+        self.headers.get("x-oss-transition-time").unwrap_or("")
+    }
+
+    /// The last access time of the object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn x_oss_last_access_time(&self) -> &str {
+        self.headers.get("x-oss-last-access-time").unwrap_or("")
+    }
+
+    /// The time when the object was last modified.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn last_modified(&self) -> &str {
+        self.headers.get("Last-Modified").unwrap_or("")
+    }
+
+    /// The time when the object was sealed.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn x_oss_sealed_time(&self) -> &str {
+        self.headers.get("x-oss-sealed-time").unwrap_or("")
+    }
 
     /// Version of the object.
-    #[field(type = "header", rename = "x-oss-version-id")]
-    pub version_id: Option<String>,
-
-    #[serde(skip)]
-    pub common: ResultCommon,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn version_id(&self) -> &str {
+        self.headers.get("x-oss-version-id").unwrap_or("")
+    }
 }

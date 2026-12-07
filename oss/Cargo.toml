@@ -39,8 +39,8 @@ path = "examples/scenario/error_handling.rs"
 
 # Per-API samples (examples/api), one per implemented API.
 [[example]]
-name = "create_bucket"
-path = "examples/api/create_bucket.rs"
+name = "put_bucket"
+path = "examples/api/put_bucket.rs"
 
 [[example]]
 name = "delete_bucket"
@@ -139,10 +139,6 @@ name = "unit_api_model"
 path = "tests/unit/api_model.rs"
 
 [[test]]
-name = "unit_derive_models"
-path = "tests/unit/derive_models.rs"
-
-[[test]]
 name = "unit_credential_providers"
 path = "tests/unit/credential_providers.rs"
 
@@ -207,7 +203,6 @@ name = "integration_invoke_operation"
 path = "tests/integration/invoke_operation.rs"
 
 [dependencies]
-alibabacloud-oss-sdk-rust-v2-api-model = { version = "0.1.0-delta.1", path = "../api_model" }
 async-trait = "0.1.80"
 base64 = "0.22.1"
 bitflags = "2.6.0"

@@ -1,10 +1,12 @@
 use std::fmt;
+use std::sync::Arc;
 
 use bytes::Bytes;
 use http::{HeaderMap, Method, StatusCode};
 use url::Url;
 
-use crate::types::operation::{BodyContent, BodyStream};
+use crate::types::operation::BodyStream;
+use crate::ByteContent;
 
 /// The HTTP request message passed through the executor stack.
 ///
@@ -14,7 +16,7 @@ pub struct RequestMessage {
     pub method: Method,
     pub uri: Url,
     pub headers: HeaderMap,
-    pub body: Option<BodyContent>,
+    pub body: Option<Arc<dyn ByteContent>>,
 }
 
 impl RequestMessage {
@@ -48,7 +50,7 @@ impl RequestMessage {
     /// Returns true if the request body can be sent more than once,
     /// which is required for retrying the request.
     pub fn is_body_replayable(&self) -> bool {
-        self.body.as_ref().map_or(true, |b| b.is_replayable())
+        self.body.as_ref().map_or(true, |b| !b.is_one_shot())
     }
 
     /// The request target used for error reporting, e.g. `GET https://...`.
@@ -63,7 +65,7 @@ impl fmt::Debug for RequestMessage {
             .field("method", &self.method)
             .field("uri", &self.uri)
             .field("headers", &self.headers)
-            .field("body", &self.body)
+            .field("body", &self.body.as_ref().map(|b| b.content_length()))
             .finish()
     }
 }
@@ -169,11 +171,16 @@ mod tests {
         // No body is replayable.
         assert!(request.is_body_replayable());
 
-        request.body = Some(BodyContent::from_text("hello".to_string(), None));
+        request.body = Some(crate::RequestBody::from_string("hello"));
         assert!(request.is_body_replayable());
 
-        request.body = Some(BodyContent::from_bytes(Bytes::from("hello"), None));
+        request.body = Some(crate::RequestBody::from_bytes(Bytes::from("hello")));
         assert!(request.is_body_replayable());
+
+        // One-shot streams are not replayable.
+        let stream = crate::client::ByteStream::new(futures_util::stream::empty());
+        request.body = Some(crate::RequestBody::from_stream(stream, None));
+        assert!(!request.is_body_replayable());
     }
 
     #[test]

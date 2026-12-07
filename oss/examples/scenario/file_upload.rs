@@ -18,10 +18,10 @@ mod common;
 
 use alibabacloud_oss_sdk_rust_v2::{
     models::{
-        CompleteMultipartUploadPart, CompleteMultipartUploadRequest,
-        InitiateMultipartUploadRequest, PutObjectRequest, UploadPartRequest,
+        CompleteMultipartUpload, CompleteMultipartUploadRequest, InitiateMultipartUploadRequest,
+        Part, PutObjectRequest, UploadPartRequest,
     },
-    BodyContent,
+    RequestBody,
 };
 
 #[tokio::main]
@@ -43,17 +43,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let text_content = "This is a simple text used to test the OSS upload feature.";
 
     let put_request = PutObjectRequest {
-        bucket: bucket.clone(),
-        key: text_key.to_string(),
-        body: Some(BodyContent::from_text(text_content.to_string(), None)),
+        bucket: Some(bucket.clone()),
+        key: Some(text_key.to_string()),
+        body: Some(RequestBody::from_string(text_content.to_string())),
         ..Default::default()
     };
 
-    match client.put_object(put_request).await {
+    match client.put_object(&put_request).await {
         Ok(result) => {
             println!(
                 "   Text upload successful, ETag: {:?}",
-                result.common.headers.get("etag")
+                result.headers().get("etag")
             );
         }
         Err(e) => {
@@ -67,17 +67,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let binary_data = vec![0x48, 0x65, 0x6C, 0x6C, 0x6F]; // ASCII codes of "Hello"
 
     let put_request = PutObjectRequest {
-        bucket: bucket.clone(),
-        key: binary_key.to_string(),
-        body: Some(BodyContent::from_bytes(binary_data, None)),
+        bucket: Some(bucket.clone()),
+        key: Some(binary_key.to_string()),
+        body: Some(RequestBody::from_bytes(binary_data)),
         ..Default::default()
     };
 
-    match client.put_object(put_request).await {
+    match client.put_object(&put_request).await {
         Ok(result) => {
             println!(
                 "   Binary data upload successful, ETag: {:?}",
-                result.common.headers.get("etag")
+                result.headers().get("etag")
             );
         }
         Err(e) => {
@@ -91,30 +91,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let metadata_content = "File with metadata";
 
     let mut put_request = PutObjectRequest {
-        bucket: bucket.clone(),
-        key: metadata_key.to_string(),
-        body: Some(BodyContent::from_text(metadata_content.to_string(), None)),
+        bucket: Some(bucket.clone()),
+        key: Some(metadata_key.to_string()),
+        body: Some(RequestBody::from_string(metadata_content.to_string())),
         ..Default::default()
     };
 
-    // Add custom metadata via common.headers
-    put_request
-        .common
-        .headers
-        .insert("x-oss-meta-author".to_string(), "OSS SDK User".to_string());
-    put_request
-        .common
-        .headers
-        .insert("x-oss-meta-version".to_string(), "1.0.0".to_string());
-    put_request.common.headers.insert(
-        "x-oss-meta-description".to_string(),
-        "Test file for metadata".to_string(),
-    );
+    // Add custom metadata via headers
+    put_request.set_header("x-oss-meta-author", "OSS SDK User");
+    put_request.set_header("x-oss-meta-version", "1.0.0");
+    put_request.set_header("x-oss-meta-description", "Test file for metadata");
 
-    match client.put_object(put_request).await {
+    match client.put_object(&put_request).await {
         Ok(result) => {
             println!("   File with metadata upload successful");
-            println!("   ETag: {:?}", result.common.headers.get("etag"));
+            println!("   ETag: {:?}", result.headers().get("etag"));
         }
         Err(e) => {
             println!("   Upload failed: {}", e);
@@ -127,14 +118,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Step 1: Initialize multipart upload
     let init_request = InitiateMultipartUploadRequest {
-        bucket: bucket.clone(),
-        key: multipart_key.to_string(),
+        bucket: Some(bucket.clone()),
+        key: Some(multipart_key.to_string()),
         ..Default::default()
     };
 
     let upload_id = match client.initiate_multipart_upload(&init_request).await {
         Ok(result) => {
-            let upload_id = result.upload_id.clone().unwrap_or_default();
+            let upload_id = result.upload_id().to_string();
             println!(
                 "   Multipart upload initialization successful, UploadId: {:?}",
                 upload_id
@@ -154,70 +145,66 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Upload part 1
     let upload_part_req_1 = UploadPartRequest {
-        bucket: bucket.clone(),
-        key: multipart_key.to_string(),
-        upload_id: upload_id.clone(),
-        part_number: 1,
-        body: Some(BodyContent::from_bytes(part_data_1, None)),
+        bucket: Some(bucket.clone()),
+        key: Some(multipart_key.to_string()),
+        upload_id: Some(upload_id.clone()),
+        part_number: Some(1),
+        body: Some(RequestBody::from_bytes(part_data_1)),
         ..Default::default()
     };
 
-    if let Ok(result) = client.upload_part(upload_part_req_1).await {
+    if let Ok(result) = client.upload_part(&upload_part_req_1).await {
         println!(
             "   Part 1 upload successful, ETag: {:?}",
-            result.common.headers.get("etag")
+            result.headers().get("etag")
         );
-        parts.push(CompleteMultipartUploadPart {
-            part_number: 1,
-            etag: result
-                .common
-                .headers
-                .get("etag")
-                .map(|s| s.to_string())
-                .unwrap_or_default(),
+        parts.push(Part {
+            part_number: Some(1),
+            etag: result.headers().get("etag").map(|s| s.to_string()),
+            ..Default::default()
         });
     }
 
     // Upload part 2
     let upload_part_req_2 = UploadPartRequest {
-        bucket: bucket.clone(),
-        key: multipart_key.to_string(),
-        upload_id: upload_id.clone(),
-        part_number: 2,
-        body: Some(BodyContent::from_bytes(part_data_2, None)),
+        bucket: Some(bucket.clone()),
+        key: Some(multipart_key.to_string()),
+        upload_id: Some(upload_id.clone()),
+        part_number: Some(2),
+        body: Some(RequestBody::from_bytes(part_data_2)),
         ..Default::default()
     };
 
-    if let Ok(result) = client.upload_part(upload_part_req_2).await {
+    if let Ok(result) = client.upload_part(&upload_part_req_2).await {
         println!(
             "   Part 2 upload successful, ETag: {:?}",
-            result.common.headers.get("etag")
+            result.headers().get("etag")
         );
-        parts.push(CompleteMultipartUploadPart {
-            part_number: 2,
-            etag: result
-                .common
-                .headers
-                .get("etag")
-                .map(|s| s.to_string())
-                .unwrap_or_default(),
+        parts.push(Part {
+            part_number: Some(2),
+            etag: result.headers().get("etag").map(|s| s.to_string()),
+            ..Default::default()
         });
     }
 
     // Step 3: Complete multipart upload
     let complete_request = CompleteMultipartUploadRequest {
-        bucket: bucket.clone(),
-        key: multipart_key.to_string(),
-        upload_id: upload_id,
-        parts: parts,
+        bucket: Some(bucket.clone()),
+        key: Some(multipart_key.to_string()),
+        upload_id: Some(upload_id),
+        complete_multipart_upload: Some(CompleteMultipartUpload { parts }),
         ..Default::default()
     };
 
     match client.complete_multipart_upload(&complete_request).await {
         Ok(result) => {
             println!("   Multipart upload completed!");
-            println!("   Final ETag: {:?}", result.common.headers.get("etag"));
-            println!("   Object location: {:?}.{:?}", result.bucket, result.key);
+            println!("   Final ETag: {:?}", result.headers().get("etag"));
+            println!(
+                "   Object location: {:?}.{:?}",
+                result.bucket(),
+                result.key()
+            );
         }
         Err(e) => {
             println!("   Failed to complete multipart upload: {}", e);

@@ -17,19 +17,22 @@ async fn main() {
 
     match client
         .get_object_acl(&GetObjectAclRequest {
-            bucket: args.bucket.clone(),
-            key: args.key.clone(),
+            bucket: Some(args.bucket.clone()),
+            key: Some(args.key.clone()),
             ..Default::default()
         })
         .await
     {
         Ok(result) => {
             println!(
-                "status code: {}, requestId: {}, acl: {:?}, owner: {:?}",
-                result.common.status,
-                common::request_id(&result.common),
-                result.acl,
-                result.owner
+                "status code: {}, requestId: {}, acl: {}, owner: {:?}",
+                result.status(),
+                common::request_id(result.headers()),
+                result.acl(),
+                result
+                    .access_control_policy
+                    .as_ref()
+                    .and_then(|p| p.owner.as_ref())
             );
         }
         Err(e) => {

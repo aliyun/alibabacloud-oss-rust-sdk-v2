@@ -22,16 +22,17 @@ async fn test_copy_object_basic() {
 
     let result = client
         .copy_object(&CopyObjectRequest {
-            bucket: bucket.clone(),
-            key: dest.clone(),
-            copy_source: format!("/{}/{}", bucket, source),
+            bucket: Some(bucket.clone()),
+            key: Some(dest.clone()),
+            source_bucket: Some(bucket.clone()),
+            source_key: Some(source.clone()),
             ..Default::default()
         })
         .await
         .expect("copy_object failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
-    assert!(result.etag.is_some());
-    assert!(result.last_modified.is_some());
+    assert_eq!(result.status(), 200);
+    assert!(!result.etag().is_empty());
+    assert!(!result.last_modified().is_empty());
 
     // The destination must hold the same bytes.
     assert_eq!(get_data(&client, &bucket, &dest).await, content.as_bytes());
@@ -39,8 +40,8 @@ async fn test_copy_object_basic() {
     for key in [&source, &dest] {
         client
             .delete_object(&DeleteObjectRequest {
-                bucket: bucket.clone(),
-                key: key.to_string(),
+                bucket: Some(bucket.clone()),
+                key: Some(key.to_string()),
                 ..Default::default()
             })
             .await
@@ -60,62 +61,52 @@ async fn test_copy_object_metadata_directive_replace() {
 
     create_bucket(&client, &bucket).await;
 
-    let mut request = alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest {
-        bucket: bucket.clone(),
-        key: source.clone(),
-        body: Some(alibabacloud_oss_sdk_rust_v2::BodyContent::from_text(
-            "meta copy".to_string(),
-            None,
-        )),
-        content_type: Some("text/plain".to_string()),
-        ..Default::default()
-    };
-    request
-        .common
-        .headers
-        .insert("x-oss-meta-origin".to_string(), "source".to_string());
-    client.put_object(request).await.expect("put_object failed");
+    let mut request: alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest =
+        alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(source.clone()),
+            body: Some(alibabacloud_oss_sdk_rust_v2::RequestBody::from_string(
+                "meta copy".to_string(),
+            )),
+            content_type: Some("text/plain".to_string()),
+            ..Default::default()
+        };
+    request.set_header("x-oss-meta-origin", "source");
+    client
+        .put_object(&request)
+        .await
+        .expect("put_object failed");
 
     // REPLACE directive with new metadata.
     let mut copy = CopyObjectRequest {
-        bucket: bucket.clone(),
-        key: dest.clone(),
-        copy_source: format!("/{}/{}", bucket, source),
+        bucket: Some(bucket.clone()),
+        key: Some(dest.clone()),
+        source_bucket: Some(bucket.clone()),
+        source_key: Some(source.clone()),
         metadata_directive: Some("REPLACE".to_string()),
         ..Default::default()
     };
-    copy.common.headers.insert(
-        "Content-Type".to_string(),
-        "application/octet-stream".to_string(),
-    );
-    copy.common
-        .headers
-        .insert("x-oss-meta-origin".to_string(), "replaced".to_string());
+    copy.set_header("Content-Type", "application/octet-stream");
+    copy.set_header("x-oss-meta-origin", "replaced");
     let result = client.copy_object(&copy).await.expect("copy_object failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
+    assert_eq!(result.status(), 200);
 
     let head = client
         .head_object(&alibabacloud_oss_sdk_rust_v2::models::HeadObjectRequest {
-            bucket: bucket.clone(),
-            key: dest.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(dest.clone()),
             ..Default::default()
         })
         .await
         .expect("head_object failed");
-    assert_eq!(
-        head.common.headers.get("x-oss-meta-origin"),
-        Some("replaced")
-    );
-    assert_eq!(
-        head.content_type.as_deref(),
-        Some("application/octet-stream")
-    );
+    assert_eq!(head.headers().get("x-oss-meta-origin"), Some("replaced"));
+    assert_eq!(head.content_type(), "application/octet-stream");
 
     for key in [&source, &dest] {
         client
             .delete_object(&DeleteObjectRequest {
-                bucket: bucket.clone(),
-                key: key.to_string(),
+                bucket: Some(bucket.clone()),
+                key: Some(key.to_string()),
                 ..Default::default()
             })
             .await
@@ -139,16 +130,17 @@ async fn test_copy_object_forbid_overwrite() {
 
     let err = client
         .copy_object(&CopyObjectRequest {
-            bucket: bucket.clone(),
-            key: dest.clone(),
-            copy_source: format!("/{}/{}", bucket, source),
+            bucket: Some(bucket.clone()),
+            key: Some(dest.clone()),
+            source_bucket: Some(bucket.clone()),
+            source_key: Some(source.clone()),
             forbid_overwrite: Some("true".to_string()),
             ..Default::default()
         })
         .await
         .expect_err("forbid-overwrite copy should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, http::StatusCode::CONFLICT);
+    assert_eq!(e.status_code, 409);
     assert_eq!(e.code, "FileAlreadyExists");
 
     // The destination must be untouched.
@@ -160,8 +152,8 @@ async fn test_copy_object_forbid_overwrite() {
     for key in [&source, &dest] {
         client
             .delete_object(&DeleteObjectRequest {
-                bucket: bucket.clone(),
-                key: key.to_string(),
+                bucket: Some(bucket.clone()),
+                key: Some(key.to_string()),
                 ..Default::default()
             })
             .await
@@ -181,15 +173,16 @@ async fn test_copy_object_nonexistent_source() {
 
     let err = client
         .copy_object(&CopyObjectRequest {
-            bucket: bucket.clone(),
-            key: unique_key("copy-missing-dst"),
-            copy_source: format!("/{}/no-such-source.txt", bucket),
+            bucket: Some(bucket.clone()),
+            key: Some(unique_key("copy-missing-dst")),
+            source_bucket: Some(bucket.clone()),
+            source_key: Some("no-such-source.txt".to_string()),
             ..Default::default()
         })
         .await
         .expect_err("copy from missing source should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, http::StatusCode::NOT_FOUND);
+    assert_eq!(e.status_code, 404);
     assert_eq!(e.code, "NoSuchKey");
 
     delete_bucket(&client, &bucket).await;

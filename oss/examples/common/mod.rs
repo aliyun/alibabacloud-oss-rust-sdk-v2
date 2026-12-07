@@ -49,9 +49,9 @@ pub fn extra_arg(name: &str) -> Option<String> {
     None
 }
 
-/// Returns the x-oss-request-id recorded in a result's common headers.
-pub fn request_id(common: &alibabacloud_oss_sdk_rust_v2::models::ResultCommon) -> &str {
-    common.headers.get("x-oss-request-id").unwrap_or("")
+/// Returns the x-oss-request-id recorded in a result's headers.
+pub fn request_id(headers: &alibabacloud_oss_sdk_rust_v2::Headers) -> &str {
+    headers.get("x-oss-request-id").unwrap_or("")
 }
 
 pub fn print_usage_and_exit(extra: &str) -> ! {

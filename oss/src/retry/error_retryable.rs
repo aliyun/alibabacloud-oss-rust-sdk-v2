@@ -69,14 +69,14 @@ mod tests_connection_error_retryable {
     #[test]
     fn test_is_error_retryable_retryable_error_strings() {
         let retryable = ConnectionErrorRetryable;
-        let err = io::Error::new(io::ErrorKind::Other, "connection was forcibly closed");
+        let err = io::Error::other("connection was forcibly closed");
         assert!(retryable.is_error_retryable(&err));
     }
 
     #[test]
     fn test_is_error_retryable_non_retryable_error() {
         let retryable = ConnectionErrorRetryable;
-        let err = io::Error::new(io::ErrorKind::Other, "other error");
+        let err = io::Error::other("other error");
         assert!(!retryable.is_error_retryable(&err));
     }
 }
@@ -84,24 +84,23 @@ mod tests_connection_error_retryable {
 pub(super) struct HTTPStatusCodeRetryable;
 
 /// retryable HTTP status codes
-static RETRY_ERROR_CODES: &[http::StatusCode] = &[
-    http::StatusCode::UNAUTHORIZED,
-    http::StatusCode::REQUEST_TIMEOUT,
-    http::StatusCode::TOO_MANY_REQUESTS,
-];
+static RETRY_ERROR_CODES: &[i32] = &[401, 408, 429];
+
+/// Retryable statuses: any 5xx plus the explicit retryable 4xx codes.
+fn is_retryable_status(status: i32) -> bool {
+    (500..600).contains(&status) || RETRY_ERROR_CODES.contains(&status)
+}
 
 impl ErrorRetryable for HTTPStatusCodeRetryable {
     fn is_error_retryable(&self, err: &(dyn std::error::Error + 'static)) -> bool {
-        // Any 5xx plus the explicit retryable 4xx codes.
         if let Some(http_error) = err.downcast_ref::<reqwest::Error>() {
             if let Some(status) = http_error.status() {
-                return status.is_server_error() || RETRY_ERROR_CODES.contains(&status);
+                return is_retryable_status(i32::from(status.as_u16()));
             }
         }
         // Service errors carry the HTTP status code of the error response.
         if let Some(service_error) = err.downcast_ref::<crate::ServiceError>() {
-            return service_error.status_code.is_server_error()
-                || RETRY_ERROR_CODES.contains(&service_error.status_code);
+            return is_retryable_status(service_error.status_code);
         }
         false
     }
@@ -130,7 +129,7 @@ mod tests_http_status_code_retryable {
     #[test]
     fn test_is_error_retryable_with_non_http_error() {
         let retryable = HTTPStatusCodeRetryable;
-        let err = std::io::Error::new(std::io::ErrorKind::Other, "Some error");
+        let err = std::io::Error::other("Some error");
         assert!(!retryable.is_error_retryable(&err));
     }
 
@@ -142,21 +141,21 @@ mod tests_http_status_code_retryable {
             message: String::new(),
             request_id: String::new(),
             ec: String::new(),
-            status_code: http::StatusCode::TOO_MANY_REQUESTS,
+            status_code: 429,
             snapshot: Vec::new(),
             timestamp: None,
             request_target: String::new(),
-            headers: http::HeaderMap::new(),
+            headers: crate::Headers::new(),
         };
         assert!(retryable.is_error_retryable(&service_error));
 
-        service_error.status_code = http::StatusCode::INTERNAL_SERVER_ERROR;
+        service_error.status_code = 500;
         assert!(retryable.is_error_retryable(&service_error));
 
-        service_error.status_code = http::StatusCode::SERVICE_UNAVAILABLE;
+        service_error.status_code = 503;
         assert!(retryable.is_error_retryable(&service_error));
 
-        service_error.status_code = http::StatusCode::NOT_FOUND;
+        service_error.status_code = 404;
         assert!(!retryable.is_error_retryable(&service_error));
     }
 }
@@ -185,22 +184,21 @@ mod tests_service_error_code_retryable {
 
     #[test]
     fn test_is_error_retryable_with_retryable_error_code() {
-        let retryable_error =
-            std::io::Error::new(std::io::ErrorKind::Other, "RequestTimeTooSkewed");
+        let retryable_error = std::io::Error::other("RequestTimeTooSkewed");
         let retryable = ServiceErrorCodeRetryable;
         assert!(retryable.is_error_retryable(&retryable_error));
     }
 
     #[test]
     fn test_is_error_retryable_with_non_retryable_error_code() {
-        let non_retryable_error = std::io::Error::new(std::io::ErrorKind::Other, "NotFound");
+        let non_retryable_error = std::io::Error::other("NotFound");
         let retryable = ServiceErrorCodeRetryable;
         assert!(!retryable.is_error_retryable(&non_retryable_error));
     }
 
     #[test]
     fn test_is_error_retryable_with_unknown_error_code() {
-        let unknown_error = std::io::Error::new(std::io::ErrorKind::Other, "UnknownErrorCode");
+        let unknown_error = std::io::Error::other("UnknownErrorCode");
         let retryable = ServiceErrorCodeRetryable;
         assert!(!retryable.is_error_retryable(&unknown_error));
     }

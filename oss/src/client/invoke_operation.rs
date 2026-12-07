@@ -8,6 +8,8 @@ impl super::Client {
     /// it through the executor stack. Per-request overrides are carried by
     /// [`OperationOptions`].
     ///
+    /// The input is borrowed and left intact; the engine receives a clone.
+    ///
     /// # Arguments
     ///
     /// * `input` - The `OperationInput` containing the necessary parameters for
@@ -47,6 +49,6 @@ impl super::Client {
         input: &OperationInput,
         opts: OperationOptions,
     ) -> Result<OperationOutput, Box<dyn std::error::Error + Send + Sync>> {
-        self.inner.invoke_operation(input, opts).await
+        self.inner.invoke_operation(input.clone(), opts).await
     }
 }

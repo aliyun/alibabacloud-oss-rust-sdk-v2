@@ -1,5 +1,5 @@
 // Integration tests for basic bucket operations:
-// CreateBucket, GetBucketInfo, DeleteBucket, ListBuckets verification.
+// PutBucket, GetBucketInfo, DeleteBucket, ListBuckets verification.
 
 mod common;
 
@@ -7,7 +7,7 @@ use common::*;
 
 use alibabacloud_oss_sdk_rust_v2::models::ListBucketsRequest;
 use alibabacloud_oss_sdk_rust_v2::models::{
-    CreateBucketRequest, DeleteBucketRequest, GetBucketInfoRequest,
+    DeleteBucketRequest, GetBucketInfoRequest, PutBucketRequest,
 };
 
 #[tokio::test]
@@ -29,7 +29,7 @@ async fn test_create_and_delete_bucket() {
         .await
         .expect("list_buckets failed");
     assert!(list
-        .buckets
+        .buckets()
         .iter()
         .any(|b| b.name.as_deref() == Some(bucket.as_str())));
 
@@ -39,13 +39,13 @@ async fn test_create_and_delete_bucket() {
     // After deletion GetBucketInfo must fail with 404 NoSuchBucket.
     let err = client
         .get_bucket_info(&GetBucketInfoRequest {
-            bucket: bucket.clone(),
+            bucket: Some(bucket.clone()),
             ..Default::default()
         })
         .await
         .expect_err("get_bucket_info after delete should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, http::StatusCode::NOT_FOUND);
+    assert_eq!(e.status_code, 404);
     assert_eq!(e.code, "NoSuchBucket");
 }
 
@@ -60,18 +60,18 @@ async fn test_get_bucket_info() {
 
     let result = client
         .get_bucket_info(&GetBucketInfoRequest {
-            bucket: bucket.clone(),
+            bucket: Some(bucket.clone()),
             ..Default::default()
         })
         .await
         .expect("get_bucket_info failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
-    let info = &result.bucket_info;
+    assert_eq!(result.status(), 200);
+    let info = result.bucket_info.as_ref().expect("bucket info missing");
     assert_eq!(info.name.as_deref(), Some(bucket.as_str()));
     assert!(info
         .location
         .as_deref()
-        .map_or(false, |l| l.contains(&cfg.region)));
+        .is_some_and(|l| l.contains(&cfg.region)));
     assert_eq!(info.storage_class.as_deref(), Some("Standard"));
     assert!(info.creation_date.is_some());
 
@@ -87,28 +87,28 @@ async fn test_delete_nonexistent_bucket() {
 
     let err = client
         .delete_bucket(&DeleteBucketRequest {
-            bucket: bucket.clone(),
+            bucket: Some(bucket.clone()),
             ..Default::default()
         })
         .await
         .expect_err("delete of nonexistent bucket should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, http::StatusCode::NOT_FOUND);
+    assert_eq!(e.status_code, 404);
     assert_eq!(e.code, "NoSuchBucket");
     assert!(!e.request_id.is_empty());
 }
 
 #[tokio::test]
 #[serial_test::serial]
-async fn test_create_bucket_invalid_name() {
+async fn test_put_bucket_invalid_name() {
     let cfg = env_config_or_skip!();
     let client = default_client(&cfg);
 
     // Uppercase/underscore are invalid in bucket names. The SDK validates
     // the name client-side and rejects the request before sending it.
     let err = client
-        .create_bucket(&CreateBucketRequest {
-            bucket: "Invalid_Bucket_Name".to_string(),
+        .put_bucket(&PutBucketRequest {
+            bucket: Some("Invalid_Bucket_Name".to_string()),
             ..Default::default()
         })
         .await

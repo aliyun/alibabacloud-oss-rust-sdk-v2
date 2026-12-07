@@ -27,9 +27,10 @@ async fn main() {
 
     match client
         .copy_object(&CopyObjectRequest {
-            bucket: args.bucket.clone(),
-            key: args.key.clone(),
-            copy_source: format!("/{}/{}", source_bucket, source_key),
+            bucket: Some(args.bucket.clone()),
+            key: Some(args.key.clone()),
+            source_bucket: Some(source_bucket.clone()),
+            source_key: Some(source_key.clone()),
             ..Default::default()
         })
         .await
@@ -37,10 +38,10 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, etag: {:?}, lastModified: {:?}",
-                result.common.status,
-                common::request_id(&result.common),
-                result.etag,
-                result.last_modified
+                result.status(),
+                common::request_id(result.headers()),
+                result.etag(),
+                result.last_modified()
             );
         }
         Err(e) => {

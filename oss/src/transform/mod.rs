@@ -1,0 +1,41 @@
+//! Request/response transformation layer: `from_*` serializes a request model
+//! into an [`OperationInput`](crate::OperationInput) and `to_*` deserializes an
+//! [`OperationOutput`](crate::OperationOutput) into a result model. The client
+//! facade only invokes; all conversion logic (header/query mapping, XML
+//! serde, Content-MD5 at serialization time) lives here.
+//!
+//! Encoding order in `from_*`: operation defaults → the request's common
+//! extension bag (`merge_common`) → typed properties. Typed properties are
+//! applied last and win over the common extension. Content-MD5 is then
+//! always set (computed from the serialized body, or the empty-body digest when
+//! there is none), except for raw uploads (PutObject/UploadPart) and
+//! GetObject/HeadObject, which never auto-add it. Content-Length is not set
+//! here — the transport resolves it from the body at send time.
+
+mod serde_bucket_acl;
+mod serde_bucket_basic;
+mod serde_object_acl;
+mod serde_object_basic;
+mod serde_object_multipart;
+mod serde_service;
+mod serde_utils;
+
+pub(crate) use self::serde_bucket_acl::*;
+pub(crate) use self::serde_bucket_basic::*;
+pub(crate) use self::serde_object_acl::*;
+pub(crate) use self::serde_object_basic::*;
+pub(crate) use self::serde_object_multipart::*;
+pub(crate) use self::serde_service::*;
+pub(crate) use self::serde_utils::*;
+
+use std::collections::HashMap;
+
+/// Builds a string map from literal pairs.
+pub(crate) fn params<const N: usize, K: Into<String>, V: Into<String>>(
+    pairs: [(K, V); N],
+) -> HashMap<String, String> {
+    pairs
+        .into_iter()
+        .map(|(k, v)| (k.into(), v.into()))
+        .collect()
+}

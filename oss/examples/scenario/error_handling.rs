@@ -18,7 +18,7 @@ mod common;
 use alibabacloud_oss_sdk_rust_v2::{
     client::Client,
     models::{GetObjectRequest, PutObjectRequest},
-    BodyContent,
+    RequestBody,
 };
 
 /// Custom error type
@@ -63,8 +63,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("\n1. Handle Object Not Found (404)");
     let non_existent_key = "examples/error-handling/this-file-does-not-exist.txt";
     let get_request = GetObjectRequest {
-        bucket: bucket.clone(),
-        key: non_existent_key.to_string(),
+        bucket: Some(bucket.clone()),
+        key: Some(non_existent_key.to_string()),
         ..Default::default()
     };
 
@@ -84,9 +84,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("   Error message: {}", service_error.message);
                 println!("   Request ID: {}", service_error.request_id);
 
-                if service_error.status_code == http::StatusCode::NOT_FOUND
-                    || service_error.code == "NoSuchKey"
-                {
+                if service_error.status_code == 404 || service_error.code == "NoSuchKey" {
                     println!("   This is a 404 error - object does not exist");
 
                     // Convert to custom error type
@@ -106,13 +104,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Try to upload empty content to invalid path
     let invalid_key = ""; // Empty object name is invalid
     let put_request = PutObjectRequest {
-        bucket: bucket.clone(),
-        key: invalid_key.to_string(),
-        body: Some(BodyContent::from_text("test".to_string(), None)),
+        bucket: Some(bucket.clone()),
+        key: Some(invalid_key.to_string()),
+        body: Some(RequestBody::from_string("test".to_string())),
         ..Default::default()
     };
 
-    match client.put_object(put_request).await {
+    match client.put_object(&put_request).await {
         Ok(_) => {
             println!("   Upload successful (this should not happen)");
         }
@@ -197,8 +195,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         print!("   Processing {}: ", key);
 
         let get_request = GetObjectRequest {
-            bucket: bucket.clone(),
-            key: key.to_string(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.to_string()),
             ..Default::default()
         };
 

@@ -17,22 +17,27 @@ async fn main() {
 
     match client
         .get_bucket_info(&GetBucketInfoRequest {
-            bucket: args.bucket.clone(),
+            bucket: Some(args.bucket.clone()),
             ..Default::default()
         })
         .await
     {
         Ok(result) => {
-            let info = &result.bucket_info;
             println!(
                 "status code: {}, requestId: {}",
-                result.common.status,
-                common::request_id(&result.common)
+                result.status(),
+                common::request_id(result.headers())
             );
-            println!(
-                "name: {:?}, location: {:?}, storageClass: {:?}, acl: {:?}, versioning: {:?}",
-                info.name, info.location, info.storage_class, info.acl, info.versioning
-            );
+            if let Some(info) = result.bucket_info.as_ref() {
+                println!(
+                    "name: {:?}, location: {:?}, storageClass: {:?}, acl: {:?}, versioning: {:?}",
+                    info.name,
+                    info.location,
+                    info.storage_class,
+                    info.access_control_list,
+                    info.versioning
+                );
+            }
         }
         Err(e) => {
             common::print_error("GetBucketInfo", &e);

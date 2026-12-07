@@ -87,23 +87,3 @@ pub mod bucket_properties_de {
         Wrapper::deserialize(deserializer).map(|w| w.buckets)
     }
 }
-
-pub mod acl_grant_de {
-    use std::str::FromStr;
-
-    use serde::{Deserialize, Deserializer};
-
-    pub fn deserialize<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
-    where
-        D: Deserializer<'de>,
-        T: FromStr,
-    {
-        #[derive(Deserialize)]
-        struct Wrapper {
-            #[serde(rename = "Grant", default)]
-            grant: Option<String>,
-        }
-
-        Wrapper::deserialize(deserializer).map(|w| w.grant.and_then(|s| s.parse().ok()))
-    }
-}

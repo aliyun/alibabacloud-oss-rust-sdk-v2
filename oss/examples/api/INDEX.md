@@ -13,7 +13,7 @@ signing; see [../INDEX.md](../INDEX.md) for configuration and credentials.
 
 | Sample | API |
 |--------|-----|
-| [create_bucket.rs](create_bucket.rs) | CreateBucket |
+| [put_bucket.rs](put_bucket.rs) | PutBucket |
 | [delete_bucket.rs](delete_bucket.rs) | DeleteBucket |
 | [get_bucket_acl.rs](get_bucket_acl.rs) | GetBucketAcl |
 | [put_bucket_acl.rs](put_bucket_acl.rs) | PutBucketAcl |

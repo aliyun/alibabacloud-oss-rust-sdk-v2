@@ -159,8 +159,8 @@ pub fn combine_crc64(crc1: u64, crc2: u64, len2: u64) -> u64 {
     let mut odd = [0u64; GF2_DIM];
     odd[0] = POLY;
     let mut row = 1u64;
-    for n in 1..GF2_DIM {
-        odd[n] = row;
+    for slot in odd.iter_mut().skip(1) {
+        *slot = row;
         row <<= 1;
     }
 

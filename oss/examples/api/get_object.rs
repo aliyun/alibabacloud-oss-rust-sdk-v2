@@ -18,8 +18,8 @@ async fn main() {
 
     match client
         .get_object(&GetObjectRequest {
-            bucket: args.bucket.clone(),
-            key: args.key.clone(),
+            bucket: Some(args.bucket.clone()),
+            key: Some(args.key.clone()),
             ..Default::default()
         })
         .await
@@ -27,11 +27,11 @@ async fn main() {
         Ok(mut result) => {
             println!(
                 "status code: {}, requestId: {}, contentLength: {:?}, contentType: {:?}, etag: {:?}",
-                result.common.status,
-                common::request_id(&result.common),
-                result.content_length,
-                result.content_type,
-                result.etag
+                result.status(),
+                common::request_id(result.headers()),
+                result.content_length(),
+                result.content_type(),
+                result.etag()
             );
             match result.get_all_data().await {
                 Ok(data) => {

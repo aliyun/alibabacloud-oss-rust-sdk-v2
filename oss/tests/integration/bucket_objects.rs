@@ -25,46 +25,49 @@ async fn test_list_objects_v2_prefix_and_delimiter() {
     // Prefix filtering returns exactly the objects under dir/.
     let result = client
         .list_objects_v2(&ListObjectsV2Request {
-            bucket: bucket.clone(),
+            bucket: Some(bucket.clone()),
             prefix: Some("dir/".to_string()),
             ..Default::default()
         })
         .await
         .expect("list_objects_v2 failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
-    assert_eq!(result.name.as_deref(), Some(bucket.as_str()));
-    assert_eq!(result.contents.len(), 2);
+    assert_eq!(result.status(), 200);
+    assert_eq!(result.name(), bucket);
+    assert_eq!(result.contents().len(), 2);
     let mut keys: Vec<&str> = result
-        .contents
+        .contents()
         .iter()
         .map(|o| o.key.as_deref().unwrap())
         .collect();
     keys.sort();
     assert_eq!(keys, vec!["dir/a.txt", "dir/b.txt"]);
-    for object in &result.contents {
-        assert_eq!(object.size, content.len() as i64);
+    for object in result.contents() {
+        assert_eq!(object.size, Some(content.len() as i64));
     }
 
     // Delimiter grouping surfaces dir/ as a common prefix.
     let result = client
         .list_objects_v2(&ListObjectsV2Request {
-            bucket: bucket.clone(),
+            bucket: Some(bucket.clone()),
             delimiter: Some("/".to_string()),
             ..Default::default()
         })
         .await
         .expect("list_objects_v2 with delimiter failed");
-    assert!(result.common_prefixes.iter().any(|p| p.prefix == "dir/"));
     assert!(result
-        .contents
+        .common_prefixes()
+        .iter()
+        .any(|p| p.prefix.as_deref() == Some("dir/")));
+    assert!(result
+        .contents()
         .iter()
         .any(|o| o.key.as_deref() == Some("root.txt")));
 
     for key in ["dir/a.txt", "dir/b.txt", "root.txt"] {
         client
             .delete_object(&DeleteObjectRequest {
-                bucket: bucket.clone(),
-                key: key.to_string(),
+                bucket: Some(bucket.clone()),
+                key: Some(key.to_string()),
                 ..Default::default()
             })
             .await
@@ -89,37 +92,35 @@ async fn test_list_objects_v2_pagination() {
     // First page: one key, truncated, with a continuation token.
     let first = client
         .list_objects_v2(&ListObjectsV2Request {
-            bucket: bucket.clone(),
+            bucket: Some(bucket.clone()),
             max_keys: Some(1),
             ..Default::default()
         })
         .await
         .expect("list_objects_v2 page 1 failed");
-    assert_eq!(first.contents.len(), 1);
-    assert!(first.is_truncated);
-    let token = first
-        .next_continuation_token
-        .clone()
-        .expect("continuation token missing");
+    assert_eq!(first.contents().len(), 1);
+    assert!(first.is_truncated());
+    let token = first.next_continuation_token().to_string();
+    assert!(!token.is_empty(), "continuation token missing");
 
     // Second page continues after the token.
     let second = client
         .list_objects_v2(&ListObjectsV2Request {
-            bucket: bucket.clone(),
+            bucket: Some(bucket.clone()),
             max_keys: Some(10),
             continuation_token: Some(token),
             ..Default::default()
         })
         .await
         .expect("list_objects_v2 page 2 failed");
-    assert_eq!(second.contents.len(), 2);
-    assert!(!second.is_truncated);
+    assert_eq!(second.contents().len(), 2);
+    assert!(!second.is_truncated());
 
     for i in 0..3 {
         client
             .delete_object(&DeleteObjectRequest {
-                bucket: bucket.clone(),
-                key: format!("page/{}.txt", i),
+                bucket: Some(bucket.clone()),
+                key: Some(format!("page/{}.txt", i)),
                 ..Default::default()
             })
             .await
@@ -139,15 +140,15 @@ async fn test_list_objects_v2_empty_bucket() {
 
     let result = client
         .list_objects_v2(&ListObjectsV2Request {
-            bucket: bucket.clone(),
+            bucket: Some(bucket.clone()),
             ..Default::default()
         })
         .await
         .expect("list_objects_v2 failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
-    assert!(result.contents.is_empty());
-    assert_eq!(result.key_count, Some(0));
-    assert!(!result.is_truncated);
+    assert_eq!(result.status(), 200);
+    assert!(result.contents().is_empty());
+    assert_eq!(result.key_count(), 0);
+    assert!(!result.is_truncated());
 
     delete_bucket(&client, &bucket).await;
 }

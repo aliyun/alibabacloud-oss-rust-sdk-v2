@@ -17,8 +17,8 @@ async fn main() {
 
     match client
         .delete_object(&DeleteObjectRequest {
-            bucket: args.bucket.clone(),
-            key: args.key.clone(),
+            bucket: Some(args.bucket.clone()),
+            key: Some(args.key.clone()),
             ..Default::default()
         })
         .await
@@ -26,10 +26,10 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, versionId: {:?}, deleteMarker: {:?}",
-                result.common.status,
-                common::request_id(&result.common),
-                result.version_id,
-                result.delete_marker
+                result.status(),
+                common::request_id(result.headers()),
+                result.version_id(),
+                result.delete_marker()
             );
         }
         Err(e) => {

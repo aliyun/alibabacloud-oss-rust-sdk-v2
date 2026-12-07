@@ -22,17 +22,17 @@ async fn test_list_buckets_with_prefix() {
         })
         .await
         .expect("list_buckets failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
-    assert!(result.owner.is_some());
+    assert_eq!(result.status(), 200);
+    assert!(result.owner().is_some());
     let found = result
-        .buckets
+        .buckets()
         .iter()
         .find(|b| b.name.as_deref() == Some(bucket.as_str()))
         .expect("created bucket not listed");
     assert!(found
         .location
         .as_deref()
-        .map_or(false, |l| l.contains(&cfg.region)));
+        .is_some_and(|l| l.contains(&cfg.region)));
 
     delete_bucket(&client, &bucket).await;
 
@@ -45,7 +45,7 @@ async fn test_list_buckets_with_prefix() {
         .await
         .expect("list_buckets after delete failed");
     assert!(!result
-        .buckets
+        .buckets()
         .iter()
         .any(|b| b.name.as_deref() == Some(bucket.as_str())));
 }
@@ -63,6 +63,6 @@ async fn test_list_buckets_max_keys() {
         })
         .await
         .expect("list_buckets failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
-    assert!(result.buckets.len() <= 1);
+    assert_eq!(result.status(), 200);
+    assert!(result.buckets().len() <= 1);
 }

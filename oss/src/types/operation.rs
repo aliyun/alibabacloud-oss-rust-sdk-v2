@@ -1,240 +1,10 @@
 use std::any::Any;
 use std::collections::HashMap;
-use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::client::ByteStream;
 use crate::utils::{is_valid_bucket_name, is_valid_method, is_valid_object_name};
-use crate::{AuthMethod, ClientError, Headers};
-use bytes::Bytes;
-use std::path::PathBuf;
-
-/// Data source types accepted from the user; supports lazy upload.
-pub enum BodyContent {
-    File {
-        path: PathBuf,
-        len: u64,
-        md5: Option<[u8; 16]>, // computed automatically
-    },
-    Bytes {
-        data: Bytes,
-        len: u64,
-        md5: Option<[u8; 16]>, // computed automatically
-    },
-    Text {
-        data: String,
-        len: u64,
-        md5: Option<[u8; 16]>, // computed automatically
-    },
-    Stream {
-        stream: Arc<std::sync::Mutex<ByteStream>>,
-        len: u64,
-        md5: Option<[u8; 16]>, // optional
-    },
-}
-
-impl Clone for BodyContent {
-    /// Shallow copy: replayable sources clone their cheap data handles
-    /// (`Bytes` is reference-counted), and a stream shares its handle (still
-    /// consumed only once when sent).
-    fn clone(&self) -> Self {
-        match self {
-            BodyContent::File { path, len, md5 } => BodyContent::File {
-                path: path.clone(),
-                len: *len,
-                md5: *md5,
-            },
-            BodyContent::Bytes { data, len, md5 } => BodyContent::Bytes {
-                data: data.clone(),
-                len: *len,
-                md5: *md5,
-            },
-            BodyContent::Text { data, len, md5 } => BodyContent::Text {
-                data: data.clone(),
-                len: *len,
-                md5: *md5,
-            },
-            BodyContent::Stream { stream, len, md5 } => BodyContent::Stream {
-                stream: stream.clone(),
-                len: *len,
-                md5: *md5,
-            },
-        }
-    }
-}
-
-impl fmt::Debug for BodyContent {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            BodyContent::File { path, len, md5: _ } => f
-                .debug_struct("BodyContent::File")
-                .field("path", path)
-                .field("len", len)
-                .finish(),
-            BodyContent::Bytes { data, len, md5: _ } => f
-                .debug_struct("BodyContent::Bytes")
-                .field("data_len", &data.len())
-                .field("len", len)
-                .finish(),
-            BodyContent::Text { data, len, md5: _ } => f
-                .debug_struct("BodyContent::Text")
-                .field("text_len", &data.len())
-                .field("len", len)
-                .finish(),
-            BodyContent::Stream {
-                stream: _,
-                len,
-                md5: _,
-            } => f
-                .debug_struct("BodyContent::Stream")
-                .field("len", len)
-                .finish(),
-        }
-    }
-}
-
-/// Adapts a `Send`-only stream into a `Send + Sync` stream, as required by
-/// `reqwest::Body::wrap_stream`. Polling is synchronous; the mutex is never
-/// held across an await point.
-struct SyncStream<S>(std::sync::Mutex<S>);
-
-impl<S: futures_util::Stream + Unpin> futures_util::Stream for SyncStream<S> {
-    type Item = S::Item;
-
-    fn poll_next(
-        self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Self::Item>> {
-        let mut inner = self.get_mut().0.lock().unwrap();
-        std::pin::Pin::new(&mut *inner).poll_next(cx)
-    }
-}
-
-impl BodyContent {
-    pub async fn into_reqwest_body(self) -> Result<reqwest::Body, std::io::Error> {
-        use futures_util::stream::StreamExt;
-
-        fn wrap(stream: ByteStream) -> reqwest::Body {
-            reqwest::Body::wrap_stream(SyncStream(std::sync::Mutex::new(stream)))
-        }
-
-        match self {
-            BodyContent::File { path, .. } => {
-                let file = tokio::fs::File::open(path).await?;
-                let stream =
-                    tokio_util::codec::FramedRead::new(file, tokio_util::codec::BytesCodec::new());
-                let mapped = stream.map(|result| {
-                    result
-                        .map(|bytes| bytes.freeze())
-                        .map_err(|e| Box::<dyn std::error::Error + Send + Sync>::from(e))
-                });
-                let byte_stream = ByteStream::new(mapped);
-                Ok(wrap(byte_stream))
-            }
-            BodyContent::Bytes { data, .. } => {
-                let stream = futures_util::stream::once(async { Ok(data) });
-                let byte_stream = ByteStream::new(stream);
-                Ok(wrap(byte_stream))
-            }
-            BodyContent::Text { data, .. } => {
-                let stream =
-                    futures_util::stream::once(async { Ok(Bytes::from(data.into_bytes())) });
-                let byte_stream = ByteStream::new(stream);
-                Ok(wrap(byte_stream))
-            }
-            BodyContent::Stream {
-                stream,
-                len: _,
-                md5: _,
-            } => {
-                // Stream: take the shared stream out for sending. It is
-                // consumed once (whoever sends first drains it).
-                let mut guard = stream.lock().unwrap();
-                let taken =
-                    std::mem::replace(&mut *guard, ByteStream::new(futures_util::stream::empty()));
-                Ok(wrap(taken))
-            }
-        }
-    }
-}
-
-impl BodyContent {
-    pub async fn from_file_path(
-        path: impl Into<PathBuf>,
-        len: u64,
-        md5: Option<[u8; 16]>,
-    ) -> Result<Self, std::io::Error> {
-        let path = path.into();
-        // Optional: verify len against the actual file size (not required).
-        Ok(BodyContent::File { path, len, md5 })
-    }
-
-    pub fn from_bytes(data: impl Into<Bytes>, md5: Option<[u8; 16]>) -> Self {
-        let data = data.into();
-        let len = data.len() as u64;
-        BodyContent::Bytes { data, len, md5 }
-    }
-
-    pub fn from_text(s: String, md5: Option<[u8; 16]>) -> Self {
-        let len = s.len() as u64;
-        BodyContent::Text { data: s, len, md5 }
-    }
-
-    pub fn from_stream(stream: ByteStream, len: u64, md5: Option<[u8; 16]>) -> Self {
-        BodyContent::Stream {
-            stream: Arc::new(std::sync::Mutex::new(stream)),
-            len,
-            md5,
-        }
-    }
-
-    pub fn content_length(&self) -> Option<u64> {
-        match self {
-            BodyContent::File { len, .. } => Some(*len),
-            BodyContent::Bytes { len, .. } => Some(*len),
-            BodyContent::Text { len, .. } => Some(*len),
-            BodyContent::Stream { len, .. } => Some(*len),
-        }
-    }
-
-    pub fn content_md5(&self) -> Option<[u8; 16]> {
-        match self {
-            BodyContent::File { md5, .. } => *md5,
-            BodyContent::Bytes { md5, .. } => *md5,
-            BodyContent::Text { md5, .. } => *md5,
-            BodyContent::Stream { md5, .. } => *md5,
-        }
-    }
-
-    /// Returns true if the body can be sent more than once, which is
-    /// required for retrying a request. Streams cannot be replayed.
-    pub fn is_replayable(&self) -> bool {
-        !matches!(self, BodyContent::Stream { .. })
-    }
-
-    /// Clones the body if it is replayable. Returns `None` for streams.
-    pub fn try_clone(&self) -> Option<Self> {
-        match self {
-            BodyContent::File { path, len, md5 } => Some(BodyContent::File {
-                path: path.clone(),
-                len: *len,
-                md5: *md5,
-            }),
-            BodyContent::Bytes { data, len, md5 } => Some(BodyContent::Bytes {
-                data: data.clone(),
-                len: *len,
-                md5: *md5,
-            }),
-            BodyContent::Text { data, len, md5 } => Some(BodyContent::Text {
-                data: data.clone(),
-                len: *len,
-                md5: *md5,
-            }),
-            BodyContent::Stream { .. } => None,
-        }
-    }
-}
+use crate::{AuthMethod, ByteContent, ClientError, Headers};
 
 pub use crate::client::BodyStream;
 
@@ -280,8 +50,9 @@ pub struct OperationInput {
     pub method: http::Method,
     pub headers: Headers,
     pub parameters: HashMap<String, String>,
-    /// Request body content.
-    pub body: Option<BodyContent>,
+    /// Request body content: a shared descriptor that yields a fresh read
+    /// cursor per HTTP attempt.
+    pub body: Option<Arc<dyn ByteContent>>,
     pub bucket: Option<String>,
     /// Object name
     pub key: Option<String>,
@@ -292,7 +63,9 @@ pub struct OperationInput {
 /// caller keeps ownership of the input it passed in.
 #[derive(Default)]
 pub struct OperationOutput {
-    pub status: http::StatusCode,
+    /// The HTTP status code (e.g. 200, 204, 404), or `0` when no response was
+    /// received.
+    pub status: i32,
     pub headers: Headers,
     pub body: Option<BodyStream>,
     pub op_metadata: OperationMetadata,
@@ -323,7 +96,7 @@ impl crate::client::BodyDataReader for OperationOutput {
 impl Clone for OperationOutput {
     fn clone(&self) -> Self {
         OperationOutput {
-            status: self.status.clone(),
+            status: self.status,
             headers: self.headers.clone(),
             body: None, // Streams cannot be cloned.
             op_metadata: self.op_metadata.clone(),
@@ -345,18 +118,14 @@ impl OperationInput {
         if self
             .bucket
             .as_ref()
-            .map_or(false, |b| !is_valid_bucket_name(b))
+            .is_some_and(|b| !is_valid_bucket_name(b))
         {
             return Err(Box::new(ClientError::new(
                 "InvalidParameter",
                 "input.bucket is invalid",
             )));
         }
-        if self
-            .key
-            .as_ref()
-            .map_or(false, |b| !is_valid_object_name(b))
-        {
+        if self.key.as_ref().is_some_and(|b| !is_valid_object_name(b)) {
             return Err(Box::new(ClientError::new(
                 "InvalidParameter",
                 "input.key is invalid",
@@ -371,34 +140,16 @@ impl OperationInput {
 
         Ok(())
     }
-
-    /// Retrieves the body content as a `String` from the `OperationInput`
-    /// struct.
-    ///
-    pub fn get_body(&self) -> Option<String> {
-        // Currently only returns the string representation of the body if it exists
-        match &self.body {
-            Some(BodyContent::Text { data, .. }) => Some(data.clone()),
-            Some(BodyContent::Bytes { data, .. }) => {
-                Some(String::from_utf8_lossy(data.as_ref()).to_string())
-            }
-            Some(BodyContent::Stream { .. }) => {
-                // Streams cannot be materialized: the content may be large or unavailable.
-                None
-            }
-            _ => None,
-        }
-    }
 }
 
-impl fmt::Debug for OperationInput {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl std::fmt::Debug for OperationInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OperationInput")
             .field("op_name", &self.op_name)
             .field("method", &self.method)
             .field("headers", &self.headers)
             .field("parameters", &self.parameters)
-            .field("body", &self.body)
+            .field("body", &self.body.as_ref().map(|b| b.content_length()))
             .field("bucket", &self.bucket)
             .field("key", &self.key)
             .field("op_metadata", &self.op_metadata)

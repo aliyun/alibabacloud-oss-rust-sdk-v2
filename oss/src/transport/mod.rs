@@ -22,6 +22,8 @@ pub struct RequestOptions {
 /// Sends requests on an HTTP stack. The default implementation is
 /// [`ReqwestHttpTransport`]; tests and custom platforms may substitute their
 /// own.
+// `async_trait` adds `#[must_use]` to a future that is already `#[must_use]`.
+#[allow(clippy::double_must_use)]
 #[async_trait]
 pub trait HttpTransport: Send + Sync {
     /// Sends one request attempt and returns the response. Retryable

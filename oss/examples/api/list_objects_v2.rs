@@ -21,7 +21,7 @@ async fn main() {
 
     match client
         .list_objects_v2(&ListObjectsV2Request {
-            bucket: args.bucket.clone(),
+            bucket: Some(args.bucket.clone()),
             prefix,
             max_keys,
             ..Default::default()
@@ -31,14 +31,14 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, bucket: {:?}, keyCount: {:?}, isTruncated: {}",
-                result.common.status,
-                common::request_id(&result.common),
-                result.name,
-                result.key_count,
-                result.is_truncated
+                result.status(),
+                common::request_id(result.headers()),
+                result.name(),
+                result.key_count(),
+                result.is_truncated()
             );
-            for object in &result.contents {
-                println!("key: {:?}, size: {}", object.key, object.size);
+            for object in result.contents() {
+                println!("key: {:?}, size: {:?}", object.key, object.size);
             }
         }
         Err(e) => {

@@ -17,8 +17,8 @@ async fn main() {
 
     match client
         .head_object(&HeadObjectRequest {
-            bucket: args.bucket.clone(),
-            key: args.key.clone(),
+            bucket: Some(args.bucket.clone()),
+            key: Some(args.key.clone()),
             ..Default::default()
         })
         .await
@@ -26,12 +26,12 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, contentLength: {:?}, contentType: {:?}, etag: {:?}, lastModified: {:?}",
-                result.common.status,
-                common::request_id(&result.common),
-                result.content_length,
-                result.content_type,
-                result.etag,
-                result.last_modified
+                result.status(),
+                common::request_id(result.headers()),
+                result.content_length(),
+                result.content_type(),
+                result.etag(),
+                result.last_modified()
             );
         }
         Err(e) => {

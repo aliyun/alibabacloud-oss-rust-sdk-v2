@@ -6,10 +6,10 @@
 mod common;
 
 use alibabacloud_oss_sdk_rust_v2::models::{
-    CompleteMultipartUploadPart, CompleteMultipartUploadRequest, InitiateMultipartUploadRequest,
+    CompleteMultipartUpload, CompleteMultipartUploadRequest, InitiateMultipartUploadRequest, Part,
     UploadPartRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::BodyContent;
+use alibabacloud_oss_sdk_rust_v2::RequestBody;
 
 #[tokio::main]
 async fn main() {
@@ -22,8 +22,8 @@ async fn main() {
     // Step 1: Initiate multipart upload.
     let init = match client
         .initiate_multipart_upload(&InitiateMultipartUploadRequest {
-            bucket: args.bucket.clone(),
-            key: args.key.clone(),
+            bucket: Some(args.bucket.clone()),
+            key: Some(args.key.clone()),
             ..Default::default()
         })
         .await
@@ -34,7 +34,8 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    let upload_id = init.upload_id.expect("uploadId missing");
+    let upload_id = init.upload_id().to_string();
+    assert!(!upload_id.is_empty(), "uploadId missing");
     println!("uploadId: {}", upload_id);
 
     // Step 2: Upload two 100KB parts.
@@ -42,21 +43,22 @@ async fn main() {
     for (part_number, byte) in [(1, b'a'), (2, b'b')] {
         let data = vec![byte; 100 * 1024];
         match client
-            .upload_part(UploadPartRequest {
-                bucket: args.bucket.clone(),
-                key: args.key.clone(),
-                upload_id: upload_id.clone(),
-                part_number,
-                body: Some(BodyContent::from_bytes(bytes::Bytes::from(data), None)),
+            .upload_part(&UploadPartRequest {
+                bucket: Some(args.bucket.clone()),
+                key: Some(args.key.clone()),
+                upload_id: Some(upload_id.clone()),
+                part_number: Some(part_number),
+                body: Some(RequestBody::from_bytes(bytes::Bytes::from(data))),
                 ..Default::default()
             })
             .await
         {
             Ok(result) => {
-                println!("part {} uploaded, etag: {:?}", part_number, result.etag);
-                parts.push(CompleteMultipartUploadPart {
-                    part_number,
-                    etag: result.etag.expect("etag missing"),
+                println!("part {} uploaded, etag: {:?}", part_number, result.etag());
+                parts.push(Part {
+                    part_number: Some(part_number),
+                    etag: Some(result.etag().to_string()),
+                    ..Default::default()
                 });
             }
             Err(e) => {
@@ -69,10 +71,10 @@ async fn main() {
     // Step 3: Complete the multipart upload.
     match client
         .complete_multipart_upload(&CompleteMultipartUploadRequest {
-            bucket: args.bucket.clone(),
-            key: args.key.clone(),
-            upload_id: upload_id.clone(),
-            parts,
+            bucket: Some(args.bucket.clone()),
+            key: Some(args.key.clone()),
+            upload_id: Some(upload_id.clone()),
+            complete_multipart_upload: Some(CompleteMultipartUpload { parts }),
             ..Default::default()
         })
         .await
@@ -80,11 +82,11 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, bucket: {:?}, key: {:?}, etag: {:?}",
-                result.common.status,
-                common::request_id(&result.common),
-                result.bucket,
-                result.key,
-                result.etag
+                result.status(),
+                common::request_id(result.headers()),
+                result.bucket(),
+                result.key(),
+                result.etag()
             );
         }
         Err(e) => {

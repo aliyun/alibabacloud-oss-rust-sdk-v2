@@ -1,15 +1,13 @@
 //! Client methods for object multipart operations.
 
-use crate::client::BodyDataReader;
 use crate::models::{
     AbortMultipartUploadRequest, AbortMultipartUploadResult, CompleteMultipartUploadRequest,
     CompleteMultipartUploadResult, InitiateMultipartUploadRequest, InitiateMultipartUploadResult,
     ListMultipartUploadsRequest, ListMultipartUploadsResult, ListPartsRequest, ListPartsResult,
     UploadPartCopyRequest, UploadPartCopyResult, UploadPartRequest, UploadPartResult,
 };
-use crate::utils::{modify_request, update_content_length};
-use crate::{BodyContent, OperationInput, OperationOptions};
-use urlencoding;
+use crate::transform;
+use crate::OperationOptions;
 
 impl super::Client {
     /// Initiates a multipart upload to the OSS bucket.
@@ -39,14 +37,14 @@ impl super::Client {
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
     /// let request = InitiateMultipartUploadRequest {
-    ///     bucket: "my-bucket".to_string(),
-    ///     key: "my-object".to_string(),
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-object".to_string()),
     ///     ..Default::default()
     /// };
     ///
     /// match client.initiate_multipart_upload(&request).await {
     ///     Ok(initiate_result) => {
-    ///         println!("Multipart upload initiated successfully: {:?}", initiate_result.upload_id);
+    ///         println!("Multipart upload initiated successfully: {:?}", initiate_result.upload_id());
     ///     }
     ///     Err(error) => {
     ///         eprintln!("Failed to initiate multipart upload: {}", error);
@@ -58,39 +56,12 @@ impl super::Client {
         &self,
         request: &InitiateMultipartUploadRequest,
     ) -> Result<InitiateMultipartUploadResult, Box<dyn std::error::Error + Send + Sync>> {
-        let mut input = OperationInput {
-            op_name: "InitiateMultipartUpload".to_string(),
-            method: http::Method::POST,
-            bucket: Some(request.bucket.clone()),
-            key: Some(request.key.clone()),
-            parameters: [("uploads", "")] // This is required to indicate multipart upload initiation
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-            ..Default::default()
-        };
-
-        modify_request(
-            &mut input,
-            request.header_map(),
-            request.query_map(),
-            vec![],
-        )?;
-
-        let mut output = self
-            .invoke_operation(&input, OperationOptions::default())
+        let input = transform::from_initiate_multipart_upload(request)?;
+        let output = self
+            .inner
+            .invoke_operation(input, OperationOptions::default())
             .await?;
-
-        // Parse the XML response body
-        let body_data = output.get_all_data().await?;
-        let data_str = String::from_utf8_lossy(&body_data);
-        let result: InitiateMultipartUploadResult = quick_xml::de::from_str(&data_str)?;
-
-        // Update the common fields from the response
-        let mut mutable_result = result;
-        mutable_result.update_result(&output);
-
-        Ok(mutable_result)
+        transform::to_initiate_multipart_upload(output).await
     }
 }
 
@@ -118,23 +89,23 @@ impl super::Client {
     /// # use alibabacloud_oss_sdk_rust_v2::models::UploadPartRequest;
     /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
     /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::BodyContent;
+    /// # use alibabacloud_oss_sdk_rust_v2::RequestBody;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
     /// let part_data = b"Content of the part to upload";
     /// let request = UploadPartRequest {
-    ///     bucket: "my-bucket".to_string(),
-    ///     key: "my-object".to_string(),
-    ///     part_number: 1,  // part number must be between 1 and 10000
-    ///     upload_id: "upload-id-from-initiate-multipart-upload".to_string(),
-    ///     body: Some(BodyContent::from_bytes(part_data.to_vec(), None)),
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-object".to_string()),
+    ///     part_number: Some(1),  // part number must be between 1 and 10000
+    ///     upload_id: Some("upload-id-from-initiate-multipart-upload".to_string()),
+    ///     body: Some(RequestBody::from_bytes(part_data.to_vec())),
     ///     ..Default::default()
     /// };
     ///
-    /// match client.upload_part(request).await {
+    /// match client.upload_part(&request).await {
     ///     Ok(upload_part_result) => {
-    ///         println!("Part uploaded successfully: {:?}", upload_part_result.etag);
+    ///         println!("Part uploaded successfully: {:?}", upload_part_result.etag());
     ///     }
     ///     Err(error) => {
     ///         eprintln!("Failed to upload part: {}", error);
@@ -144,40 +115,14 @@ impl super::Client {
     /// ```
     pub async fn upload_part(
         &self,
-        request: UploadPartRequest,
+        request: &UploadPartRequest,
     ) -> Result<UploadPartResult, Box<dyn std::error::Error + Send + Sync>> {
-        let headers = request.header_map();
-        let queries = request.query_map();
-        let bucket = request.bucket.clone();
-        let key = request.key.clone();
-
-        let mut input = OperationInput {
-            op_name: "UploadPart".to_string(),
-            method: http::Method::PUT,
-            bucket: Some(bucket),
-            key: Some(key),
-            body: request.body,
-            parameters: [
-                ("partNumber", request.part_number.to_string()),
-                ("uploadId", request.upload_id.clone()),
-            ]
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect(),
-            ..Default::default()
-        };
-
-        modify_request(&mut input, headers, queries, vec![update_content_length])?;
-
+        let input = transform::from_upload_part(request)?;
         let output = self
-            .invoke_operation(&input, OperationOptions::default())
+            .inner
+            .invoke_operation(input, OperationOptions::default())
             .await?;
-
-        let mut result = UploadPartResult::default();
-
-        result.update_result(&output);
-
-        Ok(result)
+        transform::to_upload_part(output)
     }
 }
 
@@ -209,18 +154,19 @@ impl super::Client {
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
     /// let request = UploadPartCopyRequest {
-    ///     bucket: "destination-bucket".to_string(),
-    ///     key: "destination-object".to_string(),
-    ///     part_number: 1,  // part number must be between 1 and 10000
-    ///     upload_id: "upload-id-from-initiate-multipart-upload".to_string(),
-    ///     copy_source: "/source-bucket/source-object".to_string(),
+    ///     bucket: Some("destination-bucket".to_string()),
+    ///     key: Some("destination-object".to_string()),
+    ///     part_number: Some(1),  // part number must be between 1 and 10000
+    ///     upload_id: Some("upload-id-from-initiate-multipart-upload".to_string()),
+    ///     source_bucket: Some("source-bucket".to_string()),
+    ///     source_key: Some("source-object".to_string()),
     ///     copy_source_range: Some("bytes=0-1048575".to_string()), // Copy first 1MB
     ///     ..Default::default()
     /// };
     ///
     /// match client.upload_part_copy(&request).await {
     ///     Ok(upload_part_copy_result) => {
-    ///         println!("Part copied successfully: {:?}", upload_part_copy_result.etag);
+    ///         println!("Part copied successfully: {:?}", upload_part_copy_result.etag());
     ///     }
     ///     Err(error) => {
     ///         eprintln!("Failed to copy part: {}", error);
@@ -232,41 +178,12 @@ impl super::Client {
         &self,
         request: &UploadPartCopyRequest,
     ) -> Result<UploadPartCopyResult, Box<dyn std::error::Error + Send + Sync>> {
-        let mut input = OperationInput {
-            op_name: "UploadPartCopy".to_string(),
-            method: http::Method::PUT,
-            bucket: Some(request.bucket.clone()),
-            key: Some(request.key.clone()),
-            parameters: [
-                ("partNumber", request.part_number.to_string()),
-                ("uploadId", request.upload_id.clone()),
-            ]
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect(),
-            ..Default::default()
-        };
-
-        modify_request(
-            &mut input,
-            request.header_map(),
-            request.query_map(),
-            vec![],
-        )?;
-
-        let mut output = self
-            .invoke_operation(&input, OperationOptions::default())
+        let input = transform::from_upload_part_copy(request)?;
+        let output = self
+            .inner
+            .invoke_operation(input, OperationOptions::default())
             .await?;
-
-        let body_bytes = output.get_all_data().await?;
-        let body_data = String::from_utf8_lossy(&body_bytes).into_owned();
-        let result: UploadPartCopyResult = quick_xml::de::from_str(&body_data)?;
-
-        // Update the common fields from the response
-        let mut mutable_result = result;
-        mutable_result.update_result(&output);
-
-        Ok(mutable_result)
+        transform::to_upload_part_copy(output).await
     }
 }
 
@@ -297,18 +214,18 @@ impl super::Client {
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
     /// let request = ListPartsRequest {
-    ///     bucket: "my-bucket".to_string(),
-    ///     key: "my-object".to_string(),
-    ///     upload_id: "upload-id-from-initiate-multipart-upload".to_string(),
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-object".to_string()),
+    ///     upload_id: Some("upload-id-from-initiate-multipart-upload".to_string()),
     ///     max_parts: Some(100),
     ///     ..Default::default()
     /// };
     ///
     /// match client.list_parts(&request).await {
     ///     Ok(result) => {
-    ///         println!("Found {} parts", result.parts.len());
-    ///         for part in result.parts {
-    ///             println!("Part {}: ETag={}, Size={} bytes",
+    ///         println!("Found {} parts", result.parts().len());
+    ///         for part in result.parts() {
+    ///             println!("Part {:?}: ETag={:?}, Size={:?} bytes",
     ///                      part.part_number, part.etag, part.size);
     ///         }
     ///     }
@@ -322,66 +239,12 @@ impl super::Client {
         &self,
         request: &ListPartsRequest,
     ) -> Result<ListPartsResult, Box<dyn std::error::Error + Send + Sync>> {
-        let mut input = OperationInput {
-            op_name: "ListParts".to_string(),
-            method: http::Method::GET,
-            bucket: Some(request.bucket.clone()),
-            key: Some(request.key.clone()),
-            parameters: [
-                ("uploadId", request.upload_id.clone()),
-                ("encoding-type", "url".to_string()),
-            ]
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect(),
-            ..Default::default()
-        };
-
-        // Add optional parameters
-        if let Some(max_parts) = request.max_parts {
-            input
-                .parameters
-                .insert("max-parts".to_string(), max_parts.to_string());
-        }
-        if let Some(part_number_marker) = request.part_number_marker {
-            input.parameters.insert(
-                "part-number-marker".to_string(),
-                part_number_marker.to_string(),
-            );
-        }
-        if let Some(encoding_type) = &request.encoding_type {
-            input
-                .parameters
-                .insert("encoding-type".to_string(), encoding_type.clone());
-        }
-
-        modify_request(
-            &mut input,
-            request.header_map(),
-            request.query_map(),
-            vec![],
-        )?;
-
-        let mut output = self
-            .invoke_operation(&input, OperationOptions::default())
+        let input = transform::from_list_parts(request)?;
+        let output = self
+            .inner
+            .invoke_operation(input, OperationOptions::default())
             .await?;
-
-        // Parse the XML response body
-        let body_data = output.get_all_data().await?;
-        let data_str = String::from_utf8_lossy(&body_data);
-        let mut result: ListPartsResult = quick_xml::de::from_str(&data_str)?;
-
-        // Update the common fields from the response
-        result.update_result(&output);
-
-        // Decode object keys after XML deserialization
-        if let Some(ref mut key) = result.key {
-            *key = urlencoding::decode(key)
-                .unwrap_or_else(|_| std::borrow::Cow::Borrowed(key))
-                .to_string();
-        }
-
-        Ok(result)
+        transform::to_list_parts(output).await
     }
 }
 
@@ -406,32 +269,36 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::{CompleteMultipartUploadRequest, CompleteMultipartUploadPart};
+    /// # use alibabacloud_oss_sdk_rust_v2::models::{CompleteMultipartUpload, CompleteMultipartUploadRequest, Part};
     /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
     /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
     /// let request = CompleteMultipartUploadRequest {
-    ///     bucket: "my-bucket".to_string(),
-    ///     key: "my-object".to_string(),
-    ///     upload_id: "upload-id-from-initiate-multipart-upload".to_string(),
-    ///     parts: vec![
-    ///         CompleteMultipartUploadPart {
-    ///             part_number: 1,
-    ///             etag: "\"3349DC700140D7F86A0784842780****\"".to_string(),
-    ///         },
-    ///         CompleteMultipartUploadPart {
-    ///             part_number: 2,
-    ///             etag: "\"8EFDA8BE206636A695359836FE0A****\"".to_string(),
-    ///         },
-    ///     ],
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-object".to_string()),
+    ///     upload_id: Some("upload-id-from-initiate-multipart-upload".to_string()),
+    ///     complete_multipart_upload: Some(CompleteMultipartUpload {
+    ///         parts: vec![
+    ///             Part {
+    ///                 part_number: Some(1),
+    ///                 etag: Some("\"3349DC700140D7F86A0784842780****\"".to_string()),
+    ///                 ..Default::default()
+    ///             },
+    ///             Part {
+    ///                 part_number: Some(2),
+    ///                 etag: Some("\"8EFDA8BE206636A695359836FE0A****\"".to_string()),
+    ///                 ..Default::default()
+    ///             },
+    ///         ],
+    ///     }),
     ///     ..Default::default()
     /// };
     ///
     /// match client.complete_multipart_upload(&request).await {
     ///     Ok(result) => {
-    ///         println!("Multipart upload completed: {:?}", result.etag);
+    ///         println!("Multipart upload completed: {:?}", result.etag());
     ///     }
     ///     Err(error) => {
     ///         eprintln!("Failed to complete multipart upload: {}", error);
@@ -443,48 +310,12 @@ impl super::Client {
         &self,
         request: &CompleteMultipartUploadRequest,
     ) -> Result<CompleteMultipartUploadResult, Box<dyn std::error::Error + Send + Sync>> {
-        let mut input = OperationInput {
-            op_name: "CompleteMultipartUpload".to_string(),
-            method: http::Method::POST,
-            bucket: Some(request.bucket.clone()),
-            key: Some(request.key.clone()),
-            parameters: [("uploadId", request.upload_id.clone())]
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-            headers: [("Content-Type", "application/octet-stream")]
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-            ..Default::default()
-        };
-
-        // Serialize the parts as XML body
-        let xml_body = quick_xml::se::to_string_with_root("CompleteMultipartUpload", request)?;
-
-        input.body = Some(BodyContent::from_text(xml_body, None));
-
-        modify_request(
-            &mut input,
-            request.header_map(),
-            request.query_map(),
-            vec![update_content_length],
-        )?;
-
-        let mut output = self
-            .invoke_operation(&input, OperationOptions::default())
+        let input = transform::from_complete_multipart_upload(request)?;
+        let output = self
+            .inner
+            .invoke_operation(input, OperationOptions::default())
             .await?;
-
-        // Parse the XML response
-        let body_data = output.get_all_data().await?;
-        let data_str = String::from_utf8_lossy(&body_data);
-        let result: CompleteMultipartUploadResult = quick_xml::de::from_str(&data_str)?;
-
-        // Update the common fields from the response
-        let mut mutable_result = result;
-        mutable_result.update_result(&output);
-
-        Ok(mutable_result)
+        transform::to_complete_multipart_upload(output).await
     }
 }
 
@@ -518,9 +349,9 @@ impl super::Client {
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
     /// let request = AbortMultipartUploadRequest {
-    ///     bucket: "my-bucket".to_string(),
-    ///     key: "my-object".to_string(),
-    ///     upload_id: "upload-id-from-initiate-multipart-upload".to_string(),
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-object".to_string()),
+    ///     upload_id: Some("upload-id-from-initiate-multipart-upload".to_string()),
     ///     ..Default::default()
     /// };
     ///
@@ -538,34 +369,12 @@ impl super::Client {
         &self,
         request: &AbortMultipartUploadRequest,
     ) -> Result<AbortMultipartUploadResult, Box<dyn std::error::Error + Send + Sync>> {
-        let mut input = OperationInput {
-            op_name: "AbortMultipartUpload".to_string(),
-            method: http::Method::DELETE,
-            bucket: Some(request.bucket.clone()),
-            key: Some(request.key.clone()),
-            parameters: [("uploadId", request.upload_id.clone())]
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-            ..Default::default()
-        };
-
-        modify_request(
-            &mut input,
-            request.header_map(),
-            request.query_map(),
-            vec![],
-        )?;
-
+        let input = transform::from_abort_multipart_upload(request)?;
         let output = self
-            .invoke_operation(&input, OperationOptions::default())
+            .inner
+            .invoke_operation(input, OperationOptions::default())
             .await?;
-
-        let mut result = AbortMultipartUploadResult::default();
-
-        result.update_result(&output);
-
-        Ok(result)
+        transform::to_abort_multipart_upload(output)
     }
 }
 
@@ -597,7 +406,7 @@ impl super::Client {
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
     /// let request = ListMultipartUploadsRequest {
-    ///     bucket: "my-bucket".to_string(),
+    ///     bucket: Some("my-bucket".to_string()),
     ///     max_uploads: Some(100),
     ///     prefix: Some("my-prefix".to_string()),
     ///     ..Default::default()
@@ -605,9 +414,9 @@ impl super::Client {
     ///
     /// match client.list_multipart_uploads(&request).await {
     ///     Ok(result) => {
-    ///         println!("Found {} in-progress uploads", result.uploads.len());
-    ///         for upload in result.uploads {
-    ///             println!("Upload ID: {}, Key: {}, Initiated: {:?}",
+    ///         println!("Found {} in-progress uploads", result.uploads().len());
+    ///         for upload in result.uploads() {
+    ///             println!("Upload ID: {:?}, Key: {:?}, Initiated: {:?}",
     ///                      upload.upload_id, upload.key, upload.initiated);
     ///         }
     ///     }
@@ -621,43 +430,11 @@ impl super::Client {
         &self,
         request: &ListMultipartUploadsRequest,
     ) -> Result<ListMultipartUploadsResult, Box<dyn std::error::Error + Send + Sync>> {
-        let mut input = OperationInput {
-            op_name: "ListMultipartUploads".to_string(),
-            method: http::Method::GET,
-            bucket: Some(request.bucket.clone()),
-            parameters: [("uploads", ""), ("encoding-type", "url")] // This is required to indicate multipart uploads listing and to enable URL encoding
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-            ..Default::default()
-        };
-
-        modify_request(
-            &mut input,
-            request.header_map(),
-            request.query_map(),
-            vec![],
-        )?;
-
-        let mut output = self
-            .invoke_operation(&input, OperationOptions::default())
+        let input = transform::from_list_multipart_uploads(request)?;
+        let output = self
+            .inner
+            .invoke_operation(input, OperationOptions::default())
             .await?;
-
-        // Parse the XML response body
-        let body_data = output.get_all_data().await?;
-        let data_str = String::from_utf8_lossy(&body_data);
-        let mut result: ListMultipartUploadsResult = quick_xml::de::from_str(&data_str)?;
-
-        // Update the common fields from the response
-        result.update_result(&output);
-
-        // Decode object keys after XML deserialization
-        for upload in &mut result.uploads {
-            upload.key = urlencoding::decode(&upload.key)
-                .unwrap_or_else(|_| std::borrow::Cow::Borrowed(&upload.key))
-                .to_string();
-        }
-
-        Ok(result)
+        transform::to_list_multipart_uploads(output).await
     }
 }

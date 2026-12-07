@@ -18,7 +18,7 @@ async fn main() {
 
     match client
         .list_multipart_uploads(&ListMultipartUploadsRequest {
-            bucket: args.bucket.clone(),
+            bucket: Some(args.bucket.clone()),
             prefix: common::extra_arg("--prefix"),
             max_uploads: Some(100),
             ..Default::default()
@@ -28,14 +28,14 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, bucket: {:?}, isTruncated: {:?}",
-                result.common.status,
-                common::request_id(&result.common),
-                result.bucket,
-                result.is_truncated
+                result.status(),
+                common::request_id(result.headers()),
+                result.bucket(),
+                result.is_truncated()
             );
-            for upload in &result.uploads {
+            for upload in result.uploads() {
                 println!(
-                    "key: {}, uploadId: {}, initiated: {:?}",
+                    "key: {:?}, uploadId: {:?}, initiated: {:?}",
                     upload.key, upload.upload_id, upload.initiated
                 );
             }

@@ -8,10 +8,10 @@ pub mod log;
 pub mod models;
 pub mod retry;
 pub mod signer;
+pub(crate) mod transform;
 pub mod transport;
 pub mod utils;
 
 mod types;
 
 pub use self::types::*;
-pub use alibabacloud_oss_sdk_rust_v2_api_model::*;

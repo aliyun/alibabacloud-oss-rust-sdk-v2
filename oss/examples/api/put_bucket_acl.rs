@@ -19,8 +19,8 @@ async fn main() {
 
     match client
         .put_bucket_acl(&PutBucketAclRequest {
-            bucket: args.bucket.clone(),
-            bucket_acl_type: acl.clone(),
+            bucket: Some(args.bucket.clone()),
+            acl: Some(acl.clone()),
             ..Default::default()
         })
         .await
@@ -28,8 +28,8 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, acl set to: {}",
-                result.common.status,
-                common::request_id(&result.common),
+                result.status(),
+                common::request_id(result.headers()),
                 acl
             );
         }

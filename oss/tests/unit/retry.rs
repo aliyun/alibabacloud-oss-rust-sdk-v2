@@ -13,7 +13,7 @@ fn test_nop_retryer_max_attempts() {
 #[test]
 fn test_nop_retryer_not_retryable() {
     let retryer = NopRetryer::new();
-    let error = IoError::new(ErrorKind::Other, "test error");
+    let error = IoError::other("test error");
 
     assert!(!retryer.is_error_retryable(&error));
 }
@@ -21,7 +21,7 @@ fn test_nop_retryer_not_retryable() {
 #[test]
 fn test_nop_retryer_retry_delay_error() {
     let retryer = NopRetryer::new();
-    let error = IoError::new(ErrorKind::Other, "test error");
+    let error = IoError::other("test error");
 
     let result = retryer.retry_delay(1, &error);
     assert!(result.is_err());

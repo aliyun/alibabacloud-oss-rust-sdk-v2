@@ -8,10 +8,10 @@ use common::*;
 
 use alibabacloud_oss_sdk_rust_v2::client::{BodyDataReader, ByteStream};
 use alibabacloud_oss_sdk_rust_v2::models::{
-    DeleteMultipleObjectsRequest, DeleteObject, DeleteObjectRequest, GetObjectRequest,
-    HeadObjectRequest, PutObjectRequest,
+    Delete, DeleteMultipleObjectsRequest, DeleteObjectRequest, GetObjectRequest, HeadObjectRequest,
+    ObjectIdentifier, PutObjectRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::{BodyContent, ServiceError};
+use alibabacloud_oss_sdk_rust_v2::{RequestBody, ServiceError};
 use bytes::Bytes;
 
 #[tokio::test]
@@ -31,24 +31,24 @@ async fn test_put_get_delete_text() {
 
     let head = client
         .head_object(&HeadObjectRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
             ..Default::default()
         })
         .await
         .expect("head_object failed");
-    assert_eq!(head.content_length, Some(content.len() as u64));
-    assert_eq!(head.etag, put.etag);
+    assert_eq!(head.content_length(), content.len() as i64);
+    assert_eq!(head.etag(), put.etag());
 
     let delete = client
         .delete_object(&DeleteObjectRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
             ..Default::default()
         })
         .await
         .expect("delete_object failed");
-    assert_eq!(delete.common.status, http::StatusCode::NO_CONTENT);
+    assert_eq!(delete.status(), 204);
 
     delete_bucket(&client, &bucket).await;
 }
@@ -66,15 +66,15 @@ async fn test_put_object_bytes_and_empty() {
     let binary: Vec<u8> = (0..=255u8).collect();
     let bytes_key = unique_key("bytes");
     let result = client
-        .put_object(PutObjectRequest {
-            bucket: bucket.clone(),
-            key: bytes_key.clone(),
-            body: Some(BodyContent::from_bytes(Bytes::from(binary.clone()), None)),
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(bytes_key.clone()),
+            body: Some(RequestBody::from_bytes(Bytes::from(binary.clone()))),
             ..Default::default()
         })
         .await
         .expect("put_object bytes failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
+    assert_eq!(result.status(), 200);
     assert_eq!(get_data(&client, &bucket, &bytes_key).await, binary);
 
     // Empty content roundtrip.
@@ -85,8 +85,8 @@ async fn test_put_object_bytes_and_empty() {
     for k in [&bytes_key, &empty_key] {
         client
             .delete_object(&DeleteObjectRequest {
-                bucket: bucket.clone(),
-                key: k.to_string(),
+                bucket: Some(bucket.clone()),
+                key: Some(k.to_string()),
                 ..Default::default()
             })
             .await
@@ -107,7 +107,7 @@ async fn test_put_object_stream() {
 
     // 1MB of predictable data, streamed in 64KB chunks (not replayable).
     const SIZE: usize = 1024 * 1024;
-    let content: Vec<u8> = (0..SIZE).map(|i| (b'A' + (i % 26) as u8) as u8).collect();
+    let content: Vec<u8> = (0..SIZE).map(|i| b'A' + (i % 26) as u8).collect();
     let stream =
         futures_util::stream::unfold((content.clone(), 0usize), |(data, pos)| async move {
             if pos >= data.len() {
@@ -119,20 +119,19 @@ async fn test_put_object_stream() {
             }
         });
     let result = client
-        .put_object(PutObjectRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
-            body: Some(BodyContent::from_stream(
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            body: Some(RequestBody::from_stream(
                 ByteStream::new(stream),
-                SIZE as u64,
-                None,
+                Some(SIZE as u64),
             )),
             ..Default::default()
         })
         .await
         .expect("put_object stream failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
-    assert!(result.etag.is_some());
+    assert_eq!(result.status(), 200);
+    assert!(!result.etag().is_empty());
 
     let data = get_data(&client, &bucket, &key).await;
     assert_eq!(data.len(), SIZE);
@@ -140,8 +139,8 @@ async fn test_put_object_stream() {
 
     client
         .delete_object(&DeleteObjectRequest {
-            bucket: bucket.clone(),
-            key,
+            bucket: Some(bucket.clone()),
+            key: Some(key),
             ..Default::default()
         })
         .await
@@ -160,43 +159,37 @@ async fn test_put_object_custom_headers() {
     create_bucket(&client, &bucket).await;
 
     let mut request = PutObjectRequest {
-        bucket: bucket.clone(),
-        key: key.clone(),
-        body: Some(BodyContent::from_text("with headers".to_string(), None)),
+        bucket: Some(bucket.clone()),
+        key: Some(key.clone()),
+        body: Some(RequestBody::from_string("with headers".to_string())),
         content_type: Some("text/plain".to_string()),
         cache_control: Some("max-age=3600".to_string()),
         ..Default::default()
     };
-    request
-        .common
-        .headers
-        .insert("x-oss-meta-author".to_string(), "test-user".to_string());
-    let result = client.put_object(request).await.expect("put_object failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
+    request.set_header("x-oss-meta-author", "test-user");
+    let result = client
+        .put_object(&request)
+        .await
+        .expect("put_object failed");
+    assert_eq!(result.status(), 200);
 
     // The user metadata and standard headers must come back on HEAD.
     let head = client
         .head_object(&HeadObjectRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
             ..Default::default()
         })
         .await
         .expect("head_object failed");
-    assert_eq!(
-        head.common.headers.get("x-oss-meta-author"),
-        Some("test-user")
-    );
-    assert_eq!(head.content_type.as_deref(), Some("text/plain"));
-    assert_eq!(
-        head.common.headers.get("cache-control"),
-        Some("max-age=3600")
-    );
+    assert_eq!(head.headers().get("x-oss-meta-author"), Some("test-user"));
+    assert_eq!(head.content_type(), "text/plain");
+    assert_eq!(head.headers().get("cache-control"), Some("max-age=3600"));
 
     client
         .delete_object(&DeleteObjectRequest {
-            bucket: bucket.clone(),
-            key,
+            bucket: Some(bucket.clone()),
+            key: Some(key),
             ..Default::default()
         })
         .await
@@ -219,34 +212,34 @@ async fn test_get_object_range() {
     // Valid range: 206 with exactly the requested slice.
     let mut result = client
         .get_object(&GetObjectRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
             range: Some("bytes=0-9".to_string()),
             ..Default::default()
         })
         .await
         .expect("get_object range failed");
-    assert_eq!(result.common.status, http::StatusCode::PARTIAL_CONTENT);
-    assert!(result.content_range.is_some());
+    assert_eq!(result.status(), 206);
+    assert!(!result.content_range().is_empty());
     assert_eq!(result.get_all_data().await.unwrap(), b"0123456789");
 
     // Out-of-bounds end: OSS ignores the invalid range and returns 200 full.
     let mut result = client
         .get_object(&GetObjectRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
             range: Some(format!("bytes=0-{}", content.len())),
             ..Default::default()
         })
         .await
         .expect("get_object invalid range failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
+    assert_eq!(result.status(), 200);
     assert_eq!(result.get_all_data().await.unwrap(), content.as_bytes());
 
     client
         .delete_object(&DeleteObjectRequest {
-            bucket: bucket.clone(),
-            key,
+            bucket: Some(bucket.clone()),
+            key: Some(key),
             ..Default::default()
         })
         .await
@@ -268,8 +261,8 @@ async fn test_get_object_try_next() {
 
     let mut result = client
         .get_object(&GetObjectRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
             ..Default::default()
         })
         .await
@@ -283,8 +276,8 @@ async fn test_get_object_try_next() {
 
     client
         .delete_object(&DeleteObjectRequest {
-            bucket: bucket.clone(),
-            key,
+            bucket: Some(bucket.clone()),
+            key: Some(key),
             ..Default::default()
         })
         .await
@@ -302,36 +295,36 @@ async fn test_head_object_conditions() {
 
     create_bucket(&client, &bucket).await;
     let put = put_text(&client, &bucket, &key, "conditional head").await;
-    let etag = put.etag.unwrap();
+    let etag = put.etag().to_string();
 
     // if-none-match with a different ETag: object is returned (200).
     let result = client
         .head_object(&HeadObjectRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
             if_none_match: Some("\"non-matching-etag\"".to_string()),
             ..Default::default()
         })
         .await
         .expect("head_object if_none_match failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
+    assert_eq!(result.status(), 200);
 
     // if-match with the actual ETag: precondition passes (200).
     let result = client
         .head_object(&HeadObjectRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
             if_match: Some(etag),
             ..Default::default()
         })
         .await
         .expect("head_object if_match failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
+    assert_eq!(result.status(), 200);
 
     client
         .delete_object(&DeleteObjectRequest {
-            bucket: bucket.clone(),
-            key,
+            bucket: Some(bucket.clone()),
+            key: Some(key),
             ..Default::default()
         })
         .await
@@ -351,13 +344,13 @@ async fn test_delete_nonexistent_object_is_idempotent() {
     // Deleting a missing key succeeds with 204 (idempotent).
     let result = client
         .delete_object(&DeleteObjectRequest {
-            bucket: bucket.clone(),
-            key: "no-such-key.txt".to_string(),
+            bucket: Some(bucket.clone()),
+            key: Some("no-such-key.txt".to_string()),
             ..Default::default()
         })
         .await
         .expect("delete_object should be idempotent");
-    assert_eq!(result.common.status, http::StatusCode::NO_CONTENT);
+    assert_eq!(result.status(), 204);
 
     delete_bucket(&client, &bucket).await;
 }
@@ -377,8 +370,8 @@ async fn test_get_object_invalid_version_id() {
     // service error (400 InvalidArgument or 404 NoSuchVersion).
     let err = client
         .get_object(&GetObjectRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
             version_id: Some("CAEQinvalid-version-id".to_string()),
             ..Default::default()
         })
@@ -388,8 +381,7 @@ async fn test_get_object_invalid_version_id() {
         .downcast_ref::<ServiceError>()
         .expect("expected ServiceError");
     assert!(
-        e.status_code == http::StatusCode::BAD_REQUEST
-            || e.status_code == http::StatusCode::NOT_FOUND,
+        e.status_code == 400 || e.status_code == 404,
         "unexpected status: {}",
         e.status_code
     );
@@ -397,8 +389,8 @@ async fn test_get_object_invalid_version_id() {
 
     client
         .delete_object(&DeleteObjectRequest {
-            bucket: bucket.clone(),
-            key,
+            bucket: Some(bucket.clone()),
+            key: Some(key),
             ..Default::default()
         })
         .await
@@ -432,24 +424,26 @@ async fn test_delete_multiple_objects() {
     // Verbose mode: the response lists every deleted key verbatim.
     let result = client
         .delete_multiple_objects(&DeleteMultipleObjectsRequest {
-            bucket: bucket.clone(),
-            objects: keys
-                .iter()
-                .map(|k| DeleteObject {
-                    key: k.clone(),
-                    ..Default::default()
-                })
-                .collect(),
-            quiet: false,
+            bucket: Some(bucket.clone()),
+            delete: Some(Delete {
+                objects: keys
+                    .iter()
+                    .map(|k| ObjectIdentifier {
+                        key: k.clone(),
+                        ..Default::default()
+                    })
+                    .collect(),
+                quiet: Some(false),
+            }),
             ..Default::default()
         })
         .await
         .expect("delete_multiple_objects failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
+    assert_eq!(result.status(), 200);
     let mut deleted: Vec<&str> = result
-        .deleted_objects
+        .deleted_objects()
         .iter()
-        .map(|d| d.key.as_str())
+        .filter_map(|d| d.key.as_deref())
         .collect();
     deleted.sort_unstable();
     let mut expected: Vec<&str> = keys.iter().map(|k| k.as_str()).collect();
@@ -460,14 +454,14 @@ async fn test_delete_multiple_objects() {
     for k in &keys {
         let err = client
             .head_object(&HeadObjectRequest {
-                bucket: bucket.clone(),
-                key: k.clone(),
+                bucket: Some(bucket.clone()),
+                key: Some(k.clone()),
                 ..Default::default()
             })
             .await
             .expect_err("head after batch delete should fail");
         let e = service_error(err.as_ref());
-        assert_eq!(e.status_code, http::StatusCode::NOT_FOUND);
+        assert_eq!(e.status_code, 404);
     }
 
     // Quiet mode: no per-object entries in the response.
@@ -475,30 +469,29 @@ async fn test_delete_multiple_objects() {
     put_text(&client, &bucket, &quiet_key, "quiet delete").await;
     let result = client
         .delete_multiple_objects(&DeleteMultipleObjectsRequest {
-            bucket: bucket.clone(),
-            objects: vec![DeleteObject {
-                key: quiet_key.clone(),
-                ..Default::default()
-            }],
-            quiet: true,
+            bucket: Some(bucket.clone()),
+            delete: Some(Delete {
+                objects: vec![ObjectIdentifier {
+                    key: quiet_key.clone(),
+                    ..Default::default()
+                }],
+                quiet: Some(true),
+            }),
             ..Default::default()
         })
         .await
         .expect("delete_multiple_objects quiet failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
-    assert!(result.deleted_objects.is_empty());
+    assert_eq!(result.status(), 200);
+    assert!(result.deleted_objects().is_empty());
     let err = client
         .head_object(&HeadObjectRequest {
-            bucket: bucket.clone(),
-            key: quiet_key,
+            bucket: Some(bucket.clone()),
+            key: Some(quiet_key),
             ..Default::default()
         })
         .await
         .expect_err("head after quiet delete should fail");
-    assert_eq!(
-        service_error(err.as_ref()).status_code,
-        http::StatusCode::NOT_FOUND
-    );
+    assert_eq!(service_error(err.as_ref()).status_code, 404);
 
     delete_bucket(&client, &bucket).await;
 }

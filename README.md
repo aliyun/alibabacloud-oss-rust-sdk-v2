@@ -68,7 +68,7 @@ use alibabacloud_oss_sdk_rust_v2::{
     config::Config,
     credential::EnvironmentVariableCredentialsProvider,
     models::{GetObjectRequest, PutObjectRequest},
-    BodyContent, SignatureVersion,
+    RequestBody, SignatureVersion,
 };
 use std::sync::Arc;
 
@@ -85,7 +85,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let request = PutObjectRequest {
         bucket: bucket.to_string(),
         key: "hello.txt".to_string(),
-        body: Some(BodyContent::from_text("Hello OSS!".to_string(), None)),
+        body: Some(RequestBody::from_string("Hello OSS!".to_string())),
         ..Default::default()
     };
     let result = client.put_object(request).await?;

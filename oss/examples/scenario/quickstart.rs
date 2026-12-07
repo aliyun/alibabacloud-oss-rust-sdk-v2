@@ -11,9 +11,8 @@
 mod common;
 
 use alibabacloud_oss_sdk_rust_v2::{
-    models::GetBucketInfoRequest,
-    models::{GetObjectRequest, PutObjectRequest},
-    BodyContent,
+    models::{GetBucketInfoRequest, GetObjectRequest, PutObjectRequest},
+    RequestBody,
 };
 
 #[tokio::main]
@@ -39,23 +38,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let content = "Hello, Alibaba Cloud OSS! 🎉";
 
     let put_request = PutObjectRequest {
-        bucket: bucket.clone(),
-        key: object_key.to_string(),
-        body: Some(BodyContent::from_text(content.to_string(), None)),
+        bucket: Some(bucket.clone()),
+        key: Some(object_key.to_string()),
+        body: Some(RequestBody::from_string(content.to_string())),
         ..Default::default()
     };
 
-    match client.put_object(put_request).await {
+    match client.put_object(&put_request).await {
         Ok(result) => {
             println!("   Upload successful!");
-            println!("   ETag: {:?}", result.common.headers.get("etag"));
+            println!("   ETag: {:?}", result.headers().get("etag"));
             println!(
                 "   Request ID: {}",
-                result
-                    .common
-                    .headers
-                    .get("x-oss-request-id")
-                    .unwrap_or(&"N/A".to_string())
+                result.headers().get("x-oss-request-id").unwrap_or("N/A")
             );
         }
         Err(e) => {
@@ -67,8 +62,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Example 2: Download object
     println!("Example 2: Download Object");
     let get_request = GetObjectRequest {
-        bucket: bucket.clone(),
-        key: object_key.to_string(),
+        bucket: Some(bucket.clone()),
+        key: Some(object_key.to_string()),
         ..Default::default()
     };
 
@@ -98,17 +93,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Example 3: Get bucket information
     println!("Example 3: Get Bucket Information");
     let info_request = GetBucketInfoRequest {
-        bucket: bucket.clone(),
+        bucket: Some(bucket.clone()),
         ..Default::default()
     };
 
     match client.get_bucket_info(&info_request).await {
         Ok(result) => {
             println!("   Successfully retrieved bucket information!");
-            println!("   Bucket name: {:?}", result.bucket_info.name);
-            println!("   Creation date: {:?}", result.bucket_info.creation_date);
-            println!("   Storage class: {:?}", result.bucket_info.storage_class);
-            println!("   Location: {:?}", result.bucket_info.location);
+            if let Some(info) = result.bucket_info.as_ref() {
+                println!("   Bucket name: {:?}", info.name);
+                println!("   Creation date: {:?}", info.creation_date);
+                println!("   Storage class: {:?}", info.storage_class);
+                println!("   Location: {:?}", info.location);
+            }
         }
         Err(e) => {
             println!("   Failed to get bucket information: {}", e);

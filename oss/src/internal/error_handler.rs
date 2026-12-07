@@ -4,7 +4,7 @@ use base64::{self, Engine};
 use chrono::DateTime;
 
 use crate::transport::{ResponseBody, ResponseMessage};
-use crate::ServiceError;
+use crate::{Headers, ServiceError};
 
 /// Converts an error response into a `ServiceError` by parsing the response
 /// body (XML), falling back to the base64-encoded `x-oss-err` header when the
@@ -38,10 +38,10 @@ pub(crate) fn try_convert_service_error(
         }
     }
 
-    let headers = response.headers.clone();
+    let headers = Headers::from_header_map(&response.headers);
 
     let mut service_error = ServiceError {
-        status_code: response.status,
+        status_code: i32::from(response.status.as_u16()),
         code: "BadErrorResponse".to_string(),
         request_id: response
             .header("X-Oss-Request-Id")
@@ -153,7 +153,7 @@ mod tests {
         let response = error_response(StatusCode::NOT_FOUND, body);
         let err = try_convert_service_error(&response).unwrap_err();
         let service_error = err.downcast_ref::<ServiceError>().unwrap();
-        assert_eq!(service_error.status_code, StatusCode::NOT_FOUND);
+        assert_eq!(service_error.status_code, 404);
         assert_eq!(service_error.code, "NoSuchKey");
         assert_eq!(service_error.message, "The specified key does not exist.");
         assert_eq!(service_error.request_id, "6499D7FE3520D334339F8907");

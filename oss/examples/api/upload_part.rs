@@ -7,7 +7,7 @@
 mod common;
 
 use alibabacloud_oss_sdk_rust_v2::models::UploadPartRequest;
-use alibabacloud_oss_sdk_rust_v2::BodyContent;
+use alibabacloud_oss_sdk_rust_v2::RequestBody;
 
 #[tokio::main]
 async fn main() {
@@ -29,12 +29,12 @@ async fn main() {
 
     let data = "sample part data for upload";
     match client
-        .upload_part(UploadPartRequest {
-            bucket: args.bucket.clone(),
-            key: args.key.clone(),
-            upload_id: upload_id.clone(),
-            part_number,
-            body: Some(BodyContent::from_text(data.to_string(), None)),
+        .upload_part(&UploadPartRequest {
+            bucket: Some(args.bucket.clone()),
+            key: Some(args.key.clone()),
+            upload_id: Some(upload_id.clone()),
+            part_number: Some(part_number),
+            body: Some(RequestBody::from_string(data.to_string())),
             ..Default::default()
         })
         .await
@@ -42,10 +42,10 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, partNumber: {}, etag: {:?}",
-                result.common.status,
-                common::request_id(&result.common),
+                result.status(),
+                common::request_id(result.headers()),
                 part_number,
-                result.etag
+                result.etag()
             );
         }
         Err(e) => {

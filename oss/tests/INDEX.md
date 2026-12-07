@@ -9,14 +9,13 @@ Rust convention.
 
 | Directory | Description |
 |-----------|-------------|
-| [unit/](unit/) | Offline unit tests: API models, derive macros (`derive_models`), credential providers, errors, logging, retry, signer |
+| [unit/](unit/) | Offline unit tests: API models, credential providers, errors, logging, retry, signer |
 | [integration/](integration/) | Integration tests against a real OSS endpoint, one file per API group |
 
 Nested targets are registered explicitly in `oss/Cargo.toml`
-(`autotests = false` + `[[test]]` entries). The `api_model` crate is a pure
-leaf crate (syn + quote); its derive-macro tests live here in
-`unit/derive_models.rs` because the generated code references
-`OperationOutput` from the SDK.
+(`autotests = false` + `[[test]]` entries). Request/response serde tests for
+the transform layer live inline in `oss/src/transform/serde_*.rs`
+(`#[cfg(test)]` modules), one set per operation.
 
 ## Unit Tests
 
@@ -54,7 +53,7 @@ Conventions:
 | Target | Covers |
 |--------|--------|
 | `integration_client` | Client lifecycle: normal flow, invalid input, missing resources, invalid credentials |
-| `integration_bucket_basic` | CreateBucket, GetBucketInfo, DeleteBucket |
+| `integration_bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |
 | `integration_bucket_acl` | PutBucketAcl, GetBucketAcl |
 | `integration_bucket_objects` | ListObjectsV2: prefix, delimiter, pagination |
 | `integration_object_basic` | PutObject (text/bytes/empty/stream/headers), GetObject (full/range/streaming), HeadObject, DeleteObject, DeleteMultipleObjects |

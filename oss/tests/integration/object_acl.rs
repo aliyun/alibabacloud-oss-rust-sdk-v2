@@ -22,42 +22,47 @@ async fn test_put_get_object_acl() {
     // Default object ACL follows the bucket (private).
     let result = client
         .get_object_acl(&GetObjectAclRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
             ..Default::default()
         })
         .await
         .expect("get_object_acl failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
-    assert_eq!(result.acl.as_deref(), Some("default"));
-    assert!(result.owner.is_some());
+    assert_eq!(result.status(), 200);
+    assert_eq!(result.acl(), "default");
+    assert!(result
+        .access_control_policy
+        .as_ref()
+        .expect("access_control_policy missing")
+        .owner
+        .is_some());
 
     // Set public-read. Some test accounts forbid public object ACLs; in that
     // case the service must answer 403 AccessDenied.
     match client
         .put_object_acl(&PutObjectAclRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
-            acl: "public-read".to_string(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            object_acl: Some("public-read".to_string()),
             ..Default::default()
         })
         .await
     {
         Ok(put) => {
-            assert_eq!(put.common.status, http::StatusCode::OK);
+            assert_eq!(put.status(), 200);
             let result = client
                 .get_object_acl(&GetObjectAclRequest {
-                    bucket: bucket.clone(),
-                    key: key.clone(),
+                    bucket: Some(bucket.clone()),
+                    key: Some(key.clone()),
                     ..Default::default()
                 })
                 .await
                 .expect("get_object_acl failed");
-            assert_eq!(result.acl.as_deref(), Some("public-read"));
+            assert_eq!(result.acl(), "public-read");
         }
         Err(err) => {
             let e = service_error(err.as_ref());
-            assert_eq!(e.status_code, http::StatusCode::FORBIDDEN);
+            assert_eq!(e.status_code, 403);
             assert_eq!(e.code, "AccessDenied");
         }
     }
@@ -65,27 +70,27 @@ async fn test_put_get_object_acl() {
     // Set private explicitly and verify the put/get roundtrip.
     client
         .put_object_acl(&PutObjectAclRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
-            acl: "private".to_string(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            object_acl: Some("private".to_string()),
             ..Default::default()
         })
         .await
         .expect("put_object_acl private failed");
     let result = client
         .get_object_acl(&GetObjectAclRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
             ..Default::default()
         })
         .await
         .expect("get_object_acl failed");
-    assert_eq!(result.acl.as_deref(), Some("private"));
+    assert_eq!(result.acl(), "private");
 
     client
         .delete_object(&DeleteObjectRequest {
-            bucket: bucket.clone(),
-            key,
+            bucket: Some(bucket.clone()),
+            key: Some(key),
             ..Default::default()
         })
         .await
@@ -104,14 +109,14 @@ async fn test_get_object_acl_nonexistent() {
 
     let err = client
         .get_object_acl(&GetObjectAclRequest {
-            bucket: bucket.clone(),
-            key: "no-such-key.txt".to_string(),
+            bucket: Some(bucket.clone()),
+            key: Some("no-such-key.txt".to_string()),
             ..Default::default()
         })
         .await
         .expect_err("get_object_acl for missing key should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, http::StatusCode::NOT_FOUND);
+    assert_eq!(e.status_code, 404);
     assert_eq!(e.code, "NoSuchKey");
 
     delete_bucket(&client, &bucket).await;
@@ -130,21 +135,21 @@ async fn test_put_object_acl_invalid_value() {
 
     let err = client
         .put_object_acl(&PutObjectAclRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
-            acl: "not-a-valid-acl".to_string(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            object_acl: Some("not-a-valid-acl".to_string()),
             ..Default::default()
         })
         .await
         .expect_err("invalid acl should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, http::StatusCode::BAD_REQUEST);
+    assert_eq!(e.status_code, 400);
     assert!(!e.code.is_empty());
 
     client
         .delete_object(&DeleteObjectRequest {
-            bucket: bucket.clone(),
-            key,
+            bucket: Some(bucket.clone()),
+            key: Some(key),
             ..Default::default()
         })
         .await

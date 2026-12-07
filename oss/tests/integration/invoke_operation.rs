@@ -5,7 +5,7 @@ mod common;
 use common::*;
 
 use alibabacloud_oss_sdk_rust_v2::client::BodyDataReader;
-use alibabacloud_oss_sdk_rust_v2::{BodyContent, OperationInput, OperationOptions};
+use alibabacloud_oss_sdk_rust_v2::{OperationInput, OperationOptions, RequestBody};
 
 #[tokio::test]
 #[serial_test::serial]
@@ -26,14 +26,14 @@ async fn test_invoke_operation_put_get_delete() {
                 method: http::Method::PUT,
                 bucket: Some(bucket.clone()),
                 key: Some(key.clone()),
-                body: Some(BodyContent::from_text(content.to_string(), None)),
+                body: Some(RequestBody::from_string(content.to_string())),
                 ..Default::default()
             },
             OperationOptions::default(),
         )
         .await
         .expect("invoke PutObject failed");
-    assert_eq!(output.status, http::StatusCode::OK);
+    assert_eq!(output.status, 200);
     assert!(output.headers.get("etag").is_some());
 
     // GetObject through raw OperationInput; read the returned stream.
@@ -50,7 +50,7 @@ async fn test_invoke_operation_put_get_delete() {
         )
         .await
         .expect("invoke GetObject failed");
-    assert_eq!(output.status, http::StatusCode::OK);
+    assert_eq!(output.status, 200);
     let data = output.get_all_data().await.expect("read body failed");
     assert_eq!(data, content.as_bytes());
 
@@ -68,7 +68,7 @@ async fn test_invoke_operation_put_get_delete() {
         )
         .await
         .expect("invoke DeleteObject failed");
-    assert_eq!(output.status, http::StatusCode::NO_CONTENT);
+    assert_eq!(output.status, 204);
 
     delete_bucket(&client, &bucket).await;
 }
@@ -96,7 +96,7 @@ async fn test_invoke_operation_service_error() {
         .await
         .expect_err("invoke GetObject for missing key should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, http::StatusCode::NOT_FOUND);
+    assert_eq!(e.status_code, 404);
     assert_eq!(e.code, "NoSuchKey");
 
     delete_bucket(&client, &bucket).await;

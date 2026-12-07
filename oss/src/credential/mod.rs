@@ -121,6 +121,8 @@ mod tests_credentials {
 ///
 /// `Any` enables concrete-type identification (`type_id`) through the trait
 /// object, e.g. detecting the anonymous provider to skip signing.
+// `async_trait` adds `#[must_use]` to a future that is already `#[must_use]`.
+#[allow(clippy::double_must_use)]
 #[async_trait::async_trait]
 pub trait CredentialsProvider: std::any::Any + Sync + Send {
     /// Asynchronously retrieves the credentials.

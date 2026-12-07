@@ -11,9 +11,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use alibabacloud_oss_sdk_rust_v2::client::{BodyDataReader, Client};
 use alibabacloud_oss_sdk_rust_v2::config::Config;
 use alibabacloud_oss_sdk_rust_v2::credential::StaticCredentialsProvider;
-use alibabacloud_oss_sdk_rust_v2::models::{CreateBucketRequest, DeleteBucketRequest};
+use alibabacloud_oss_sdk_rust_v2::models::{
+    CreateBucketConfiguration, DeleteBucketRequest, PutBucketRequest,
+};
 use alibabacloud_oss_sdk_rust_v2::models::{GetObjectRequest, PutObjectRequest, PutObjectResult};
-use alibabacloud_oss_sdk_rust_v2::{BodyContent, ServiceError, SignatureVersion};
+use alibabacloud_oss_sdk_rust_v2::{RequestBody, ServiceError, SignatureVersion};
 
 pub type TestError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -107,25 +109,28 @@ fn millis() -> u128 {
 
 pub async fn create_bucket(client: &Client, bucket: &str) {
     let result = client
-        .create_bucket(&CreateBucketRequest {
-            bucket: bucket.to_string(),
-            storage_class: "Standard".to_string(),
+        .put_bucket(&PutBucketRequest {
+            bucket: Some(bucket.to_string()),
+            create_bucket_configuration: Some(CreateBucketConfiguration {
+                storage_class: Some("Standard".to_string()),
+                ..Default::default()
+            }),
             ..Default::default()
         })
         .await
-        .expect("create_bucket failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
+        .expect("put_bucket failed");
+    assert_eq!(result.status(), 200);
 }
 
 pub async fn delete_bucket(client: &Client, bucket: &str) {
     let result = client
         .delete_bucket(&DeleteBucketRequest {
-            bucket: bucket.to_string(),
+            bucket: Some(bucket.to_string()),
             ..Default::default()
         })
         .await
         .expect("delete_bucket failed");
-    assert_eq!(result.common.status, http::StatusCode::NO_CONTENT);
+    assert_eq!(result.status(), 204);
 }
 
 pub fn service_error<'a>(err: &'a (dyn std::error::Error + 'static)) -> &'a ServiceError {
@@ -136,16 +141,16 @@ pub fn service_error<'a>(err: &'a (dyn std::error::Error + 'static)) -> &'a Serv
 /// Uploads a text object and asserts a 200 response with an ETag.
 pub async fn put_text(client: &Client, bucket: &str, key: &str, content: &str) -> PutObjectResult {
     let result = client
-        .put_object(PutObjectRequest {
-            bucket: bucket.to_string(),
-            key: key.to_string(),
-            body: Some(BodyContent::from_text(content.to_string(), None)),
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.to_string()),
+            key: Some(key.to_string()),
+            body: Some(RequestBody::from_string(content.to_string())),
             ..Default::default()
         })
         .await
         .expect("put_object failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
-    assert!(result.etag.is_some());
+    assert_eq!(result.status(), 200);
+    assert!(!result.etag().is_empty());
     result
 }
 
@@ -153,8 +158,8 @@ pub async fn put_text(client: &Client, bucket: &str, key: &str, content: &str) -
 pub async fn get_data(client: &Client, bucket: &str, key: &str) -> Vec<u8> {
     let mut result = client
         .get_object(&GetObjectRequest {
-            bucket: bucket.to_string(),
-            key: key.to_string(),
+            bucket: Some(bucket.to_string()),
+            key: Some(key.to_string()),
             ..Default::default()
         })
         .await

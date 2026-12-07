@@ -30,7 +30,6 @@ dependencies = [
 name = "alibabacloud-oss-sdk-rust-v2"
 version = "0.1.0-delta.1"
 dependencies = [
- "alibabacloud-oss-sdk-rust-v2-api-model",
  "async-trait",
  "base64",
  "bitflags 2.6.0",
@@ -61,14 +60,6 @@ dependencies = [
  "tokio-util",
  "url",
  "urlencoding",
-]
-
-[[package]]
-name = "alibabacloud-oss-sdk-rust-v2-api-model"
-version = "0.1.0-delta.1"
-dependencies = [
- "quote",
- "syn",
 ]
 
 [[package]]

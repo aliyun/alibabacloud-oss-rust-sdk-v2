@@ -307,23 +307,16 @@ impl SignerV4 {
             .as_ref()
             .ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
-        let datetime_now = if signing_ctx.sign_time.is_none() {
-            Utc::now()
-        } else {
-            signing_ctx.sign_time.unwrap().into()
-        };
+        let datetime_now = signing_ctx.sign_time.map_or_else(Utc::now, |t| t.into());
         let datetime = datetime_now.format("%Y%m%dT%H%M%SZ").to_string();
         let date = datetime_now.format("%Y%m%d").to_string();
-        let expires = if signing_ctx.time.is_none() {
-            Duration::from_secs(15 * 60)
-        } else {
-            signing_ctx
-                .time
-                .unwrap()
-                .duration_since(datetime_now.into())
-                .unwrap()
-        }
-        .as_secs();
+        let expires = signing_ctx
+            .time
+            .map_or_else(
+                || Duration::from_secs(15 * 60),
+                |t| t.duration_since(datetime_now.into()).unwrap(),
+            )
+            .as_secs();
 
         // Scope
         let region = signing_ctx.region.as_deref().unwrap_or_default();

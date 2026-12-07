@@ -26,11 +26,11 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, isTruncated: {:?}",
-                result.common.status,
-                common::request_id(&result.common),
-                result.is_truncated
+                result.status(),
+                common::request_id(result.headers()),
+                result.is_truncated()
             );
-            for bucket in &result.buckets {
+            for bucket in result.buckets() {
                 println!(
                     "name: {:?}, location: {:?}, storageClass: {:?}",
                     bucket.name, bucket.location, bucket.storage_class

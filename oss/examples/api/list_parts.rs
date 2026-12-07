@@ -23,9 +23,9 @@ async fn main() {
 
     match client
         .list_parts(&ListPartsRequest {
-            bucket: args.bucket.clone(),
-            key: args.key.clone(),
-            upload_id: upload_id.clone(),
+            bucket: Some(args.bucket.clone()),
+            key: Some(args.key.clone()),
+            upload_id: Some(upload_id.clone()),
             ..Default::default()
         })
         .await
@@ -33,14 +33,14 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, uploadId: {:?}, isTruncated: {:?}",
-                result.common.status,
-                common::request_id(&result.common),
-                result.upload_id,
-                result.is_truncated
+                result.status(),
+                common::request_id(result.headers()),
+                result.upload_id(),
+                result.is_truncated()
             );
-            for part in &result.parts {
+            for part in result.parts() {
                 println!(
-                    "partNumber: {}, size: {}, etag: {}",
+                    "partNumber: {:?}, size: {:?}, etag: {:?}",
                     part.part_number, part.size, part.etag
                 );
             }

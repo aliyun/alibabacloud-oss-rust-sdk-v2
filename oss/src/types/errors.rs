@@ -4,6 +4,8 @@ use std::time::SystemTime;
 
 use serde::Deserialize;
 
+use super::Headers;
+
 #[derive(Debug, Deserialize)]
 pub struct ServiceError {
     #[serde(rename = "Code")]
@@ -18,8 +20,10 @@ pub struct ServiceError {
     #[serde(rename = "EC")]
     pub ec: String,
 
+    /// The HTTP status code of the error response (e.g. 403, 404), or `0` when
+    /// no response was received.
     #[serde(skip)]
-    pub status_code: http::StatusCode,
+    pub status_code: i32,
 
     #[serde(skip)]
     pub snapshot: Vec<u8>,
@@ -30,8 +34,10 @@ pub struct ServiceError {
     #[serde(skip)]
     pub request_target: String,
 
+    /// The HTTP response headers, using the same case-insensitive [`Headers`]
+    /// container as the result models.
     #[serde(skip)]
-    pub headers: http::HeaderMap,
+    pub headers: Headers,
 }
 
 impl fmt::Display for ServiceError {
@@ -40,7 +46,7 @@ impl fmt::Display for ServiceError {
             f,
             "Error returned by Service. Http Status Code: {}. Error Code: {}. Request Id: {}. \
              Message: {}. EC: {}. Timestamp: {:?}. Request Endpoint: {}.",
-            self.status_code.as_u16(),
+            self.status_code,
             self.code,
             self.request_id,
             self.message,
@@ -54,7 +60,9 @@ impl fmt::Display for ServiceError {
 impl Error for ServiceError {}
 
 impl ServiceError {
-    pub fn http_status_code(&self) -> http::StatusCode {
+    /// The HTTP status code of the error response, or `0` when no response was
+    /// received.
+    pub fn http_status_code(&self) -> i32 {
         self.status_code
     }
 
@@ -252,11 +260,11 @@ mod tests {
             message: "Internal Server Error".to_string(),
             request_id: "1234567890".to_string(),
             ec: "EC123".to_string(),
-            status_code: http::StatusCode::INTERNAL_SERVER_ERROR,
+            status_code: 500,
             snapshot: vec![],
             timestamp: None,
             request_target: "/api/service".to_string(),
-            headers: http::HeaderMap::new(),
+            headers: Headers::new(),
         };
 
         assert_eq!(
@@ -277,11 +285,11 @@ mod tests {
                 message: "Bad Request".to_string(),
                 request_id: "0987654321".to_string(),
                 ec: "EC456".to_string(),
-                status_code: http::StatusCode::BAD_REQUEST,
+                status_code: 400,
                 snapshot: vec![],
                 timestamp: None,
                 request_target: "/api/client".to_string(),
-                headers: http::HeaderMap::new(),
+                headers: Headers::new(),
             }),
         };
 
@@ -305,11 +313,11 @@ mod tests {
                     message: "Internal Server Error".to_string(),
                     request_id: "1234567890".to_string(),
                     ec: "EC123".to_string(),
-                    status_code: http::StatusCode::INTERNAL_SERVER_ERROR,
+                    status_code: 500,
                     snapshot: vec![],
                     timestamp: None,
                     request_target: "/api/operation".to_string(),
-                    headers: http::HeaderMap::new(),
+                    headers: Headers::new(),
                 }),
             }),
         };
@@ -330,11 +338,11 @@ mod tests {
                 message: "Bad Request".to_string(),
                 request_id: "0987654321".to_string(),
                 ec: "EC456".to_string(),
-                status_code: http::StatusCode::BAD_REQUEST,
+                status_code: 400,
                 snapshot: vec![],
                 timestamp: None,
                 request_target: "/api/deserialization".to_string(),
-                headers: http::HeaderMap::new(),
+                headers: Headers::new(),
             }),
             snapshot: vec![1, 2, 3],
         };
@@ -355,11 +363,11 @@ mod tests {
                 message: "Internal Server Error".to_string(),
                 request_id: "1234567890".to_string(),
                 ec: "EC123".to_string(),
-                status_code: http::StatusCode::INTERNAL_SERVER_ERROR,
+                status_code: 500,
                 snapshot: vec![],
                 timestamp: None,
                 request_target: "/api/serialization".to_string(),
-                headers: http::HeaderMap::new(),
+                headers: Headers::new(),
             }),
         };
 
@@ -379,11 +387,11 @@ mod tests {
                 message: "Internal Server Error".to_string(),
                 request_id: "1234567890".to_string(),
                 ec: "EC123".to_string(),
-                status_code: http::StatusCode::INTERNAL_SERVER_ERROR,
+                status_code: 500,
                 snapshot: vec![],
                 timestamp: None,
                 request_target: "/api/canceled".to_string(),
-                headers: http::HeaderMap::new(),
+                headers: Headers::new(),
             }),
         };
 
@@ -449,13 +457,13 @@ mod tests {
             message: "Bad Request".to_string(),
             request_id: "0987654321".to_string(),
             ec: "EC456".to_string(),
-            status_code: http::StatusCode::BAD_REQUEST,
+            status_code: 400,
             snapshot: Vec::new(),
             timestamp: None,
             request_target: "/api/service".to_string(),
-            headers: http::HeaderMap::new(),
+            headers: Headers::new(),
         };
-        assert_eq!(error.http_status_code(), http::StatusCode::BAD_REQUEST);
+        assert_eq!(error.http_status_code(), 400);
     }
 
     #[test]
@@ -465,11 +473,11 @@ mod tests {
             message: "Bad Request".to_string(),
             request_id: "0987654321".to_string(),
             ec: "EC456".to_string(),
-            status_code: http::StatusCode::BAD_REQUEST,
+            status_code: 400,
             snapshot: Vec::new(),
             timestamp: None,
             request_target: "/api/service".to_string(),
-            headers: http::HeaderMap::new(),
+            headers: Headers::new(),
         };
         assert_eq!(error.error_code(), "400");
     }
@@ -481,11 +489,11 @@ mod tests {
             message: "Bad Request".to_string(),
             request_id: "0987654321".to_string(),
             ec: "EC456".to_string(),
-            status_code: http::StatusCode::BAD_REQUEST,
+            status_code: 400,
             snapshot: Vec::new(),
             timestamp: None,
             request_target: "/api/client".to_string(),
-            headers: http::HeaderMap::new(),
+            headers: Headers::new(),
         };
         let error = ClientError {
             code: "500".to_string(),
@@ -507,11 +515,11 @@ mod tests {
             message: "Bad Request".to_string(),
             request_id: "0987654321".to_string(),
             ec: "EC456".to_string(),
-            status_code: http::StatusCode::BAD_REQUEST,
+            status_code: 400,
             snapshot: Vec::new(),
             timestamp: None,
             request_target: "/api/operation".to_string(),
-            headers: http::HeaderMap::new(),
+            headers: Headers::new(),
         };
         let error = OperationError {
             name: "Operation".to_string(),
@@ -527,11 +535,11 @@ mod tests {
             message: "Bad Request".to_string(),
             request_id: "0987654321".to_string(),
             ec: "EC456".to_string(),
-            status_code: http::StatusCode::BAD_REQUEST,
+            status_code: 400,
             snapshot: Vec::new(),
             timestamp: None,
             request_target: "/api/deserialization".to_string(),
-            headers: http::HeaderMap::new(),
+            headers: Headers::new(),
         };
         let error = DeserializationError {
             err: Box::new(inner_error),
@@ -552,11 +560,11 @@ mod tests {
             message: "Internal Server Error".to_string(),
             request_id: "1234567890".to_string(),
             ec: "EC123".to_string(),
-            status_code: http::StatusCode::INTERNAL_SERVER_ERROR,
+            status_code: 500,
             snapshot: Vec::new(),
             timestamp: None,
             request_target: "/api/serialization".to_string(),
-            headers: http::HeaderMap::new(),
+            headers: Headers::new(),
         };
         let error = SerializationError {
             err: Box::new(inner_error),
@@ -576,11 +584,11 @@ mod tests {
             message: "Internal Server Error".to_string(),
             request_id: "1234567890".to_string(),
             ec: "EC123".to_string(),
-            status_code: http::StatusCode::INTERNAL_SERVER_ERROR,
+            status_code: 500,
             snapshot: Vec::new(),
             timestamp: None,
             request_target: "/api/canceled".to_string(),
-            headers: http::HeaderMap::new(),
+            headers: Headers::new(),
         };
         let error = CanceledError {
             err: Box::new(inner_error),

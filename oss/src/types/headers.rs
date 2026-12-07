@@ -86,6 +86,30 @@ impl Headers {
         Some(entry.value.as_str())
     }
 
+    /// Gets a header value parsed as `i64` (case-insensitive), returning
+    /// `default` when the header is absent or malformed.
+    pub fn as_i64_or(&self, name: &str, default: i64) -> i64 {
+        self.get(name)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    }
+
+    /// Gets a header value parsed as `i32` (case-insensitive), returning
+    /// `default` when the header is absent or malformed.
+    pub fn as_i32_or(&self, name: &str, default: i32) -> i32 {
+        self.get(name)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    }
+
+    /// Gets a header value parsed as `bool` (case-insensitive), returning
+    /// `default` when the header is absent or malformed.
+    pub fn as_bool_or(&self, name: &str, default: bool) -> bool {
+        self.get(name)
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(default)
+    }
+
     /// Returns true if a header with the given name exists (case-insensitive).
     pub fn contains_key(&self, name: &str) -> bool {
         self.map.contains_key(name) || self.map.contains_key(&name.to_ascii_lowercase())
@@ -160,6 +184,38 @@ impl<K: Into<String>, V: Into<String>> FromIterator<(K, V)> for Headers {
     }
 }
 
+/// Owning iterator over `(name, value)` pairs, with the original name spelling.
+/// Produced by [`Headers::into_iter`]. Order is unspecified.
+pub struct HeadersIntoIter {
+    inner: std::collections::hash_map::IntoIter<String, HeaderEntry>,
+}
+
+impl Iterator for HeadersIntoIter {
+    type Item = (String, String);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.inner
+            .next()
+            .map(|(k, e)| (e.name.unwrap_or(k), e.value))
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.size_hint()
+    }
+}
+
+/// Consumes the map, yielding owned `(name, value)` pairs.
+impl IntoIterator for Headers {
+    type Item = (String, String);
+    type IntoIter = HeadersIntoIter;
+
+    fn into_iter(self) -> Self::IntoIter {
+        HeadersIntoIter {
+            inner: self.map.into_iter(),
+        }
+    }
+}
+
 impl Serialize for Headers {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeMap;
@@ -192,6 +248,30 @@ mod tests {
         assert_eq!(h.get("x-oss-missing"), None);
         assert!(h.contains_key("CONTENT-TYPE"));
         assert!(!h.contains_key("x-oss-missing"));
+    }
+
+    #[test]
+    fn test_typed_getters_parse_and_fall_back() {
+        let mut h = Headers::new();
+        h.insert("Content-Length", "1024");
+        h.insert("x-oss-tagging-count", "2");
+        h.insert("x-oss-delete-marker", "true");
+        h.insert("x-oss-bad-number", "not-a-number");
+
+        // Parsed values, looked up case-insensitively.
+        assert_eq!(h.as_i64_or("CONTENT-LENGTH", -1), 1024);
+        assert_eq!(h.as_i32_or("X-Oss-Tagging-Count", -1), 2);
+        assert!(h.as_bool_or("X-OSS-DELETE-MARKER", false));
+
+        // Absent headers fall back to the caller's default.
+        assert_eq!(h.as_i64_or("x-oss-missing", -1), -1);
+        assert_eq!(h.as_i32_or("x-oss-missing", -1), -1);
+        assert!(!h.as_bool_or("x-oss-missing", false));
+
+        // Malformed values fall back too, never panic.
+        assert_eq!(h.as_i64_or("x-oss-bad-number", -1), -1);
+        assert_eq!(h.as_i32_or("x-oss-bad-number", 0), 0);
+        assert!(h.as_bool_or("x-oss-bad-number", true));
     }
 
     #[test]
@@ -241,6 +321,41 @@ mod tests {
         assert_eq!(h.len(), 2);
         assert_eq!(h.get("content-type"), Some("text/plain"));
         assert_eq!(h.get("x-oss-acl"), Some("private"));
+    }
+
+    #[test]
+    fn test_into_iterator_yields_owned_pairs() {
+        let mut h = Headers::new();
+        h.insert("Content-Type", "text/plain");
+        h.insert("X-Oss-Meta-Author", "alice");
+        let mut pairs: Vec<(String, String)> = h.into_iter().collect();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            vec![
+                ("Content-Type".to_string(), "text/plain".to_string()),
+                ("X-Oss-Meta-Author".to_string(), "alice".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_owned_names_keep_spelling() {
+        let mut h = Headers::new();
+        h.insert(String::from("x-oss-request-id"), "req-id");
+        h.insert(String::from("Content-Type"), "text/plain");
+        assert_eq!(h.get("X-OSS-REQUEST-ID"), Some("req-id"));
+        assert_eq!(h.get("content-type"), Some("text/plain"));
+
+        let mut pairs: Vec<(String, String)> = h.into_iter().collect();
+        pairs.sort();
+        assert_eq!(
+            pairs,
+            vec![
+                ("Content-Type".to_string(), "text/plain".to_string()),
+                ("x-oss-request-id".to_string(), "req-id".to_string()),
+            ]
+        );
     }
 
     #[test]

@@ -20,21 +20,21 @@ async fn test_get_object_meta() {
 
     let result = client
         .get_object_meta(&GetObjectMetaRequest {
-            bucket: bucket.clone(),
-            key: key.clone(),
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
             ..Default::default()
         })
         .await
         .expect("get_object_meta failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
-    assert_eq!(result.content_length, Some(content.len() as u64));
-    assert_eq!(result.etag, put.etag);
-    assert!(result.last_modified.is_some());
+    assert_eq!(result.status(), 200);
+    assert_eq!(result.content_length(), content.len() as i64);
+    assert_eq!(result.etag(), put.etag());
+    assert!(!result.last_modified().is_empty());
 
     client
         .delete_object(&DeleteObjectRequest {
-            bucket: bucket.clone(),
-            key,
+            bucket: Some(bucket.clone()),
+            key: Some(key),
             ..Default::default()
         })
         .await
@@ -53,14 +53,14 @@ async fn test_get_object_meta_nonexistent() {
 
     let err = client
         .get_object_meta(&GetObjectMetaRequest {
-            bucket: bucket.clone(),
-            key: "no-such-key.txt".to_string(),
+            bucket: Some(bucket.clone()),
+            key: Some("no-such-key.txt".to_string()),
             ..Default::default()
         })
         .await
         .expect_err("get_object_meta for missing key should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, http::StatusCode::NOT_FOUND);
+    assert_eq!(e.status_code, 404);
 
     delete_bucket(&client, &bucket).await;
 }

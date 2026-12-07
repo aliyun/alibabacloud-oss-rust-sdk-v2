@@ -7,9 +7,9 @@
 mod common;
 
 use alibabacloud_oss_sdk_rust_v2::models::{
-    DeleteMultipleObjectsRequest, DeleteObject, PutObjectRequest,
+    Delete, DeleteMultipleObjectsRequest, ObjectIdentifier, PutObjectRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::BodyContent;
+use alibabacloud_oss_sdk_rust_v2::RequestBody;
 
 #[tokio::main]
 async fn main() {
@@ -27,10 +27,10 @@ async fn main() {
     // Seed the objects to delete.
     for key in &keys {
         if let Err(e) = client
-            .put_object(PutObjectRequest {
-                bucket: args.bucket.clone(),
-                key: key.clone(),
-                body: Some(BodyContent::from_text("sample".to_string(), None)),
+            .put_object(&PutObjectRequest {
+                bucket: Some(args.bucket.clone()),
+                key: Some(key.clone()),
+                body: Some(RequestBody::from_string("sample".to_string())),
                 ..Default::default()
             })
             .await
@@ -42,14 +42,17 @@ async fn main() {
 
     match client
         .delete_multiple_objects(&DeleteMultipleObjectsRequest {
-            bucket: args.bucket.clone(),
-            objects: keys
-                .iter()
-                .map(|k| DeleteObject {
-                    key: k.clone(),
-                    ..Default::default()
-                })
-                .collect(),
+            bucket: Some(args.bucket.clone()),
+            delete: Some(Delete {
+                objects: keys
+                    .iter()
+                    .map(|k| ObjectIdentifier {
+                        key: k.clone(),
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            }),
             ..Default::default()
         })
         .await
@@ -57,11 +60,11 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}",
-                result.common.status,
-                common::request_id(&result.common)
+                result.status(),
+                common::request_id(result.headers())
             );
-            for deleted in &result.deleted_objects {
-                println!("deleted: {}", deleted.key);
+            for deleted in result.deleted_objects() {
+                println!("deleted: {:?}", deleted.key);
             }
         }
         Err(e) => {

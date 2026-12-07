@@ -22,7 +22,7 @@ use alibabacloud_oss_sdk_rust_v2::{
         DeleteObjectRequest, GetBucketAclRequest, GetBucketInfoRequest, ListObjectsV2Request,
         PutObjectRequest,
     },
-    BodyContent,
+    RequestBody,
 };
 
 #[tokio::main]
@@ -43,31 +43,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Example 1: Get bucket information
     println!("\n1. Get Bucket Information");
     let info_request = GetBucketInfoRequest {
-        bucket: test_bucket.clone(),
+        bucket: Some(test_bucket.clone()),
         ..Default::default()
     };
 
     match client.get_bucket_info(&info_request).await {
         Ok(result) => {
             println!("   Bucket Information:");
-            println!("      Name: {:?}", result.bucket_info.name);
-            println!("      Location: {:?}", result.bucket_info.location);
-            println!(
-                "      Storage class: {:?}",
-                result.bucket_info.storage_class
-            );
-            println!(
-                "      Creation date: {:?}",
-                result.bucket_info.creation_date
-            );
-            println!(
-                "      Extranet endpoint: {:?}",
-                result.bucket_info.extranet_endpoint
-            );
-            println!(
-                "      Intranet endpoint: {:?}",
-                result.bucket_info.intranet_endpoint
-            );
+            if let Some(info) = result.bucket_info.as_ref() {
+                println!("      Name: {:?}", info.name);
+                println!("      Location: {:?}", info.location);
+                println!("      Storage class: {:?}", info.storage_class);
+                println!("      Creation date: {:?}", info.creation_date);
+                println!("      Extranet endpoint: {:?}", info.extranet_endpoint);
+                println!("      Intranet endpoint: {:?}", info.intranet_endpoint);
+            }
         }
         Err(e) => {
             println!("   Failed to get bucket information: {}", e);
@@ -77,13 +67,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Example 2: Get bucket ACL
     println!("\n2. Get Bucket ACL (Access Control List)");
     let acl_request = GetBucketAclRequest {
-        bucket: test_bucket.clone(),
+        bucket: Some(test_bucket.clone()),
         ..Default::default()
     };
 
     match client.get_bucket_acl(&acl_request).await {
         Ok(result) => {
-            println!("   Bucket ACL: {:?}", result.acl);
+            println!("   Bucket ACL: {:?}", result.acl());
         }
         Err(e) => {
             println!("   Failed to get ACL: {}", e);
@@ -98,11 +88,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     /*
     let put_acl_request = PutBucketAclRequest {
         bucket: test_bucket.clone(),
-        acl: Some(alibabacloud_oss_sdk_rust_v2::AclType::Private), // Private
+        acl: Some("private".to_string()), // Private
         ..Default::default()
     };
 
-    match client.put_bucket_acl(&put_acl_request).await {
+    match client.put_bucket_acl(put_acl_request).await {
         Ok(result) => {
             println!("   ACL set successfully");
         }
@@ -123,20 +113,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let content = format!("This is test object number {}", i);
 
         let put_request = PutObjectRequest {
-            bucket: test_bucket.clone(),
-            key: key.clone(),
-            body: Some(BodyContent::from_text(content, None)),
+            bucket: Some(test_bucket.clone()),
+            key: Some(key.clone()),
+            body: Some(RequestBody::from_string(content)),
             ..Default::default()
         };
 
-        if let Ok(_) = client.put_object(put_request).await {
+        if client.put_object(&put_request).await.is_ok() {
             println!("   Created test object: {}", key);
         }
     }
 
     // List objects
     let list_request = ListObjectsV2Request {
-        bucket: test_bucket.clone(),
+        bucket: Some(test_bucket.clone()),
         prefix: Some("examples/bucket-mgmt/".to_string()),
         max_keys: Some(10),
         ..Default::default()
@@ -145,21 +135,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match client.list_objects_v2(&list_request).await {
         Ok(result) => {
             println!("   Object list:");
-            println!("      Total: {}", result.contents.len());
-            for obj in &result.contents {
-                println!("         - {:?} (Size: {} bytes)", obj.key, obj.size);
+            println!("      Total: {}", result.contents().len());
+            for obj in result.contents() {
+                println!("         - {:?} (Size: {:?} bytes)", obj.key, obj.size);
             }
 
             // Clean up test objects
             println!("\n   Cleaning up test objects...");
-            for obj in &result.contents {
+            for obj in result.contents() {
                 let delete_request = DeleteObjectRequest {
-                    bucket: test_bucket.clone(),
-                    key: obj.key.clone().unwrap_or_default(),
+                    bucket: Some(test_bucket.clone()),
+                    key: Some(obj.key.clone().unwrap_or_default()),
                     ..Default::default()
                 };
 
-                if let Ok(_) = client.delete_object(&delete_request).await {
+                if client.delete_object(&delete_request).await.is_ok() {
                     println!("      Deleted: {:?}", obj.key);
                 }
             }
@@ -177,13 +167,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Uncomment the code below to actually create bucket
     /*
-    let create_request = CreateBucketRequest {
+    let create_request = PutBucketRequest {
         bucket: new_bucket_name.clone(),
-        storage_class: Some(alibabacloud_oss_sdk_rust_v2::StorageClass::Standard),
+        create_bucket_configuration: Some(CreateBucketConfiguration {
+            storage_class: Some("Standard".to_string()),
+            ..Default::default()
+        }),
         ..Default::default()
     };
 
-    match client.create_bucket(&create_request).await {
+    match client.put_bucket(create_request).await {
         Ok(result) => {
             println!("   Successfully created bucket: {}", new_bucket_name);
         }

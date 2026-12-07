@@ -17,7 +17,7 @@ async fn main() {
 
     match client
         .delete_bucket(&DeleteBucketRequest {
-            bucket: args.bucket.clone(),
+            bucket: Some(args.bucket.clone()),
             ..Default::default()
         })
         .await
@@ -25,8 +25,8 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, bucket deleted: {}",
-                result.common.status,
-                common::request_id(&result.common),
+                result.status(),
+                common::request_id(result.headers()),
                 args.bucket
             );
         }

@@ -23,9 +23,9 @@ async fn main() {
 
     match client
         .abort_multipart_upload(&AbortMultipartUploadRequest {
-            bucket: args.bucket.clone(),
-            key: args.key.clone(),
-            upload_id: upload_id.clone(),
+            bucket: Some(args.bucket.clone()),
+            key: Some(args.key.clone()),
+            upload_id: Some(upload_id.clone()),
             ..Default::default()
         })
         .await
@@ -33,8 +33,8 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, upload aborted: {}",
-                result.common.status,
-                common::request_id(&result.common),
+                result.status(),
+                common::request_id(result.headers()),
                 upload_id
             );
         }

@@ -2,10 +2,9 @@
 
 use alibabacloud_oss_sdk_rust_v2::{
     new_err_param_invalid, new_err_param_null, new_err_param_required,
-    new_err_param_type_not_support, CanceledError, ClientError, DeserializationError,
+    new_err_param_type_not_support, CanceledError, ClientError, DeserializationError, Headers,
     OperationError, SerializationError, ServiceError,
 };
-use http::StatusCode;
 use std::error::Error;
 
 #[test]
@@ -15,17 +14,17 @@ fn test_service_error_creation() {
         message: "The specified bucket does not exist".to_string(),
         request_id: "request-123".to_string(),
         ec: "0003-00000001".to_string(),
-        status_code: StatusCode::NOT_FOUND,
+        status_code: 404,
         snapshot: vec![],
         timestamp: None,
         request_target: "/bucket".to_string(),
-        headers: http::HeaderMap::new(),
+        headers: Headers::new(),
     };
 
     assert_eq!(error.code, "NoSuchBucket");
     assert_eq!(error.message, "The specified bucket does not exist");
     assert_eq!(error.request_id, "request-123");
-    assert_eq!(error.status_code, StatusCode::NOT_FOUND);
+    assert_eq!(error.status_code, 404);
 }
 
 #[test]
@@ -35,11 +34,11 @@ fn test_service_error_display_format() {
         message: "Access Denied".to_string(),
         request_id: "req-456".to_string(),
         ec: "0002-00000001".to_string(),
-        status_code: StatusCode::FORBIDDEN,
+        status_code: 403,
         snapshot: vec![],
         timestamp: None,
         request_target: "/bucket/object".to_string(),
-        headers: http::HeaderMap::new(),
+        headers: Headers::new(),
     };
 
     let display = format!("{}", error);
@@ -56,14 +55,14 @@ fn test_service_error_http_status_code() {
         message: "Bad Request".to_string(),
         request_id: "req-789".to_string(),
         ec: "0001-00000001".to_string(),
-        status_code: StatusCode::BAD_REQUEST,
+        status_code: 400,
         snapshot: vec![],
         timestamp: None,
         request_target: "/".to_string(),
-        headers: http::HeaderMap::new(),
+        headers: Headers::new(),
     };
 
-    assert_eq!(error.http_status_code(), StatusCode::BAD_REQUEST);
+    assert_eq!(error.http_status_code(), 400);
 }
 
 #[test]
@@ -73,11 +72,11 @@ fn test_service_error_error_code() {
         message: "Invalid argument".to_string(),
         request_id: "req-abc".to_string(),
         ec: "0001-00000002".to_string(),
-        status_code: StatusCode::BAD_REQUEST,
+        status_code: 400,
         snapshot: vec![],
         timestamp: None,
         request_target: "/".to_string(),
-        headers: http::HeaderMap::new(),
+        headers: Headers::new(),
     };
 
     assert_eq!(error.error_code(), "InvalidArgument");
@@ -90,11 +89,11 @@ fn test_client_error_with_source() {
         message: "Service failed".to_string(),
         request_id: "req-xyz".to_string(),
         ec: "0000-00000001".to_string(),
-        status_code: StatusCode::INTERNAL_SERVER_ERROR,
+        status_code: 500,
         snapshot: vec![],
         timestamp: None,
         request_target: "/".to_string(),
-        headers: http::HeaderMap::new(),
+        headers: Headers::new(),
     };
 
     let client_error = ClientError {
@@ -115,11 +114,11 @@ fn test_operation_error_chain() {
         message: "Service failed".to_string(),
         request_id: "req-op".to_string(),
         ec: "0000-00000001".to_string(),
-        status_code: StatusCode::INTERNAL_SERVER_ERROR,
+        status_code: 500,
         snapshot: vec![],
         timestamp: None,
         request_target: "/bucket".to_string(),
-        headers: http::HeaderMap::new(),
+        headers: Headers::new(),
     };
 
     let client_error = ClientError {
@@ -139,7 +138,7 @@ fn test_operation_error_chain() {
 
 #[test]
 fn test_deserialization_error_with_snapshot() {
-    let inner_error = std::io::Error::new(std::io::ErrorKind::Other, "parse error");
+    let inner_error = std::io::Error::other("parse error");
     let snapshot = vec![1, 2, 3, 4, 5];
 
     let error = DeserializationError {
@@ -153,7 +152,7 @@ fn test_deserialization_error_with_snapshot() {
 
 #[test]
 fn test_serialization_error() {
-    let inner_error = std::io::Error::new(std::io::ErrorKind::Other, "serialize error");
+    let inner_error = std::io::Error::other("serialize error");
 
     let error = SerializationError {
         err: Box::new(inner_error),
@@ -164,7 +163,7 @@ fn test_serialization_error() {
 
 #[test]
 fn test_canceled_error() {
-    let inner_error = std::io::Error::new(std::io::ErrorKind::Other, "canceled");
+    let inner_error = std::io::Error::other("canceled");
 
     let error = CanceledError {
         err: Box::new(inner_error),
@@ -217,18 +216,11 @@ fn test_invalid_param_with_context() {
 
 #[test]
 fn test_service_error_different_status_codes() {
-    let status_codes = vec![
-        StatusCode::BAD_REQUEST,
-        StatusCode::UNAUTHORIZED,
-        StatusCode::FORBIDDEN,
-        StatusCode::NOT_FOUND,
-        StatusCode::INTERNAL_SERVER_ERROR,
-        StatusCode::SERVICE_UNAVAILABLE,
-    ];
+    let status_codes = vec![400, 401, 403, 404, 500, 503];
 
     for status in status_codes {
         let error = ServiceError {
-            code: format!("Error{}", status.as_u16()),
+            code: format!("Error{}", status),
             message: format!("Error with status {}", status),
             request_id: "req-test".to_string(),
             ec: "0000-00000000".to_string(),
@@ -236,11 +228,11 @@ fn test_service_error_different_status_codes() {
             snapshot: vec![],
             timestamp: None,
             request_target: "/".to_string(),
-            headers: http::HeaderMap::new(),
+            headers: Headers::new(),
         };
 
         assert_eq!(error.http_status_code(), status);
-        assert!(format!("{}", error).contains(&status.as_u16().to_string()));
+        assert!(format!("{}", error).contains(&status.to_string()));
     }
 }
 
@@ -252,11 +244,11 @@ fn test_error_trait_implementations() {
         message: "Test".to_string(),
         request_id: "req".to_string(),
         ec: "0000".to_string(),
-        status_code: StatusCode::BAD_REQUEST,
+        status_code: 400,
         snapshot: vec![],
         timestamp: None,
         request_target: "/".to_string(),
-        headers: http::HeaderMap::new(),
+        headers: Headers::new(),
     };
 
     let _: &dyn std::error::Error = &service_error;

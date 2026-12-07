@@ -1,41 +1,77 @@
 //! Service-level operations: list buckets.
 
-use crate::models::{BucketProperties, Owner, RequestCommon, ResultCommon};
+use super::RequestCommon;
+use crate::models::{BucketProperties, Owner};
 use crate::utils::bucket_properties_de;
-use alibabacloud_oss_sdk_rust_v2_api_model::{OssRequestModel, OssResultModel};
+use crate::Headers;
 use serde::Deserialize;
+use std::collections::HashMap;
 
 // ===== list_buckets =====
 
-#[derive(Debug, Default, OssRequestModel)]
+/// Request for [`Client::list_buckets`](crate::client::Client::list_buckets).
+///
+/// Typed property fields are `pub`: construct it literally
+/// (`ListBucketsRequest { prefix, ..Default::default() }`) or assign the fields
+/// directly; reach new OSS features through `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct ListBucketsRequest {
+    /// The ID of the resource group.
+    pub resource_group_id: Option<String>,
     /// The name of the bucket from which the list operation begins.
-    #[field(type = "query")]
     pub marker: Option<String>,
-
     /// The maximum number of buckets that can be returned in the single query.
     /// Valid values: 1 to 1000.
-    #[field(type = "query", rename = "max-keys")]
     pub max_keys: Option<i32>,
-
     /// The prefix that the names of returned buckets must contain.
-    /// Limits the response to keys that begin with the specified prefix
-    #[field(type = "query")]
+    /// Limits the response to keys that begin with the specified prefix.
     pub prefix: Option<String>,
-
     /// The encoding type of the content in the response. Valid value: url.
-    #[field(type = "query", rename = "encoding-type")]
     pub encoding_type: Option<String>,
-
-    /// The ID of the resource group.
-    #[field(type = "header", rename = "x-oss-resource-group-id")]
-    pub resource_group_id: Option<String>,
-
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Deserialize, OssResultModel)]
-pub struct ListBucketsResult {
+impl ListBucketsRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The XML wire-format body of the ListBuckets response.
+///
+/// Used only by the transform layer for deserialization; read the parsed
+/// values through [`ListBucketsResult`].
+#[derive(Debug, Default, Deserialize)]
+pub struct ListBucketsResultXml {
     /// The prefix contained in the names of the returned bucket.
     #[serde(rename = "Prefix")]
     pub prefix: Option<String>,
@@ -43,20 +79,16 @@ pub struct ListBucketsResult {
     /// The name of the bucket after which the ListBuckets operation starts.
     #[serde(rename = "Marker")]
     pub marker: Option<String>,
-    /// The marker filter.
 
     /// The maximum number of buckets that can be returned for the request.
     #[serde(rename = "MaxKeys")]
     pub max_keys: Option<i32>,
 
     /// Indicates whether all results are returned.
-    /// true: Only part of the results are returned for the request.
-    /// false: All results are returned for the request.
     #[serde(rename = "IsTruncated")]
     pub is_truncated: Option<bool>,
 
-    /// The marker for the next ListBuckets request, which can be used to return
-    /// the remaining results.
+    /// The marker for the next ListBuckets request.
     #[serde(rename = "NextMarker")]
     pub next_marker: Option<String>,
 
@@ -67,7 +99,98 @@ pub struct ListBucketsResult {
     /// The container that stores information about buckets.
     #[serde(rename = "Buckets", with = "bucket_properties_de")]
     pub buckets: Vec<BucketProperties>,
+}
 
-    #[serde(skip)]
-    pub common: ResultCommon,
+/// The result for the ListBuckets operation.
+///
+/// The getters collapse a missing value to `""`, `-1` or `false`.
+#[derive(Debug, Default)]
+pub struct ListBucketsResult {
+    /// The prefix contained in the names of the returned bucket.
+    pub(crate) prefix: Option<String>,
+
+    /// The name of the bucket after which the ListBuckets operation starts.
+    pub(crate) marker: Option<String>,
+
+    /// The maximum number of buckets that can be returned for the request.
+    pub(crate) max_keys: Option<i32>,
+
+    /// Indicates whether all results are returned.
+    pub(crate) is_truncated: Option<bool>,
+
+    /// The marker for the next ListBuckets request.
+    pub(crate) next_marker: Option<String>,
+
+    /// The container that stores information about the bucket owner.
+    pub(crate) owner: Option<Owner>,
+
+    /// The container that stores information about buckets.
+    pub(crate) buckets: Vec<BucketProperties>,
+
+    pub(crate) status: i32,
+
+    pub(crate) headers: Headers,
+}
+
+impl ListBucketsResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The prefix contained in the names of the returned bucket, or `""` when
+    /// the server did not return one.
+    #[inline]
+    pub fn prefix(&self) -> &str {
+        self.prefix.as_deref().unwrap_or("")
+    }
+
+    /// The name of the bucket after which the ListBuckets operation starts, or
+    /// `""` when the server did not return one.
+    #[inline]
+    pub fn marker(&self) -> &str {
+        self.marker.as_deref().unwrap_or("")
+    }
+
+    /// The maximum number of buckets that can be returned for the request, or
+    /// `-1` when the server did not return one.
+    #[inline]
+    pub fn max_keys(&self) -> i32 {
+        self.max_keys.unwrap_or(-1)
+    }
+
+    /// Whether all results are returned, or `false` when the server did not
+    /// return the flag.
+    #[inline]
+    pub fn is_truncated(&self) -> bool {
+        self.is_truncated.unwrap_or(false)
+    }
+
+    /// The marker for the next ListBuckets request, or `""` when the server did
+    /// not return one.
+    #[inline]
+    pub fn next_marker(&self) -> &str {
+        self.next_marker.as_deref().unwrap_or("")
+    }
+
+    /// The container that stores information about the bucket owner, or `None`
+    /// when the server did not return one.
+    #[inline]
+    pub fn owner(&self) -> Option<&Owner> {
+        self.owner.as_ref()
+    }
+
+    /// The container that stores information about buckets.
+    #[inline]
+    pub fn buckets(&self) -> &Vec<BucketProperties> {
+        &self.buckets
+    }
 }

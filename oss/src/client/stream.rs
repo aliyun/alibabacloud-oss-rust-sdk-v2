@@ -8,11 +8,13 @@ use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
+/// The response body stream carried by operation outputs and result models.
+pub type BodyStream =
+    Pin<Box<dyn Stream<Item = Result<Bytes, Box<dyn std::error::Error + Send + Sync>>> + Send>>;
+
 /// A boxed stream of body chunks. `Send` but not `Sync`: poll it from one
 /// task at a time (`poll_next` requires `&mut self`).
-pub struct ByteStream(
-    Pin<Box<dyn Stream<Item = Result<Bytes, Box<dyn std::error::Error + Send + Sync>>> + Send>>,
-);
+pub struct ByteStream(BodyStream);
 
 impl Stream for ByteStream {
     type Item = Result<Bytes, Box<dyn std::error::Error + Send + Sync>>;
@@ -30,10 +32,6 @@ impl ByteStream {
         Self(Box::pin(stream))
     }
 }
-
-/// The response body stream carried by operation outputs and result models.
-pub type BodyStream =
-    Pin<Box<dyn Stream<Item = Result<Bytes, Box<dyn std::error::Error + Send + Sync>>> + Send>>;
 
 /// Reads data from a result that carries a body stream.
 pub trait BodyDataReader {

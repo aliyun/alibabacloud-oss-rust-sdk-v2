@@ -44,11 +44,7 @@ impl ExecuteMiddleware for RetryerExecuteMiddleware {
                     }
                     // One-shot bodies are not retried; replayability is read
                     // from the request body itself.
-                    if request
-                        .body
-                        .as_ref()
-                        .map_or(false, |body| !body.is_replayable())
-                    {
+                    if request.body.as_ref().is_some_and(|body| body.is_one_shot()) {
                         return Err(err);
                     }
                     if !self.retryer.is_error_retryable(err.as_ref()) {
@@ -81,7 +77,7 @@ mod tests {
     use super::*;
     use crate::client::ByteStream;
     use crate::transport::ResponseBody;
-    use crate::BodyContent;
+    use crate::RequestBody;
 
     struct FlakyMiddleware {
         failures_before_success: u32,
@@ -119,7 +115,7 @@ mod tests {
     impl Retryer for TestRetryer {
         fn is_error_retryable(&self, err: &(dyn std::error::Error + 'static)) -> bool {
             err.downcast_ref::<io::Error>()
-                .map_or(false, |e| e.kind() == io::ErrorKind::ConnectionReset)
+                .is_some_and(|e| e.kind() == io::ErrorKind::ConnectionReset)
         }
 
         fn max_attempts(&self) -> u32 {
@@ -211,10 +207,9 @@ mod tests {
 
         // A stream body is one-shot: the retryer reads it from the request.
         let mut request = request();
-        request.body = Some(BodyContent::from_stream(
+        request.body = Some(RequestBody::from_stream(
             ByteStream::new(futures_util::stream::empty()),
-            0,
-            None,
+            Some(0),
         ));
         let mut context = ExecuteContext {
             retry_max_attempts: 3,

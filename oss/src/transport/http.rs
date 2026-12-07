@@ -131,6 +131,42 @@ impl ReqwestHttpTransport {
     }
 }
 
+/// Adapts a `Send`-only stream into a `Send + Sync` stream, as required by
+/// `reqwest::Body::wrap_stream`. Polling is synchronous; the mutex is never
+/// held across an await point.
+struct SyncStream<S>(std::sync::Mutex<S>);
+
+impl<S: futures_util::Stream + Unpin> futures_util::Stream for SyncStream<S> {
+    type Item = S::Item;
+
+    fn poll_next(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Option<Self::Item>> {
+        let mut inner = self.get_mut().0.lock().unwrap();
+        std::pin::Pin::new(&mut *inner).poll_next(cx)
+    }
+}
+
+/// Resolves the Content-Length header at the network boundary: an explicit
+/// Content-Length wins; otherwise a body with a known length supplies it; an
+/// unknown length leaves the header unset and the transport falls back to
+/// chunked transfer encoding. The transform does not set Content-Length; it
+/// is set here.
+fn resolve_content_length(
+    headers: &mut http::HeaderMap,
+    body: Option<&Arc<dyn crate::ByteContent>>,
+) {
+    if headers.contains_key(http::header::CONTENT_LENGTH) {
+        return;
+    }
+    if let Some(len) = body.and_then(|b| b.content_length()) {
+        if let Ok(value) = http::HeaderValue::from_str(&len.to_string()) {
+            headers.insert(http::header::CONTENT_LENGTH, value);
+        }
+    }
+}
+
 #[async_trait]
 impl HttpTransport for ReqwestHttpTransport {
     async fn send(
@@ -138,12 +174,7 @@ impl HttpTransport for ReqwestHttpTransport {
         request: &mut RequestMessage,
         options: &RequestOptions,
     ) -> Result<ResponseMessage, Box<dyn std::error::Error + Send + Sync>> {
-        // The body is shallow-copied per attempt: replayable sources clone
-        // their cheap data handles; a stream shares its single-consumption
-        // handle. The request keeps its body so the retryer can inspect
-        // replayability.
-        let body_to_send = request.body.clone();
-
+        resolve_content_length(&mut request.headers, request.body.as_ref());
         let mut builder = self
             .http_client
             .request(request.method.clone(), request.uri.as_str())
@@ -151,8 +182,14 @@ impl HttpTransport for ReqwestHttpTransport {
         if let Some(timeout) = options.read_write_timeout {
             builder = builder.timeout(timeout);
         }
-        if let Some(content) = body_to_send {
-            builder = builder.body(content.into_reqwest_body().await?);
+        // A fresh read cursor per attempt: replayable content re-reads from
+        // the beginning on retries; the request keeps its body descriptor so
+        // the retryer can inspect `is_one_shot()`.
+        if let Some(content) = &request.body {
+            let byte_stream = content.span_source();
+            builder = builder.body(reqwest::Body::wrap_stream(SyncStream(
+                std::sync::Mutex::new(byte_stream),
+            )));
         }
 
         let response = builder.send().await?;
@@ -181,6 +218,46 @@ impl HttpTransport for ReqwestHttpTransport {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::RequestBody;
+
+    #[test]
+    fn resolve_content_length_from_known_body() {
+        let body = RequestBody::from_string("hello");
+        let mut headers = http::HeaderMap::new();
+        resolve_content_length(&mut headers, Some(&body));
+        assert_eq!(headers.get(http::header::CONTENT_LENGTH).unwrap(), "5");
+    }
+
+    #[test]
+    fn resolve_content_length_keeps_explicit_header() {
+        let body = RequestBody::from_string("hello");
+        let mut headers = http::HeaderMap::new();
+        headers.insert(
+            http::header::CONTENT_LENGTH,
+            http::HeaderValue::from_static("99"),
+        );
+        resolve_content_length(&mut headers, Some(&body));
+        assert_eq!(headers.get(http::header::CONTENT_LENGTH).unwrap(), "99");
+    }
+
+    #[test]
+    fn resolve_content_length_unknown_body_stays_chunked() {
+        let body = RequestBody::from_stream(
+            crate::client::ByteStream::new(futures_util::stream::empty()),
+            None,
+        );
+        let mut headers = http::HeaderMap::new();
+        resolve_content_length(&mut headers, Some(&body));
+        assert!(headers.get(http::header::CONTENT_LENGTH).is_none());
+    }
+
+    #[test]
+    fn resolve_content_length_no_body() {
+        let mut headers = http::HeaderMap::new();
+        resolve_content_length(&mut headers, None);
+        assert!(headers.get(http::header::CONTENT_LENGTH).is_none());
+    }
 
     #[test]
     #[ignore = "cannot inspect whether the proxy is set correctly in client"]

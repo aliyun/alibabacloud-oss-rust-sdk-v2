@@ -1,6 +1,6 @@
 // Integration tests for API model types
 
-use alibabacloud_oss_sdk_rust_v2::{BodyContent, Headers, OperationInput, OperationOutput};
+use alibabacloud_oss_sdk_rust_v2::{Headers, OperationInput, OperationOutput, RequestBody};
 
 #[test]
 fn test_operation_input_default() {
@@ -59,7 +59,8 @@ fn test_operation_input_validate() {
 #[test]
 fn test_operation_output_default() {
     let output = OperationOutput::default();
-    assert_eq!(output.status, http::StatusCode::OK);
+    // 0 means "no response".
+    assert_eq!(output.status, 0);
     assert!(output.headers.is_empty());
     assert!(output.body.is_none());
 }
@@ -67,10 +68,10 @@ fn test_operation_output_default() {
 #[test]
 fn test_operation_output_with_status() {
     let output = OperationOutput {
-        status: http::StatusCode::NOT_FOUND,
+        status: 404,
         ..Default::default()
     };
-    assert_eq!(output.status, http::StatusCode::NOT_FOUND);
+    assert_eq!(output.status, 404);
 }
 
 #[test]
@@ -88,46 +89,42 @@ fn test_operation_output_with_headers() {
     );
 }
 
-#[test]
-fn test_body_content_text_variant() {
-    let content = BodyContent::from_text("Hello".to_string(), None);
+#[tokio::test]
+async fn test_request_body_from_string() {
+    use futures_util::StreamExt;
 
-    match content {
-        BodyContent::Text { data, len, .. } => {
-            assert_eq!(data, "Hello");
-            assert_eq!(len, 5);
-        }
-        _ => panic!("Expected Text variant"),
+    let content = RequestBody::from_string("Hello");
+    assert_eq!(content.content_length(), Some(5));
+    assert!(!content.is_one_shot());
+
+    let mut data = Vec::new();
+    let mut stream = content.span_source();
+    while let Some(chunk) = stream.next().await {
+        data.extend_from_slice(&chunk.unwrap());
     }
+    assert_eq!(data, b"Hello");
 }
 
 #[test]
-fn test_body_content_bytes_variant() {
+fn test_request_body_from_bytes() {
     let data = bytes::Bytes::from_static(&[1, 2, 3, 4, 5]);
-    let content = BodyContent::from_bytes(data.clone(), None);
-
-    match content {
-        BodyContent::Bytes { data: d, len, .. } => {
-            assert_eq!(d, data);
-            assert_eq!(len, 5);
-        }
-        _ => panic!("Expected Bytes variant"),
-    }
+    let content = RequestBody::from_bytes(data.clone());
+    assert_eq!(content.content_length(), Some(5));
+    assert!(!content.is_one_shot());
 }
 
 #[test]
-fn test_body_content_replayable() {
-    assert!(BodyContent::from_text("Hello".to_string(), None).is_replayable());
-    assert!(BodyContent::from_bytes(bytes::Bytes::from_static(b"data"), None).is_replayable());
+fn test_request_body_one_shot_stream() {
+    assert!(!RequestBody::from_string("Hello").is_one_shot());
+    assert!(!RequestBody::from_bytes(bytes::Bytes::from_static(b"data")).is_one_shot());
 
     let stream = futures_util::stream::iter(vec![Ok(bytes::Bytes::from("data"))]);
-    let content = BodyContent::from_stream(
+    let content = RequestBody::from_stream(
         alibabacloud_oss_sdk_rust_v2::client::ByteStream::new(stream),
-        4,
-        None,
+        Some(4),
     );
-    assert!(!content.is_replayable());
-    assert!(content.try_clone().is_none());
+    assert!(content.is_one_shot());
+    assert_eq!(content.content_length(), Some(4));
 }
 
 #[test]

@@ -32,11 +32,12 @@ async fn main() {
 
     match client
         .upload_part_copy(&UploadPartCopyRequest {
-            bucket: args.bucket.clone(),
-            key: args.key.clone(),
-            upload_id: upload_id.clone(),
-            part_number,
-            copy_source: format!("/{}/{}", source_bucket, source_key),
+            bucket: Some(args.bucket.clone()),
+            key: Some(args.key.clone()),
+            upload_id: Some(upload_id.clone()),
+            part_number: Some(part_number),
+            source_bucket: Some(source_bucket.clone()),
+            source_key: Some(source_key.clone()),
             ..Default::default()
         })
         .await
@@ -44,11 +45,11 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, partNumber: {}, etag: {:?}, lastModified: {:?}",
-                result.common.status,
-                common::request_id(&result.common),
+                result.status(),
+                common::request_id(result.headers()),
                 part_number,
-                result.etag,
-                result.last_modified
+                result.etag(),
+                result.last_modified()
             );
         }
         Err(e) => {

@@ -8,8 +8,9 @@ use crate::credential::{Credentials, CredentialsProvider};
 const DEFAULT_EXPIRED_FACTOR: f64 = 0.8;
 const DEFAULT_REFRESH_DURATION: Duration = Duration::from_secs(120);
 
-#[async_trait::async_trait]
 /// Trait for fetching credentials.
+#[allow(clippy::double_must_use)]
+#[async_trait::async_trait]
 pub trait CredentialsFetcher: Send + Sync {
     /// Fetches the credentials asynchronously.
     ///

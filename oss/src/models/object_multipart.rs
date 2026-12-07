@@ -1,335 +1,517 @@
 //! Multipart upload operations.
 
-use crate::models::{RequestCommon, ResultCommon};
-use crate::BodyContent;
-use alibabacloud_oss_sdk_rust_v2_api_model::{OssRequestModel, OssResultModel};
+use super::RequestCommon;
+use crate::{ByteContent, Headers};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::Arc;
 
 // ===== initiate_multipart_upload =====
 
-#[derive(Debug, Default, Serialize, OssRequestModel)]
+/// Request for [`Client::initiate_multipart_upload`](crate::client::Client::initiate_multipart_upload).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct InitiateMultipartUploadRequest {
     /// The name of the bucket.
-    #[serde(skip)]
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The name of the object.
-    #[serde(skip)]
-    pub key: String,
-
-    /// Specify standard behaviors to download data by range
-    /// If the value is "standard", the download behavior is modified when the
-    /// specified range is not within the valid range. For an object whose
-    /// size is 1,000 bytes:
-    /// 1) If you set Range: bytes to 500-2000, the value at the end of the
-    ///    range is invalid.
-    /// In this case, OSS returns HTTP status code 206 and the data that is
-    /// within the range of byte 500 to byte 999.
-    /// 2) If you set Range: bytes to 1000-2000, the value at the start of the
-    ///    range is invalid.
-    /// In this case, OSS returns HTTP status code 416 and the InvalidRange
-    /// error code.
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-range-behavior")]
-    pub range_behavior: Option<String>,
-
+    pub key: Option<String>,
     /// The caching behavior of the web page when the object is downloaded.
-    #[serde(skip)]
-    #[field(type = "header", rename = "Cache-Control")]
     pub cache_control: Option<String>,
-
     /// The method that is used to access the object.
-    #[serde(skip)]
-    #[field(type = "header", rename = "Content-Disposition")]
     pub content_disposition: Option<String>,
-
     /// The method that is used to encode the object.
-    #[serde(skip)]
-    #[field(type = "header", rename = "Content-Encoding")]
     pub content_encoding: Option<String>,
-
     /// The expiration time of the cache in UTC.
-    #[serde(skip)]
-    #[field(type = "header", rename = "Expires")]
     pub expires: Option<String>,
-
     /// Specifies whether the object that is uploaded by calling the InitiateMultipartUpload
     /// operation overwrites an existing object that has the same name.
     /// Valid values: true and false
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-forbid-overwrite")]
     pub forbid_overwrite: Option<String>,
-
     /// The encryption method on the server side when an object is created.
-    /// Valid values: AES256 and KMS
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-server-side-encryption")]
+    /// Valid values: AES256, KMS, SM4.
     pub server_side_encryption: Option<String>,
-
-    /// The ID of the customer master key (CMK) that is managed by Key
-    /// Management Service (KMS). This header is valid only when the
-    /// x-oss-server-side-encryption header is set to KMS.
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-server-side-data-encryption")]
+    /// The server-side data encryption algorithm. Valid value: SM4.
+    /// If this option is not specified, the object uses AES256 encryption.
+    /// This header is valid only when the x-oss-server-side-encryption
+    /// header is set to KMS.
     pub server_side_data_encryption: Option<String>,
-
     /// The ID of the customer master key (CMK) that is managed by Key
     /// Management Service (KMS).
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-server-side-encryption-key-id")]
-    pub sse_kms_key_id: Option<String>,
-
-    /// The access control list (ACL) of the object.
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-object-acl")]
-    pub object_acl: String,
-
-    /// The storage class of the object.
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-storage-class")]
-    pub storage_class: String,
-
-    /// The metadata of the object that you want to upload.
-    // #[field(type = "header", rename = "x-oss-object-meta-")]
-    // pub metadata: HashMap<String, String>, // TODO `input:"header,x-oss-meta-,usermeta"`
-
+    /// This header is valid only when the x-oss-server-side-encryption
+    /// header is set to KMS.
+    pub server_side_encryption_key_id: Option<String>,
     /// The tags that are specified for the object using a key-value pair.
     /// You can specify multiple tags for an object. Example: TagA=A&TagB=B.
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-tagging")]
     pub tagging: Option<String>,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
-    #[serde(skip)]
+    /// The access control list (ACL) of the object.
+    pub object_acl: Option<String>,
+    /// The storage class of the object.
+    pub storage_class: Option<String>,
+    /// User-defined metadata, serialized as `x-oss-meta-*` request headers.
+    pub metadata: HashMap<String, String>,
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, Deserialize, OssResultModel)]
-#[serde(default)]
-pub struct InitiateMultipartUploadResult {
-    /// The container that stores the result of the Initiate Multipart Upload request.
-    #[serde(rename = "InitiateMultipartUploadResult")]
-    pub result: Option<InitiateMultipartUploadResultInner>,
+impl InitiateMultipartUploadRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
 
-    /// The bucket name of the multipart upload.
-    #[serde(rename = "Bucket")]
-    pub bucket: Option<String>,
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
 
-    /// The key of the object for multipart upload.
-    #[serde(rename = "Key")]
-    pub key: Option<String>,
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
 
-    /// The unique ID of the multipart upload event.
-    #[serde(rename = "UploadId")]
-    pub upload_id: Option<String>,
-
-    /// The encoding type of the returned result.
-    #[serde(rename = "EncodingType")]
-    pub encoding_type: Option<String>,
-
-    /// Common result fields
-    #[serde(skip)]
-    pub common: ResultCommon,
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
 }
 
+/// The XML wire-format body of the InitiateMultipartUpload response.
+///
+/// Used only by the transform layer for deserialization; read the parsed
+/// values through [`InitiateMultipartUploadResult`].
 #[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct InitiateMultipartUploadResultInner {
-    /// The bucket name of the multipart upload.
+pub struct InitiateMultipartUploadResultXml {
+    /// The name of the bucket.
     #[serde(rename = "Bucket")]
     pub bucket: Option<String>,
 
-    /// The key of the object for multipart upload.
+    /// The name of the object.
     #[serde(rename = "Key")]
     pub key: Option<String>,
 
-    /// The unique ID of the multipart upload event.
+    /// The upload ID of the multipart upload task.
     #[serde(rename = "UploadId")]
     pub upload_id: Option<String>,
 
     /// The encoding type of the returned result.
     #[serde(rename = "EncodingType")]
     pub encoding_type: Option<String>,
+}
+
+/// The result for the InitiateMultipartUpload operation.
+///
+/// The getters collapse a missing value to `""`.
+#[derive(Debug, Default)]
+pub struct InitiateMultipartUploadResult {
+    /// The name of the bucket.
+    pub(crate) bucket: Option<String>,
+
+    /// The name of the object.
+    pub(crate) key: Option<String>,
+
+    /// The upload ID of the multipart upload task.
+    pub(crate) upload_id: Option<String>,
+
+    /// The encoding type of the returned result.
+    pub(crate) encoding_type: Option<String>,
+
+    pub(crate) status: i32,
+
+    pub(crate) headers: Headers,
+}
+
+impl InitiateMultipartUploadResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The bucket name of the multipart upload, or `""` when the server did not
+    /// return one.
+    #[inline]
+    pub fn bucket(&self) -> &str {
+        self.bucket.as_deref().unwrap_or("")
+    }
+
+    /// The key of the object for multipart upload, or `""` when the server did
+    /// not return one.
+    #[inline]
+    pub fn key(&self) -> &str {
+        self.key.as_deref().unwrap_or("")
+    }
+
+    /// The unique ID of the multipart upload event, or `""` when the server did
+    /// not return one.
+    #[inline]
+    pub fn upload_id(&self) -> &str {
+        self.upload_id.as_deref().unwrap_or("")
+    }
+
+    /// The encoding type of the returned result, or `""` when the server did not
+    /// return one.
+    #[inline]
+    pub fn encoding_type(&self) -> &str {
+        self.encoding_type.as_deref().unwrap_or("")
+    }
 }
 
 // ===== upload_part =====
 
-#[derive(Default, OssRequestModel)]
+/// Request for [`Client::upload_part`](crate::client::Client::upload_part).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct UploadPartRequest {
     /// The name of the bucket.
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The name of the object.
-    pub key: String,
-
+    pub key: Option<String>,
+    /// The data to upload as a part.
+    pub body: Option<Arc<dyn ByteContent>>,
     /// The part number of the part to upload.
     /// Each part has an identifier number (partNumber).
     /// Range: 1~10000
-    #[field(type = "query", rename = "partNumber")]
-    pub part_number: i32,
-
+    /// The size limit of a single part is between 100 KB and 5 GB.
+    pub part_number: Option<i32>,
     /// The upload ID of the multipart upload.
     /// uploadId is used to uniquely identify which Object the uploaded Part belongs to.
-    #[field(type = "query", rename = "uploadId")]
-    pub upload_id: String,
-
-    /// The data to upload as a part.
-    pub body: Option<BodyContent>,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
+    pub upload_id: Option<String>,
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, OssResultModel)]
+impl UploadPartRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+#[derive(Debug, Default)]
 pub struct UploadPartResult {
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
+
+impl UploadPartResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
     /// The MD5 hash of the part that was uploaded.
-    #[field(type = "header", rename = "ETag")]
-    pub etag: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn etag(&self) -> &str {
+        self.headers.get("ETag").unwrap_or("")
+    }
 
     /// The MD5 hash of the part content.
-    #[field(type = "header", rename = "Content-MD5")]
-    pub content_md5: Option<String>,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn content_md5(&self) -> &str {
+        self.headers.get("Content-MD5").unwrap_or("")
+    }
 
     /// The 64-bit CRC value of the part.
     /// This value is calculated based on the ECMA-182 standard.
-    #[field(type = "header", rename = "x-oss-hash-crc64ecma")]
-    pub hash_crc64: Option<String>,
-
-    /// Common result fields
-    pub common: ResultCommon,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn hash_crc64(&self) -> &str {
+        self.headers.get("x-oss-hash-crc64ecma").unwrap_or("")
+    }
 }
 
 // ===== upload_part_copy =====
 
-#[derive(Debug, Default, Serialize, OssRequestModel)]
+/// Request for [`Client::upload_part_copy`](crate::client::Client::upload_part_copy).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct UploadPartCopyRequest {
     /// The name of the destination bucket.
-    #[serde(skip)]
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The name of the destination object.
-    #[serde(skip)]
-    pub key: String,
-
+    pub key: Option<String>,
+    /// The range of bytes to copy from the source object.
+    /// Format: bytes=first-last
+    pub copy_source_range: Option<String>,
+    /// Copy condition: only copy if the source object's ETag matches this value.
+    pub copy_source_if_match: Option<String>,
+    /// Copy condition: only copy if the source object's ETag does not match this value.
+    pub copy_source_if_none_match: Option<String>,
+    /// Copy condition: only copy if the source object has not been modified since this time.
+    pub copy_source_if_unmodified_since: Option<DateTime<Utc>>,
+    /// Copy condition: only copy if the source object has been modified since this time.
+    pub copy_source_if_modified_since: Option<DateTime<Utc>>,
+    /// The name of the source bucket. When empty, the destination `bucket` is
+    /// used as the source bucket.
+    pub source_bucket: Option<String>,
+    /// The name of the source object. Required; URL-encoded into the
+    /// `x-oss-copy-source` header.
+    pub source_key: Option<String>,
+    /// The version ID of the source object. When set, appended to the
+    /// `x-oss-copy-source` header as `?versionId=...`.
+    pub source_version_id: Option<String>,
     /// The part number of the part to upload.
     /// Each part has an identifier number (partNumber).
     /// Range: 1~10000
-    #[serde(skip)]
-    #[field(type = "query", rename = "partNumber")]
-    pub part_number: i32,
-
+    /// The size limit of a single part is between 100 KB and 5 GB.
+    pub part_number: Option<i32>,
     /// The upload ID of the multipart upload.
-    #[serde(skip)]
-    #[field(type = "query", rename = "uploadId")]
-    pub upload_id: String,
-
-    /// The source bucket and object to copy from.
-    /// Format: /SourceBucketName/SourceObjectName
-    #[field(type = "header", rename = "x-oss-copy-source")]
-    pub copy_source: String,
-
-    /// The range of bytes to copy from the source object.
-    /// Format: bytes=first-last
-    #[field(type = "header", rename = "x-oss-copy-source-range")]
-    pub copy_source_range: Option<String>,
-
-    /// Copy condition: only copy if the source object's ETag matches this value.
-    #[field(type = "header", rename = "x-oss-copy-source-if-match")]
-    pub copy_source_if_match: Option<String>,
-
-    /// Copy condition: only copy if the source object's ETag does not match this value.
-    #[field(type = "header", rename = "x-oss-copy-source-if-none-match")]
-    pub copy_source_if_none_match: Option<String>,
-
-    /// Copy condition: only copy if the source object has not been modified since this time.
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-copy-source-if-unmodified-since")]
-    pub copy_source_if_unmodified_since: Option<DateTime<Utc>>,
-
-    /// Copy condition: only copy if the source object has been modified since this time.
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-copy-source-if-modified-since")]
-    pub copy_source_if_modified_since: Option<DateTime<Utc>>,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
-    #[serde(skip)]
+    /// uploadId is used to uniquely identify which Object the uploaded Part belongs to.
+    pub upload_id: Option<String>,
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, Deserialize, OssResultModel)]
-#[serde(rename = "CopyPartResult")]
-pub struct UploadPartCopyResult {
+impl UploadPartCopyRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The XML wire-format body of the UploadPartCopy response.
+///
+/// Used only by the transform layer for deserialization; read the parsed
+/// values through [`UploadPartCopyResult`].
+#[derive(Debug, Default, Deserialize)]
+pub struct UploadPartCopyResultXml {
     /// The time when the part was last modified.
     #[serde(rename = "LastModified")]
-    pub last_modified: Option<String>, // Using String to avoid deserialization issues
+    pub last_modified: Option<String>,
 
     /// The ETag of the uploaded part.
     #[serde(rename = "ETag")]
     pub etag: Option<String>,
+}
+
+/// The result for the UploadPartCopy operation.
+///
+/// Values are evaluated lazily: `last_modified`/`etag` read the parsed XML
+/// body, `copy_source_version_id` reads the response headers. Every getter
+/// returns a default when the value is absent.
+#[derive(Debug, Default)]
+pub struct UploadPartCopyResult {
+    /// The parsed `<CopyPartResult>` XML body, or `None` when the response
+    /// carries no body.
+    pub(crate) xml_body: Option<UploadPartCopyResultXml>,
+
+    pub(crate) status: i32,
+
+    pub(crate) headers: Headers,
+}
+
+impl UploadPartCopyResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The time when the part was last modified.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn last_modified(&self) -> &str {
+        self.xml_body
+            .as_ref()
+            .and_then(|x| x.last_modified.as_deref())
+            .unwrap_or("")
+    }
+
+    /// The ETag of the uploaded part.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn etag(&self) -> &str {
+        self.xml_body
+            .as_ref()
+            .and_then(|x| x.etag.as_deref())
+            .unwrap_or("")
+    }
 
     /// The version ID of the source object that was copied.
-    #[field(type = "header", rename = "x-oss-copy-source-version-id")]
-    pub copy_source_version_id: Option<String>,
-
-    /// Common result fields
-    #[serde(skip)]
-    pub common: ResultCommon,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn copy_source_version_id(&self) -> &str {
+        self.headers
+            .get("x-oss-copy-source-version-id")
+            .unwrap_or("")
+    }
 }
 
 // ===== list_parts =====
 
-#[derive(Debug, Default, OssRequestModel)]
+/// Request for [`Client::list_parts`](crate::client::Client::list_parts).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct ListPartsRequest {
     /// The name of the bucket.
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The name of the object.
-    pub key: String,
-
-    /// The upload ID of the multipart upload.
-    #[field(type = "query", rename = "uploadId")]
-    pub upload_id: String,
-
+    pub key: Option<String>,
     /// The maximum number of parts to return.
     /// Maximum value is 1000, default is 1000.
-    #[field(type = "query", rename = "max-parts")]
     pub max_parts: Option<i32>,
-
     /// The part number marker for specifying the starting position of the list.
     /// Only parts with part numbers greater than this value will be listed.
-    #[field(type = "query", rename = "part-number-marker")]
     pub part_number_marker: Option<i32>,
-
     /// The encoding type for the returned content.
-    #[field(type = "query", rename = "encoding-type")]
     pub encoding_type: Option<String>,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
+    /// The upload ID of the multipart upload.
+    pub upload_id: Option<String>,
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, Deserialize, OssResultModel)]
-#[serde(rename = "ListPartsResult")]
-pub struct ListPartsResult {
-    /// The bucket name.
+impl ListPartsRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The XML wire-format body of the ListParts response.
+///
+/// Used only by the transform layer for deserialization; read the parsed
+/// values through [`ListPartsResult`].
+#[derive(Debug, Default, Deserialize)]
+pub struct ListPartsResultXml {
+    /// The name of the bucket.
     #[serde(rename = "Bucket")]
     pub bucket: Option<String>,
 
@@ -337,133 +519,254 @@ pub struct ListPartsResult {
     #[serde(rename = "EncodingType")]
     pub encoding_type: Option<String>,
 
-    /// The object key.
+    /// The name of the object.
     #[serde(rename = "Key")]
     pub key: Option<String>,
 
-    /// The upload ID.
+    /// The upload ID of the multipart upload task.
     #[serde(rename = "UploadId")]
     pub upload_id: Option<String>,
 
-    /// The part number marker for the list.
+    /// The position from which the list starts.
     #[serde(rename = "PartNumberMarker")]
     pub part_number_marker: Option<i32>,
 
-    /// The next part number marker if the results are truncated.
+    /// The position from which the next list starts.
     #[serde(rename = "NextPartNumberMarker")]
     pub next_part_number_marker: Option<i32>,
 
-    /// The maximum number of parts returned.
+    /// The maximum number of parts that can be returned.
     #[serde(rename = "MaxParts")]
     pub max_parts: Option<i32>,
 
-    /// Whether the results are truncated.
+    /// Indicates whether the returned results are truncated.
     #[serde(rename = "IsTruncated")]
     pub is_truncated: Option<bool>,
 
-    /// The list of parts.
+    /// The container that stores information about the uploaded parts.
     #[serde(rename = "Part", default)]
     pub parts: Vec<Part>,
-
-    /// Common result fields
-    #[serde(skip)]
-    pub common: ResultCommon,
 }
 
-#[derive(Debug, Default, Deserialize)]
+/// The result for the ListParts operation.
+///
+/// The getters collapse a missing value to `""`, `-1` or `false`.
+#[derive(Debug, Default)]
+pub struct ListPartsResult {
+    /// The name of the bucket.
+    pub(crate) bucket: Option<String>,
+
+    /// The encoding type of the returned content.
+    pub(crate) encoding_type: Option<String>,
+
+    /// The name of the object.
+    pub(crate) key: Option<String>,
+
+    /// The upload ID of the multipart upload task.
+    pub(crate) upload_id: Option<String>,
+
+    /// The position from which the list starts.
+    pub(crate) part_number_marker: Option<i32>,
+
+    /// The position from which the next list starts.
+    pub(crate) next_part_number_marker: Option<i32>,
+
+    /// The maximum number of parts that can be returned.
+    pub(crate) max_parts: Option<i32>,
+
+    /// Indicates whether the returned results are truncated.
+    pub(crate) is_truncated: Option<bool>,
+
+    /// The container that stores information about the uploaded parts.
+    pub(crate) parts: Vec<Part>,
+
+    pub(crate) status: i32,
+
+    pub(crate) headers: Headers,
+}
+
+impl ListPartsResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The bucket name, or `""` when the server did not return one.
+    #[inline]
+    pub fn bucket(&self) -> &str {
+        self.bucket.as_deref().unwrap_or("")
+    }
+
+    /// The encoding type of the returned content, or `""` when the server did
+    /// not return one.
+    #[inline]
+    pub fn encoding_type(&self) -> &str {
+        self.encoding_type.as_deref().unwrap_or("")
+    }
+
+    /// The object key, or `""` when the server did not return one.
+    #[inline]
+    pub fn key(&self) -> &str {
+        self.key.as_deref().unwrap_or("")
+    }
+
+    /// The upload ID, or `""` when the server did not return one.
+    #[inline]
+    pub fn upload_id(&self) -> &str {
+        self.upload_id.as_deref().unwrap_or("")
+    }
+
+    /// The part number marker for the list, or `-1` when the server did not
+    /// return one.
+    #[inline]
+    pub fn part_number_marker(&self) -> i32 {
+        self.part_number_marker.unwrap_or(-1)
+    }
+
+    /// The next part number marker if the results are truncated, or `-1` when
+    /// the server did not return one.
+    #[inline]
+    pub fn next_part_number_marker(&self) -> i32 {
+        self.next_part_number_marker.unwrap_or(-1)
+    }
+
+    /// The maximum number of parts returned, or `-1` when the server did not
+    /// return one.
+    #[inline]
+    pub fn max_parts(&self) -> i32 {
+        self.max_parts.unwrap_or(-1)
+    }
+
+    /// Whether the results are truncated, or `false` when the server did not
+    /// return the flag.
+    #[inline]
+    pub fn is_truncated(&self) -> bool {
+        self.is_truncated.unwrap_or(false)
+    }
+
+    /// The list of parts.
+    #[inline]
+    pub fn parts(&self) -> &Vec<Part> {
+        &self.parts
+    }
+}
+
+/// A multipart part. Used both as the `<Part>` element of the
+/// [`CompleteMultipartUpload`] request body (only `part_number` and `etag` are
+/// serialized) and as the parsed part entry of a ListParts response.
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct Part {
     /// The part number.
-    #[serde(rename = "PartNumber")]
-    pub part_number: i32,
+    #[serde(rename = "PartNumber", skip_serializing_if = "Option::is_none")]
+    pub part_number: Option<i32>,
 
-    /// The last modified time of the part.
-    #[serde(rename = "LastModified")]
-    pub last_modified: Option<String>, // Using String instead of DateTime to avoid deserialization issues
+    /// The time when the part was uploaded.
+    #[serde(
+        rename = "LastModified",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_modified: Option<String>,
 
-    /// The ETag of the part.
-    #[serde(rename = "ETag")]
-    pub etag: String,
+    // quick-xml already escapes text content; pre-escaping here would
+    // double-escape quotes and the service would reject the part.
+    /// The ETag value returned by OSS after the part is uploaded.
+    #[serde(rename = "ETag", skip_serializing_if = "Option::is_none")]
+    pub etag: Option<String>,
 
-    /// The size of the part.
-    #[serde(rename = "Size")]
-    pub size: i64,
+    /// The size of the part. Unit: bytes.
+    #[serde(rename = "Size", default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
 }
 
 // ===== complete_multipart_upload =====
 
+/// The `<CompleteMultipartUpload>` request body, nesting the part list.
 #[derive(Debug, Default, Serialize)]
-pub struct CompleteMultipartUploadPart {
-    /// The part number of the uploaded part.
-    #[serde(rename = "PartNumber")]
-    pub part_number: i32,
-
-    /// The ETag returned when the part was uploaded.
-    // quick-xml already escapes text content; pre-escaping here would
-    // double-escape quotes (e.g. `"` -> `&#34;` -> `&amp;#34;`) and the
-    // service would reject the part with InvalidPart.
-    #[serde(rename = "ETag")]
-    pub etag: String,
-}
-
-#[derive(Debug, Default, Serialize, OssRequestModel)]
-pub struct CompleteMultipartUploadRequest {
-    /// The name of the bucket.
-    #[serde(skip)]
-    pub bucket: String,
-
-    /// The name of the object.
-    #[serde(skip)]
-    pub key: String,
-
-    /// The upload ID of the multipart upload.
-    #[serde(skip)]
-    #[field(type = "query", rename = "uploadId")]
-    pub upload_id: String,
-
-    /// The encoding type of the object names in the response.
-    #[serde(skip)]
-    #[field(type = "query", rename = "encoding-type")]
-    pub encoding_type: Option<String>,
-
-    /// The size of the data in the HTTP message body. Unit: bytes.
-    #[serde(skip)]
-    #[field(type = "header", rename = "Content-Length")]
-    pub content_length: Option<u64>,
-
-    /// Specify whether to overwrite the target object if it already exists.
-    /// Valid values: true and false
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-forbid-overwrite")]
-    pub forbid_overwrite: Option<String>,
-
-    /// Specify whether to list all uploaded parts for the current UploadId.
-    /// Valid value: yes
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-complete-all")]
-    pub complete_all: Option<String>,
-
-    /// The access control list (ACL) of the object.
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-object-acl")]
-    pub object_acl: Option<String>,
-
+pub struct CompleteMultipartUpload {
     /// The container that stores information about uploaded parts.
     #[serde(rename = "Part")]
-    pub parts: Vec<CompleteMultipartUploadPart>,
+    pub parts: Vec<Part>,
+}
 
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
-    #[serde(skip)]
+/// Request for [`Client::complete_multipart_upload`](crate::client::Client::complete_multipart_upload).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
+pub struct CompleteMultipartUploadRequest {
+    /// The name of the bucket.
+    pub bucket: Option<String>,
+    /// The name of the object.
+    pub key: Option<String>,
+    /// The container that stores information about uploaded parts, carried in
+    /// the `<CompleteMultipartUpload>` XML request body.
+    pub complete_multipart_upload: Option<CompleteMultipartUpload>,
+    /// Specify whether to overwrite the target object if it already exists.
+    /// Valid values: true and false
+    pub forbid_overwrite: Option<String>,
+    /// Specify whether to list all uploaded parts for the current UploadId.
+    /// Valid value: yes
+    pub complete_all: Option<String>,
+    /// The access control list (ACL) of the object.
+    pub object_acl: Option<String>,
+    /// The encoding type of the object names in the response.
+    pub encoding_type: Option<String>,
+    /// The upload ID of the multipart upload.
+    pub upload_id: Option<String>,
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, Deserialize, OssResultModel)]
-#[serde(rename = "CompleteMultipartUploadResult")]
-pub struct CompleteMultipartUploadResult {
+impl CompleteMultipartUploadRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The XML wire-format body of the CompleteMultipartUpload response.
+///
+/// Used only by the transform layer for deserialization; read the parsed
+/// values through [`CompleteMultipartUploadResult`].
+#[derive(Debug, Default, Deserialize)]
+pub struct CompleteMultipartUploadResultXml {
     /// The encoding type of the returned result.
     #[serde(rename = "EncodingType")]
     pub encoding_type: Option<String>,
@@ -483,88 +786,245 @@ pub struct CompleteMultipartUploadResult {
     /// The ETag of the created object.
     #[serde(rename = "ETag")]
     pub etag: Option<String>,
+}
+
+#[derive(Debug, Default)]
+/// The result for the CompleteMultipartUpload operation.
+///
+/// Values are evaluated lazily: the body getters read the parsed XML body,
+/// `version_id` reads the response headers. Every getter returns a default
+/// when the value is absent.
+pub struct CompleteMultipartUploadResult {
+    /// The parsed `<CompleteMultipartUploadResult>` XML body, or `None` when
+    /// the response carries no body.
+    pub(crate) xml_body: Option<CompleteMultipartUploadResultXml>,
+
+    pub(crate) status: i32,
+
+    pub(crate) headers: Headers,
+}
+
+impl CompleteMultipartUploadResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The encoding type of the returned result.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn encoding_type(&self) -> &str {
+        self.xml_body
+            .as_ref()
+            .and_then(|x| x.encoding_type.as_deref())
+            .unwrap_or("")
+    }
+
+    /// The URL of the created object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn location(&self) -> &str {
+        self.xml_body
+            .as_ref()
+            .and_then(|x| x.location.as_deref())
+            .unwrap_or("")
+    }
+
+    /// The name of the bucket.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn bucket(&self) -> &str {
+        self.xml_body
+            .as_ref()
+            .and_then(|x| x.bucket.as_deref())
+            .unwrap_or("")
+    }
+
+    /// The name of the created object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn key(&self) -> &str {
+        self.xml_body
+            .as_ref()
+            .and_then(|x| x.key.as_deref())
+            .unwrap_or("")
+    }
+
+    /// The ETag of the created object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn etag(&self) -> &str {
+        self.xml_body
+            .as_ref()
+            .and_then(|x| x.etag.as_deref())
+            .unwrap_or("")
+    }
 
     /// Version of the object.
-    #[field(type = "header", rename = "x-oss-version-id")]
-    pub version_id: Option<String>,
-
-    /// Common result fields
-    #[serde(skip)]
-    pub common: ResultCommon,
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn version_id(&self) -> &str {
+        self.headers.get("x-oss-version-id").unwrap_or("")
+    }
 }
 
 // ===== abort_multipart_upload =====
 
-#[derive(Debug, Default, OssRequestModel)]
+/// Request for [`Client::abort_multipart_upload`](crate::client::Client::abort_multipart_upload).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct AbortMultipartUploadRequest {
     /// The name of the bucket.
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The name of the object.
-    pub key: String,
-
+    pub key: Option<String>,
     /// The upload ID of the multipart upload to abort.
-    #[field(type = "query", rename = "uploadId")]
-    pub upload_id: String,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
+    pub upload_id: Option<String>,
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, OssResultModel)]
+impl AbortMultipartUploadRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+#[derive(Debug, Default)]
 pub struct AbortMultipartUploadResult {
-    /// Common result fields
-    pub common: ResultCommon,
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
+
+impl AbortMultipartUploadResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
 }
 
 // ===== list_multipart_uploads =====
 
-#[derive(Debug, Default, OssRequestModel)]
+/// Request for [`Client::list_multipart_uploads`](crate::client::Client::list_multipart_uploads).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct ListMultipartUploadsRequest {
     /// The name of the bucket.
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The delimiter for grouping object names.
-    #[field(type = "query", rename = "delimiter")]
     pub delimiter: Option<String>,
-
     /// The maximum number of multipart uploads to return.
     /// Maximum value is 1000, default is 1000.
-    #[field(type = "query", rename = "max-uploads")]
     pub max_uploads: Option<i32>,
-
     /// The key marker for specifying the starting position of the result.
-    #[field(type = "query", rename = "key-marker")]
     pub key_marker: Option<String>,
-
     /// The prefix to limit the returned object keys.
-    #[field(type = "query", rename = "prefix")]
     pub prefix: Option<String>,
-
     /// The upload ID marker for specifying the starting position of the result.
-    #[field(type = "query", rename = "upload-id-marker")]
     pub upload_id_marker: Option<String>,
-
     /// The encoding type for the returned content.
-    #[field(type = "query", rename = "encoding-type")]
     pub encoding_type: Option<String>,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, Deserialize, OssResultModel)]
-#[serde(rename = "ListMultipartUploadsResult")]
-pub struct ListMultipartUploadsResult {
-    /// The bucket name.
+impl ListMultipartUploadsRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The XML wire-format body of the ListMultipartUploads response.
+///
+/// Used only by the transform layer for deserialization; read the parsed
+/// values through [`ListMultipartUploadsResult`].
+#[derive(Debug, Default, Deserialize)]
+pub struct ListMultipartUploadsResultXml {
+    /// The name of the bucket.
     #[serde(rename = "Bucket")]
     pub bucket: Option<String>,
 
@@ -572,58 +1032,189 @@ pub struct ListMultipartUploadsResult {
     #[serde(rename = "EncodingType")]
     pub encoding_type: Option<String>,
 
-    /// The starting object key position of the list.
+    /// The name of the object after which the list starts.
     #[serde(rename = "KeyMarker")]
     pub key_marker: Option<String>,
 
-    /// The starting upload ID position of the list.
+    /// The upload ID after which the list starts.
     #[serde(rename = "UploadIdMarker")]
     pub upload_id_marker: Option<String>,
 
-    /// The next key marker if the results are truncated.
+    /// The name of the object after which the next list starts.
     #[serde(rename = "NextKeyMarker")]
     pub next_key_marker: Option<String>,
 
-    /// The next upload ID marker if the results are truncated.
+    /// The upload ID after which the next list starts.
     #[serde(rename = "NextUploadMarker")]
     pub next_upload_marker: Option<String>,
 
-    /// The maximum number of uploads returned.
+    /// The maximum number of multipart upload tasks that can be returned.
     #[serde(rename = "MaxUploads")]
     pub max_uploads: Option<i32>,
 
-    /// Whether the results are truncated.
+    /// Indicates whether the returned results are truncated.
     #[serde(rename = "IsTruncated")]
     pub is_truncated: Option<bool>,
 
-    /// The delimiter used for grouping object names.
+    /// The character used to group objects by name.
     #[serde(rename = "Delimiter")]
     pub delimiter: Option<String>,
 
-    /// The prefix used to limit object keys.
+    /// The prefix that the names of the returned objects must contain.
     #[serde(rename = "Prefix")]
     pub prefix: Option<String>,
 
-    /// The list of multipart uploads.
+    /// The container that stores information about the ongoing uploads.
     #[serde(rename = "Upload", default)]
     pub uploads: Vec<MultipartUpload>,
-
-    /// Common result fields
-    #[serde(skip)]
-    pub common: ResultCommon,
 }
 
-#[derive(Debug, Default, Deserialize)]
+/// The result for the ListMultipartUploads operation.
+///
+/// The getters collapse a missing value to `""`, `-1` or `false`.
+#[derive(Debug, Default)]
+pub struct ListMultipartUploadsResult {
+    /// The name of the bucket.
+    pub(crate) bucket: Option<String>,
+
+    /// The encoding type of the returned content.
+    pub(crate) encoding_type: Option<String>,
+
+    /// The name of the object after which the list starts.
+    pub(crate) key_marker: Option<String>,
+
+    /// The upload ID after which the list starts.
+    pub(crate) upload_id_marker: Option<String>,
+
+    /// The name of the object after which the next list starts.
+    pub(crate) next_key_marker: Option<String>,
+
+    /// The upload ID after which the next list starts.
+    pub(crate) next_upload_marker: Option<String>,
+
+    /// The maximum number of multipart upload tasks that can be returned.
+    pub(crate) max_uploads: Option<i32>,
+
+    /// Indicates whether the returned results are truncated.
+    pub(crate) is_truncated: Option<bool>,
+
+    /// The character used to group objects by name.
+    pub(crate) delimiter: Option<String>,
+
+    /// The prefix that the names of the returned objects must contain.
+    pub(crate) prefix: Option<String>,
+
+    /// The container that stores information about the ongoing uploads.
+    pub(crate) uploads: Vec<MultipartUpload>,
+
+    pub(crate) status: i32,
+
+    pub(crate) headers: Headers,
+}
+
+impl ListMultipartUploadsResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The bucket name, or `""` when the server did not return one.
+    #[inline]
+    pub fn bucket(&self) -> &str {
+        self.bucket.as_deref().unwrap_or("")
+    }
+
+    /// The encoding type of the returned content, or `""` when the server did
+    /// not return one.
+    #[inline]
+    pub fn encoding_type(&self) -> &str {
+        self.encoding_type.as_deref().unwrap_or("")
+    }
+
+    /// The starting object key position of the list, or `""` when the server did
+    /// not return one.
+    #[inline]
+    pub fn key_marker(&self) -> &str {
+        self.key_marker.as_deref().unwrap_or("")
+    }
+
+    /// The starting upload ID position of the list, or `""` when the server did
+    /// not return one.
+    #[inline]
+    pub fn upload_id_marker(&self) -> &str {
+        self.upload_id_marker.as_deref().unwrap_or("")
+    }
+
+    /// The next key marker if the results are truncated, or `""` when the server
+    /// did not return one.
+    #[inline]
+    pub fn next_key_marker(&self) -> &str {
+        self.next_key_marker.as_deref().unwrap_or("")
+    }
+
+    /// The next upload ID marker if the results are truncated, or `""` when the
+    /// server did not return one.
+    #[inline]
+    pub fn next_upload_marker(&self) -> &str {
+        self.next_upload_marker.as_deref().unwrap_or("")
+    }
+
+    /// The maximum number of uploads returned, or `-1` when the server did not
+    /// return one.
+    #[inline]
+    pub fn max_uploads(&self) -> i32 {
+        self.max_uploads.unwrap_or(-1)
+    }
+
+    /// Whether the results are truncated, or `false` when the server did not
+    /// return the flag.
+    #[inline]
+    pub fn is_truncated(&self) -> bool {
+        self.is_truncated.unwrap_or(false)
+    }
+
+    /// The delimiter used for grouping object names, or `""` when the server did
+    /// not return one.
+    #[inline]
+    pub fn delimiter(&self) -> &str {
+        self.delimiter.as_deref().unwrap_or("")
+    }
+
+    /// The prefix used to limit object keys, or `""` when the server did not
+    /// return one.
+    #[inline]
+    pub fn prefix(&self) -> &str {
+        self.prefix.as_deref().unwrap_or("")
+    }
+
+    /// The list of multipart uploads.
+    #[inline]
+    pub fn uploads(&self) -> &Vec<MultipartUpload> {
+        &self.uploads
+    }
+}
+
+/// The container that stores information about an ongoing multipart upload,
+/// serialized as the `<Upload>` XML element.
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct MultipartUpload {
-    /// The object key of the multipart upload.
-    #[serde(rename = "Key")]
-    pub key: String,
+    /// The name of the object.
+    #[serde(rename = "Key", skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 
-    /// The upload ID of the multipart upload.
-    #[serde(rename = "UploadId")]
-    pub upload_id: String,
+    /// The upload ID of the multipart upload task.
+    #[serde(rename = "UploadId", skip_serializing_if = "Option::is_none")]
+    pub upload_id: Option<String>,
 
-    /// The time when the multipart upload was initiated.
-    #[serde(rename = "Initiated")]
-    pub initiated: Option<String>, // Changed from DateTime<Utc> to String for now
+    /// The time when the multipart upload task was initiated.
+    #[serde(rename = "Initiated", skip_serializing_if = "Option::is_none")]
+    pub initiated: Option<String>,
 }

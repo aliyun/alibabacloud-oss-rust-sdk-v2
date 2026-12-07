@@ -24,7 +24,7 @@ use crate::transport::{
     HttpTransport, RequestMessage, RequestOptions, ResponseBody, ResponseMessage,
 };
 use crate::{
-    BodyContent, ClientError, OperationInput, OperationOptions, ResponseHandler, ServiceError,
+    ClientError, OperationInput, OperationOptions, RequestBody, ResponseHandler, ServiceError,
     SignatureVersion,
 };
 
@@ -98,9 +98,12 @@ impl HttpTransport for MockTransport {
             headers: request.headers.clone(),
             body_len: request.body.as_ref().and_then(|b| b.content_length()),
         });
-        let mut response = self.responses.lock().unwrap().pop_front().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::Other, "mock transport: no response queued")
-        })?;
+        let mut response = self
+            .responses
+            .lock()
+            .unwrap()
+            .pop_front()
+            .ok_or_else(|| io::Error::other("mock transport: no response queued"))?;
         response.request_target = request.request_target();
         Ok(response)
     }
@@ -114,11 +117,7 @@ impl CredentialsProvider for FailingCredentialsProvider {
     async fn get_credentials(
         &self,
     ) -> Result<Credentials, Box<dyn std::error::Error + Send + Sync>> {
-        Err(io::Error::new(
-            io::ErrorKind::Other,
-            "STS token refresh failed: connection timeout",
-        )
-        .into())
+        Err(io::Error::other("STS token refresh failed: connection timeout").into())
     }
 }
 
@@ -165,12 +164,12 @@ async fn invoke_operation_success() {
     let inner = mock_client(base_config(), mock.clone());
 
     let output = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap();
 
     assert_eq!(mock.request_count(), 1);
-    assert_eq!(output.status, StatusCode::OK);
+    assert_eq!(output.status, 200);
     assert_eq!(output.headers.get("x-oss-request-id"), Some("id-1234"));
     // An empty buffered body becomes no stream.
     assert!(output.body.is_none());
@@ -199,13 +198,13 @@ async fn invoke_operation_fail() {
     let inner = mock_client(base_config(), mock.clone());
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, StatusCode::FORBIDDEN);
+    assert_eq!(service_error.status_code, 403);
     assert_eq!(service_error.code, "InvalidAccessKeyId");
     assert_eq!(
         service_error.message,
@@ -219,13 +218,13 @@ async fn invoke_operation_fail() {
         "PUT https://bucket.oss-cn-hangzhou.aliyuncs.com/?acl"
     );
     assert_eq!(
-        service_error
-            .headers
-            .get("x-oss-request-id")
-            .unwrap()
-            .to_str()
-            .unwrap(),
-        "id-12345"
+        service_error.headers.get("x-oss-request-id"),
+        Some("id-12345")
+    );
+    // Same case-insensitive lookup as the result models.
+    assert_eq!(
+        service_error.headers.get("X-Oss-Request-Id"),
+        Some("id-12345")
     );
     assert!(String::from_utf8_lossy(&service_error.snapshot).starts_with("<Error>"));
 }
@@ -239,7 +238,7 @@ async fn verify_execute_args_invalid_endpoint() {
     let inner = mock_client(config, mock.clone());
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
@@ -258,7 +257,7 @@ async fn verify_execute_args_invalid_method() {
     input.method = Method::from_bytes(b"invalid-method").unwrap();
 
     let err = inner
-        .invoke_operation(&input, OperationOptions::default())
+        .invoke_operation(input, OperationOptions::default())
         .await
         .unwrap_err();
 
@@ -277,7 +276,7 @@ async fn verify_execute_args_invalid_bucket_name() {
     input.bucket = Some("bucket#123".to_string());
 
     let err = inner
-        .invoke_operation(&input, OperationOptions::default())
+        .invoke_operation(input, OperationOptions::default())
         .await
         .unwrap_err();
 
@@ -299,7 +298,7 @@ async fn verify_execute_args_invalid_object_name() {
     input.key = Some(String::new());
 
     let err = inner
-        .invoke_operation(&input, OperationOptions::default())
+        .invoke_operation(input, OperationOptions::default())
         .await
         .unwrap_err();
 
@@ -320,13 +319,13 @@ async fn config_retry_max_attempts_from_client_options() {
     let inner = mock_client(base_config(), mock.clone());
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
     assert_eq!(mock.request_count(), 3);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(service_error.status_code, 500);
     assert_eq!(service_error.request_id, "id-3");
 
     // Max attempts is 4 from the configuration.
@@ -337,7 +336,7 @@ async fn config_retry_max_attempts_from_client_options() {
     let inner = mock_client(base_config().with_retry_max_attempts(4), mock.clone());
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
@@ -356,7 +355,7 @@ async fn config_retry_max_attempts_from_operation_options() {
 
     let opts = OperationOptions::default().with_retry_max_attempts(2);
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), opts)
+        .invoke_operation(put_bucket_acl_input(), opts)
         .await
         .unwrap_err();
 
@@ -377,7 +376,7 @@ async fn config_retry_max_attempts_nop_retryer() {
     );
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
@@ -397,13 +396,13 @@ async fn config_no_retry_error() {
     let inner = mock_client(base_config(), mock.clone());
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, StatusCode::NOT_FOUND);
+    assert_eq!(service_error.status_code, 404);
     assert_eq!(service_error.request_id, "id-1");
 }
 
@@ -418,10 +417,10 @@ async fn config_seekable_stream() {
 
     let mut input = put_object_input();
     input.key = Some("key".to_string());
-    input.body = Some(BodyContent::from_text("hello world".to_string(), None));
+    input.body = Some(RequestBody::from_string("hello world".to_string()));
 
     let err = inner
-        .invoke_operation(&input, OperationOptions::default())
+        .invoke_operation(input, OperationOptions::default())
         .await
         .unwrap_err();
 
@@ -443,16 +442,15 @@ async fn config_no_seekable_stream() {
 
     let mut input = put_object_input();
     input.key = Some("key".to_string());
-    input.body = Some(BodyContent::from_stream(
+    input.body = Some(RequestBody::from_stream(
         ByteStream::new(futures_util::stream::iter(vec![Ok(Bytes::from(
             "hello world",
         ))])),
-        11,
-        None,
+        Some(11),
     ));
 
     let err = inner
-        .invoke_operation(&input, OperationOptions::default())
+        .invoke_operation(input, OperationOptions::default())
         .await
         .unwrap_err();
 
@@ -475,7 +473,7 @@ async fn check_backoff_sleep_time() {
 
     let start = Instant::now();
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
     let elapsed = start.elapsed();
@@ -500,11 +498,11 @@ async fn config_signer_v4() {
     let inner = mock_client(config, mock.clone());
 
     let output = inner
-        .invoke_operation(&put_object_input(), OperationOptions::default())
+        .invoke_operation(put_object_input(), OperationOptions::default())
         .await
         .unwrap();
 
-    assert_eq!(output.status, StatusCode::OK);
+    assert_eq!(output.status, 200);
     assert_eq!(mock.request_count(), 1);
     let requests = mock.requests.lock().unwrap();
     assert_eq!(requests[0].method, Method::PUT);
@@ -537,7 +535,7 @@ async fn config_signer_v1() {
     let inner = mock_client(config, mock.clone());
 
     inner
-        .invoke_operation(&put_object_input(), OperationOptions::default())
+        .invoke_operation(put_object_input(), OperationOptions::default())
         .await
         .unwrap();
 
@@ -559,11 +557,11 @@ async fn send_anonymous_request() {
     let inner = mock_client(base_config(), mock.clone());
 
     let output = inner
-        .invoke_operation(&put_object_input(), OperationOptions::default())
+        .invoke_operation(put_object_input(), OperationOptions::default())
         .await
         .unwrap();
 
-    assert_eq!(output.status, StatusCode::OK);
+    assert_eq!(output.status, 200);
     let requests = mock.requests.lock().unwrap();
     assert_eq!(
         requests[0].uri,
@@ -583,7 +581,7 @@ async fn returns_empty_credentials() {
     let inner = mock_client(config, mock.clone());
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
@@ -605,7 +603,7 @@ async fn returns_credentials_with_error() {
     input.key = Some("key".to_string());
 
     let err = inner
-        .invoke_operation(&input, OperationOptions::default())
+        .invoke_operation(input, OperationOptions::default())
         .await
         .unwrap_err();
 
@@ -622,11 +620,11 @@ async fn assert_addressing(config: Config, input: OperationInput, expected_uri: 
     let inner = mock_client(config, mock.clone());
 
     let output = inner
-        .invoke_operation(&input, OperationOptions::default())
+        .invoke_operation(input, OperationOptions::default())
         .await
         .unwrap();
 
-    assert_eq!(output.status, StatusCode::OK);
+    assert_eq!(output.status, 200);
     assert_eq!(mock.request_count(), 1);
     let requests = mock.requests.lock().unwrap();
     assert_eq!(requests[0].uri, expected_uri);
@@ -811,7 +809,7 @@ async fn presign_inner_v4() {
     let inner = mock_client(static_config(), Arc::new(MockTransport::new()));
 
     let result = inner
-        .presign(&input, OperationOptions::default())
+        .presign(input, OperationOptions::default())
         .await
         .unwrap();
 
@@ -852,7 +850,7 @@ async fn presign_inner_v4_default_signed_header() {
     let inner = mock_client(static_config(), Arc::new(MockTransport::new()));
 
     let result = inner
-        .presign(&input, OperationOptions::default())
+        .presign(input, OperationOptions::default())
         .await
         .unwrap();
 
@@ -879,7 +877,7 @@ async fn presign_inner_v4_additional_signed_header() {
     let inner = mock_client(config, Arc::new(MockTransport::new()));
 
     let result = inner
-        .presign(&input, OperationOptions::default())
+        .presign(input, OperationOptions::default())
         .await
         .unwrap();
 
@@ -899,7 +897,7 @@ async fn presign_inner_v4_token() {
     let inner = mock_client(config, Arc::new(MockTransport::new()));
 
     let result = inner
-        .presign(&presign_input(), OperationOptions::default())
+        .presign(presign_input(), OperationOptions::default())
         .await
         .unwrap();
 
@@ -916,7 +914,7 @@ async fn presign_inner_v4_default_expiration() {
     let before = SystemTime::now();
 
     let result = inner
-        .presign(&presign_input(), OperationOptions::default())
+        .presign(presign_input(), OperationOptions::default())
         .await
         .unwrap();
 
@@ -944,7 +942,7 @@ async fn presign_inner_v1() {
     let inner = mock_client(config, Arc::new(MockTransport::new()));
 
     let result = inner
-        .presign(&input, OperationOptions::default())
+        .presign(input, OperationOptions::default())
         .await
         .unwrap();
 
@@ -970,7 +968,7 @@ async fn presign_inner_v1() {
         .with_additional_headers(vec!["Abc".to_string()]);
     let inner = mock_client(config, Arc::new(MockTransport::new()));
     let result = inner
-        .presign(&input, OperationOptions::default())
+        .presign(input, OperationOptions::default())
         .await
         .unwrap();
     assert_eq!(result.signed_headers.len(), 3);
@@ -986,7 +984,7 @@ async fn presign_inner_v1() {
         )));
     let inner = mock_client(config, Arc::new(MockTransport::new()));
     let result = inner
-        .presign(&presign_input(), OperationOptions::default())
+        .presign(presign_input(), OperationOptions::default())
         .await
         .unwrap();
     assert!(result.url.as_str().contains("security-token=token%2B1"));
@@ -1000,7 +998,7 @@ async fn presign_inner_v1_default_expiration() {
     let before = SystemTime::now();
 
     let result = inner
-        .presign(&presign_input(), OperationOptions::default())
+        .presign(presign_input(), OperationOptions::default())
         .await
         .unwrap();
 
@@ -1024,7 +1022,7 @@ async fn presign_misc() {
     )));
     let inner = mock_client(config, Arc::new(MockTransport::new()));
     let err = inner
-        .presign(&presign_input(), OperationOptions::default())
+        .presign(presign_input(), OperationOptions::default())
         .await
         .unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();
@@ -1035,7 +1033,7 @@ async fn presign_misc() {
     let config = Config::default().with_region("cn-hangzhou");
     let inner = mock_client(config, Arc::new(MockTransport::new()));
     let err = inner
-        .presign(&presign_input(), OperationOptions::default())
+        .presign(presign_input(), OperationOptions::default())
         .await
         .unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();
@@ -1055,7 +1053,7 @@ async fn presign_v4_expiration_out_of_range() {
         Arc::new(SystemTime::now() + Duration::from_secs(7 * 24 * 3600 + 60)),
     );
     let err = inner
-        .presign(&input, OperationOptions::default())
+        .presign(input, OperationOptions::default())
         .await
         .unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();
@@ -1071,7 +1069,7 @@ async fn presign_v4_expiration_out_of_range() {
         Arc::new(SystemTime::now() - Duration::from_secs(60)),
     );
     let err = inner
-        .presign(&input, OperationOptions::default())
+        .presign(input, OperationOptions::default())
         .await
         .unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();
@@ -1088,7 +1086,7 @@ async fn presign_anonymous() {
     let inner = mock_client(base_config(), Arc::new(MockTransport::new()));
 
     let result = inner
-        .presign(&presign_input(), OperationOptions::default())
+        .presign(presign_input(), OperationOptions::default())
         .await
         .unwrap();
 
@@ -1121,13 +1119,13 @@ async fn returns_service_exception_normal() {
     let inner = mock_client(base_config(), mock.clone());
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, StatusCode::NOT_FOUND);
+    assert_eq!(service_error.status_code, 404);
     assert_eq!(service_error.request_id, "5C3D9175B6FC201293AD****");
     assert_eq!(service_error.code, "NoSuchBucket");
     assert_eq!(
@@ -1168,13 +1166,13 @@ async fn returns_service_exception_in_header() {
     let inner = mock_client(base_config(), mock.clone());
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, StatusCode::NOT_FOUND);
+    assert_eq!(service_error.status_code, 404);
     assert_eq!(service_error.request_id, "5C3D9175B6FC201293AD****");
     assert_eq!(service_error.code, "NoSuchBucket");
     assert_eq!(
@@ -1193,13 +1191,13 @@ async fn returns_service_exception_empty_body() {
     let inner = mock_client(base_config(), mock.clone());
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, StatusCode::NOT_FOUND);
+    assert_eq!(service_error.status_code, 404);
     assert_eq!(service_error.request_id, "id-12345");
     assert_eq!(service_error.code, "BadErrorResponse");
     assert_eq!(service_error.message, "Empty body");
@@ -1218,13 +1216,13 @@ async fn returns_service_exception_not_error_format() {
     let inner = mock_client(base_config(), mock.clone());
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, StatusCode::NOT_FOUND);
+    assert_eq!(service_error.status_code, 404);
     assert_eq!(service_error.request_id, "id-12345");
     assert_eq!(service_error.code, "ParseXMLError");
     assert!(service_error
@@ -1248,7 +1246,7 @@ async fn returns_service_exception_not_xml_format() {
     let inner = mock_client(base_config(), mock.clone());
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
@@ -1273,13 +1271,13 @@ async fn returns_service_exception_complex_error_format() {
     let inner = mock_client(base_config(), mock.clone());
 
     let err = inner
-        .invoke_operation(&put_bucket_acl_input(), OperationOptions::default())
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
         .await
         .unwrap_err();
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, StatusCode::NOT_FOUND);
+    assert_eq!(service_error.status_code, 404);
     assert_eq!(service_error.request_id, "5C3D9175B6FC201293AD****");
     assert_eq!(service_error.code, "NoSuchBucket");
     assert_eq!(
@@ -1310,12 +1308,12 @@ async fn pre_post_service_error_error_still_parsed() {
     input.headers.insert("x-oss-acl", "private");
 
     let err = inner
-        .invoke_operation(&input, OperationOptions::default())
+        .invoke_operation(input, OperationOptions::default())
         .await
         .unwrap_err();
 
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, StatusCode::FORBIDDEN);
+    assert_eq!(service_error.status_code, 403);
     assert_eq!(service_error.code, "InvalidAccessKeyId");
     assert_eq!(
         service_error.message,
@@ -1343,13 +1341,13 @@ async fn pre_post_service_error_success_handlers_blocked_on_error() {
         .set("opm-response-handler", Arc::new(handlers));
 
     let err = inner
-        .invoke_operation(&input, OperationOptions::default())
+        .invoke_operation(input, OperationOptions::default())
         .await
         .unwrap_err();
 
     assert!(!called.load(Ordering::SeqCst));
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, StatusCode::FORBIDDEN);
+    assert_eq!(service_error.status_code, 403);
 }
 
 /// User response handlers run for successful responses.
@@ -1371,10 +1369,10 @@ async fn pre_post_service_error_success_handlers_run_on_2xx() {
         .set("opm-response-handler", Arc::new(handlers));
 
     let output = inner
-        .invoke_operation(&input, OperationOptions::default())
+        .invoke_operation(input, OperationOptions::default())
         .await
         .unwrap();
 
     assert!(called.load(Ordering::SeqCst));
-    assert_eq!(output.status, StatusCode::OK);
+    assert_eq!(output.status, 200);
 }

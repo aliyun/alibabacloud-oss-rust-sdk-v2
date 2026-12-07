@@ -13,14 +13,18 @@ async fn assert_acl(
 ) {
     let result = client
         .get_bucket_acl(&GetBucketAclRequest {
-            bucket: bucket.to_string(),
+            bucket: Some(bucket.to_string()),
             ..Default::default()
         })
         .await
         .expect("get_bucket_acl failed");
-    assert_eq!(result.common.status, http::StatusCode::OK);
-    assert_eq!(result.acl.as_deref(), Some(acl));
-    assert!(result.owner.is_some());
+    assert_eq!(result.status(), 200);
+    assert_eq!(result.acl(), acl);
+    let policy = result
+        .access_control_policy
+        .as_ref()
+        .expect("access_control_policy missing");
+    assert!(policy.owner.is_some());
 }
 
 #[tokio::test]
@@ -39,21 +43,21 @@ async fn test_put_get_bucket_acl() {
     // case the service must answer 403 AccessDenied.
     match client
         .put_bucket_acl(&PutBucketAclRequest {
-            bucket: bucket.clone(),
-            bucket_acl_type: "public-read".to_string(),
+            bucket: Some(bucket.clone()),
+            acl: Some("public-read".to_string()),
             ..Default::default()
         })
         .await
     {
         Ok(put) => {
-            assert_eq!(put.common.status, http::StatusCode::OK);
+            assert_eq!(put.status(), 200);
             assert_acl(&client, &bucket, "public-read").await;
 
             // Revert to private and verify.
             client
                 .put_bucket_acl(&PutBucketAclRequest {
-                    bucket: bucket.clone(),
-                    bucket_acl_type: "private".to_string(),
+                    bucket: Some(bucket.clone()),
+                    acl: Some("private".to_string()),
                     ..Default::default()
                 })
                 .await
@@ -62,7 +66,7 @@ async fn test_put_get_bucket_acl() {
         }
         Err(err) => {
             let e = service_error(err.as_ref());
-            assert_eq!(e.status_code, http::StatusCode::FORBIDDEN);
+            assert_eq!(e.status_code, 403);
             assert_eq!(e.code, "AccessDenied");
         }
     }
@@ -81,14 +85,14 @@ async fn test_put_bucket_acl_invalid_value() {
 
     let err = client
         .put_bucket_acl(&PutBucketAclRequest {
-            bucket: bucket.clone(),
-            bucket_acl_type: "not-a-valid-acl".to_string(),
+            bucket: Some(bucket.clone()),
+            acl: Some("not-a-valid-acl".to_string()),
             ..Default::default()
         })
         .await
         .expect_err("invalid acl should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, http::StatusCode::BAD_REQUEST);
+    assert_eq!(e.status_code, 400);
     assert!(!e.code.is_empty());
 
     delete_bucket(&client, &bucket).await;

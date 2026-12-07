@@ -1,84 +1,195 @@
 //! Object ACL operations.
 
-use crate::models::Owner;
-use crate::models::{RequestCommon, ResultCommon};
-use crate::utils::acl_grant_de;
-use alibabacloud_oss_sdk_rust_v2_api_model::{OssRequestModel, OssResultModel};
-use serde::Deserialize;
+use super::RequestCommon;
+use crate::models::AccessControlPolicy;
+use crate::Headers;
+use std::collections::HashMap;
 
 // ===== get_object_acl =====
 
-#[derive(Debug, Default, OssRequestModel)]
+/// Request for [`Client::get_object_acl`](crate::client::Client::get_object_acl).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally (`GetObjectAclRequest { bucket, key, ..Default::default() }`) or
+/// assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct GetObjectAclRequest {
     /// The name of the bucket.
-    pub bucket: String,
-
+    pub bucket: Option<String>,
     /// The name of the object.
-    pub key: String,
-
+    pub key: Option<String>,
     /// The version ID of the source object.
-    #[field(type = "query", rename = "versionId")]
     pub version_id: Option<String>,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Deserialize, OssResultModel)]
-pub struct GetObjectAclResult {
-    /// The container that stores the access control list (ACL) information
-    /// about the bucket.
-    #[serde(rename = "AccessControlList", with = "acl_grant_de")]
-    pub acl: Option<String>,
+impl GetObjectAclRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
 
-    /// The container that stores information about the bucket owner.
-    #[serde(rename = "Owner")]
-    pub owner: Option<Owner>,
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The result for the GetObjectAcl operation.
+///
+/// The XML body is the complete [`AccessControlPolicy`] tree.
+#[derive(Debug, Default)]
+pub struct GetObjectAclResult {
+    /// The container that stores the ACL policy. `None` when the response
+    /// carries no body.
+    pub access_control_policy: Option<AccessControlPolicy>,
 
     /// Version of the object.
-    #[serde(skip)]
-    #[field(type = "header", rename = "x-oss-version-id")]
-    pub version_id: Option<String>,
+    pub(crate) status: i32,
 
-    #[serde(skip)]
-    pub common: ResultCommon,
+    pub(crate) headers: Headers,
+}
+
+impl GetObjectAclResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The ACL of the object, or `""` when the server did not return one.
+    ///
+    /// Convenience shortcut for
+    /// `access_control_policy.access_control_list.grant`; read the struct
+    /// members directly when the full tree is needed.
+    #[inline]
+    pub fn acl(&self) -> &str {
+        self.access_control_policy
+            .as_ref()
+            .and_then(|p| p.access_control_list.as_ref())
+            .and_then(|l| l.grant.as_deref())
+            .unwrap_or("")
+    }
+
+    /// Version of the object, or `""` when the server did not return one.
+    #[inline]
+    pub fn version_id(&self) -> &str {
+        self.headers.get("x-oss-version-id").unwrap_or("")
+    }
 }
 
 // ===== put_object_acl =====
 
-#[derive(Debug, Default, OssRequestModel)]
+/// Request for [`Client::put_object_acl`](crate::client::Client::put_object_acl).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
 pub struct PutObjectAclRequest {
-    /// The name of the bucket containing the objects
-    pub bucket: String,
-
+    /// The name of the bucket containing the objects.
+    pub bucket: Option<String>,
     /// The name of the object.
-    pub key: String,
-
+    pub key: Option<String>,
     /// The access control list (ACL) of the object.
     /// Accepted values: public-read-write, public-read, private, default
-    #[field(type = "header", rename = "x-oss-object-acl")]
-    pub acl: String,
-
+    pub object_acl: Option<String>,
     /// The version ID of the source object.
-    #[field(type = "query", rename = "versionId")]
     pub version_id: Option<String>,
-
-    /// To indicate that the requester is aware that the request and data
-    /// download will incur costs
-    #[field(type = "header", rename = "x-oss-request-payer")]
-    pub request_payer: Option<String>,
-
+    /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,
 }
 
-#[derive(Debug, Default, OssResultModel)]
-pub struct PutObjectAclResult {
-    #[field(type = "header", rename = "x-oss-version-id")]
-    pub version_id: Option<String>,
+impl PutObjectAclRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
 
-    pub common: ResultCommon,
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct PutObjectAclResult {
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
+
+impl PutObjectAclResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// Version of the object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn version_id(&self) -> &str {
+        self.headers.get("x-oss-version-id").unwrap_or("")
+    }
 }

@@ -17,8 +17,8 @@ async fn main() {
 
     match client
         .initiate_multipart_upload(&InitiateMultipartUploadRequest {
-            bucket: args.bucket.clone(),
-            key: args.key.clone(),
+            bucket: Some(args.bucket.clone()),
+            key: Some(args.key.clone()),
             ..Default::default()
         })
         .await
@@ -26,9 +26,9 @@ async fn main() {
         Ok(result) => {
             println!(
                 "status code: {}, requestId: {}, uploadId: {:?}",
-                result.common.status,
-                common::request_id(&result.common),
-                result.upload_id
+                result.status(),
+                common::request_id(result.headers()),
+                result.upload_id()
             );
         }
         Err(e) => {

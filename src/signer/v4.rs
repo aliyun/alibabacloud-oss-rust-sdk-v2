@@ -10,7 +10,7 @@ use url::Url;
 
 use super::{Signer, SigningContext};
 use crate::transport::RequestMessage;
-use crate::utils::escape_path;
+use crate::utils::{url_decode, url_encode, url_encode_path};
 use crate::ClientError;
 
 /// Encodes `bytes` as a lowercase hexadecimal string.
@@ -27,15 +27,11 @@ fn get_decoded_query_from_str(query: &str) -> HashMap<String, String> {
     for pair in query.split('&') {
         let mut iter = pair.split('=');
         if let Some(key) = iter.next() {
-            let decoded_key = urlencoding::decode(key).unwrap_or_else(|_| key.to_string().into());
-            let decoded_value = if let Some(value) = iter.next() {
-                urlencoding::decode(value)
-                    .unwrap_or_else(|_| value.to_string().into())
-                    .into_owned()
-            } else {
-                "".to_string()
-            };
-            params.insert(decoded_key.into(), decoded_value);
+            let decoded_key = url_decode(key).into_owned();
+            let decoded_value = iter
+                .next()
+                .map_or_else(String::new, |value| url_decode(value).into_owned());
+            params.insert(decoded_key, decoded_value);
         }
     }
     params
@@ -45,12 +41,7 @@ fn get_encoded_query_from_str(query: &str) -> HashMap<String, String> {
     // Decode the pairs first, then re-encode them to the canonical OSS form.
     get_decoded_query_from_str(query)
         .into_iter()
-        .map(|(k, v)| {
-            (
-                urlencoding::encode(&k).into_owned(),
-                urlencoding::encode(&v).into_owned(),
-            )
-        })
+        .map(|(k, v)| (url_encode(&k), url_encode(&v)))
         .collect()
 }
 
@@ -61,9 +52,9 @@ fn set_query(uri: &mut Url, query: &HashMap<String, String>) {
             .iter()
             .map(|(k, v)| {
                 if !v.is_empty() {
-                    format!("{}={}", escape_path(k, true), escape_path(v, true))
+                    format!("{}={}", url_encode(k), url_encode(v))
                 } else {
-                    escape_path(k, true)
+                    url_encode(k)
                 }
             })
             .collect::<Vec<String>>()
@@ -126,7 +117,7 @@ impl SignerV4 {
         if let Some(key) = ctx.key.as_ref() {
             uri += key;
         }
-        let canonical_uri = escape_path(&uri, false);
+        let canonical_uri = url_encode_path(&uri);
 
         // Canonical Query
         let query_str = request.uri.query().unwrap_or_default();

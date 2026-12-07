@@ -15,8 +15,8 @@ use crate::retry::{Retryer, Standard as StandardRetryer};
 use crate::signer::{Signer, SignerV1, SignerV4};
 use crate::transport::{HttpTransport, RequestMessage, ReqwestHttpTransport, TransportConfig};
 use crate::utils::{
-    add_endpoint_scheme, build_url, default_user_agent, endpoint_from_region, escape_path,
-    is_valid_endpoint, is_valid_region, EndpointKind,
+    add_endpoint_scheme, default_user_agent, endpoint_from_region, is_valid_endpoint,
+    is_valid_region, url_encode, url_encode_path, EndpointKind,
 };
 use crate::{
     AuthMethod, ClientError, FeatureFlags, Headers, OperationInput, OperationMetadata,
@@ -426,7 +426,7 @@ impl ClientImpl {
                 )
             })?
         } else {
-            let (host, path) = build_url(&input, &self.options);
+            let (host, path) = self.build_url(&input);
             format!("{}://{}{}", endpoint.scheme(), host, path)
         };
         if !input.parameters.is_empty() {
@@ -441,9 +441,9 @@ impl ClientImpl {
                     .map(|k| {
                         let v = &input.parameters[*k];
                         if !v.is_empty() {
-                            format!("{}={}", escape_path(k, true), escape_path(v, true))
+                            format!("{}={}", url_encode(k), url_encode(v))
                         } else {
-                            escape_path(k, true)
+                            url_encode(k)
                         }
                     })
                     .collect::<Vec<String>>()
@@ -492,6 +492,49 @@ impl ClientImpl {
         request.body = input.body;
 
         Ok(request)
+    }
+
+    /// Builds the host and the path of the request URL from the endpoint and
+    /// the addressing style: virtual-hosted style puts the bucket in the host,
+    /// path style puts it first in the path, and cname style uses the endpoint
+    /// as it is. The key is escaped as a path. An unset endpoint yields an empty
+    /// pair.
+    fn build_url(&self, input: &OperationInput) -> (String, String) {
+        let Some(endpoint) = self.options.endpoint.as_ref() else {
+            return (String::new(), String::new());
+        };
+
+        // The authority keeps the endpoint port.
+        let endpoint_host = endpoint.host_str().expect("Endpoint host not set");
+        let endpoint_string = match endpoint.port() {
+            Some(port) => format!("{}:{}", endpoint_host, port),
+            None => endpoint_host.to_string(),
+        };
+
+        let mut paths = vec![];
+
+        let host = if let Some(bucket) = input.bucket.as_ref() {
+            match self.options.url_style {
+                UrlStyle::VirtualHosted => format!("{}.{}", bucket, endpoint_string),
+                UrlStyle::Path => {
+                    paths.push(bucket.clone());
+                    // Bucket-only URLs keep a trailing slash.
+                    if input.key.is_none() {
+                        paths.push(String::new());
+                    }
+                    endpoint_string
+                }
+                UrlStyle::CName => endpoint_string,
+            }
+        } else {
+            endpoint_string
+        };
+
+        if let Some(key) = &input.key {
+            paths.push(url_encode_path(key));
+        }
+
+        (host, format!("/{}", paths.join("/")))
     }
 
     /// Determines whether the configured signer is the V4 signer.

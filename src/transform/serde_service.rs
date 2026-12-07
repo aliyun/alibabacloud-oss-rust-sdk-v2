@@ -3,7 +3,7 @@
 use super::{fill_common, merge_common, params};
 use crate::client::BodyDataReader;
 use crate::models::{ListBucketsRequest, ListBucketsResult, ListBucketsResultXml, ToWire};
-use crate::utils::EMPTY_CONTENT_MD5;
+use crate::utils::{url_decode, EMPTY_CONTENT_MD5};
 use crate::Headers;
 use crate::{OperationInput, OperationOutput};
 
@@ -67,9 +67,7 @@ pub(crate) async fn to_list_buckets(
 
     // Decode prefix after XML deserialization
     if let Some(ref mut prefix) = result.prefix {
-        *prefix = urlencoding::decode(prefix)
-            .unwrap_or_else(|_| std::borrow::Cow::Borrowed(prefix))
-            .to_string();
+        *prefix = url_decode(prefix).into_owned();
     }
 
     Ok(result)

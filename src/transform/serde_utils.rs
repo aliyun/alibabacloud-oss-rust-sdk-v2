@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use crate::models::RequestCommon;
-use crate::utils::escape_path;
+use crate::utils::url_encode;
 use crate::{
     new_err_param_invalid, new_err_param_required, Headers, OperationInput, OperationOutput,
 };
@@ -60,7 +60,7 @@ pub(crate) fn require_positive(
 
 /// Builds the `x-oss-copy-source` header value from the split source fields:
 /// `/<source_bucket or bucket>/<url-encoded source_key>[?versionId=<id>]`. The
-/// source key is URL-encoded including `/` (`escape_path` with `encode_sep`).
+/// source key is URL-encoded including `/`.
 pub(crate) fn encode_copy_source(
     bucket: &str,
     source_bucket: Option<&str>,
@@ -68,7 +68,7 @@ pub(crate) fn encode_copy_source(
     source_version_id: Option<&str>,
 ) -> String {
     let bucket_name = source_bucket.filter(|s| !s.is_empty()).unwrap_or(bucket);
-    let mut source = format!("/{}/{}", bucket_name, escape_path(source_key, true));
+    let mut source = format!("/{}/{}", bucket_name, url_encode(source_key));
     if let Some(v) = source_version_id.filter(|s| !s.is_empty()) {
         source.push_str("?versionId=");
         source.push_str(v);

@@ -7,7 +7,7 @@ use crate::models::{
     GetBucketInfoResultXml, ListObjectsV2Request, ListObjectsV2Result, ListObjectsV2ResultXml,
     PutBucketRequest, PutBucketResult, ToWire,
 };
-use crate::utils::{calc_content_md5, EMPTY_CONTENT_MD5};
+use crate::utils::{calc_content_md5, url_decode, EMPTY_CONTENT_MD5};
 use crate::Headers;
 use crate::{OperationInput, OperationOutput, RequestBody};
 
@@ -208,17 +208,13 @@ pub(crate) async fn to_list_objects_v2(
     // Decode object keys and prefixes after XML deserialization
     for obj in &mut result.contents {
         if let Some(ref mut key) = obj.key {
-            *key = urlencoding::decode(key)
-                .unwrap_or_else(|_| std::borrow::Cow::Borrowed(key))
-                .to_string();
+            *key = url_decode(key).into_owned();
         }
     }
 
     for prefix in &mut result.common_prefixes {
         if let Some(ref mut value) = prefix.prefix {
-            *value = urlencoding::decode(value)
-                .unwrap_or_else(|_| std::borrow::Cow::Borrowed(value))
-                .to_string();
+            *value = url_decode(value).into_owned();
         }
     }
 

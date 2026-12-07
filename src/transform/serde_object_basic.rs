@@ -11,7 +11,7 @@ use crate::models::{
     DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult, GetObjectRequest,
     GetObjectResult, HeadObjectRequest, HeadObjectResult, PutObjectRequest, PutObjectResult,
 };
-use crate::utils::{calc_content_md5, EMPTY_CONTENT_MD5};
+use crate::utils::{calc_content_md5, url_decode, EMPTY_CONTENT_MD5};
 use crate::{Headers, OperationInput, OperationOutput, RequestBody};
 
 pub(crate) fn from_put_object(
@@ -422,9 +422,7 @@ pub(crate) async fn to_delete_multiple_objects(
     // Decode object keys in the result after XML deserialization
     for deleted_obj in &mut result.deleted_objects {
         if let Some(ref mut key) = deleted_obj.key {
-            *key = urlencoding::decode(key)
-                .unwrap_or_else(|_| std::borrow::Cow::Borrowed(key))
-                .to_string();
+            *key = url_decode(key).into_owned();
         }
     }
 

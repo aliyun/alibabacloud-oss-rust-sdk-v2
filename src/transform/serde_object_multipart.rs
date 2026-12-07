@@ -14,8 +14,7 @@ use crate::models::{
     UploadPartCopyRequest, UploadPartCopyResult, UploadPartCopyResultXml, UploadPartRequest,
     UploadPartResult,
 };
-use crate::utils::calc_content_md5;
-use crate::utils::EMPTY_CONTENT_MD5;
+use crate::utils::{calc_content_md5, url_decode, EMPTY_CONTENT_MD5};
 use crate::Headers;
 use crate::{OperationInput, OperationOutput, RequestBody};
 
@@ -285,9 +284,7 @@ pub(crate) async fn to_list_parts(
     fill_common(&mut result.status, &mut result.headers, &mut output);
 
     if let Some(ref mut key) = result.key {
-        *key = urlencoding::decode(key)
-            .unwrap_or_else(|_| std::borrow::Cow::Borrowed(key))
-            .to_string();
+        *key = url_decode(key).into_owned();
     }
 
     Ok(result)
@@ -470,9 +467,7 @@ pub(crate) async fn to_list_multipart_uploads(
 
     for upload in &mut result.uploads {
         if let Some(ref mut key) = upload.key {
-            *key = urlencoding::decode(key)
-                .unwrap_or_else(|_| std::borrow::Cow::Borrowed(key))
-                .to_string();
+            *key = url_decode(key).into_owned();
         }
     }
 

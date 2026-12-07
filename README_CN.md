@@ -129,7 +129,7 @@ match client.get_object(&request).await {
 ```
 
 常见错误（404、权限拒绝、非法输入）的分类与处理参见
-[error_handling](examples/scenario/error_handling.rs) 示例。
+[error_handling](samples/scenario/error_handling.rs) 示例。
 
 ## 线程安全
 
@@ -139,7 +139,7 @@ match client.get_object(&request).await {
 
 ## 更多示例
 
-更多示例参见 [`examples`](examples/INDEX.md) 目录：`api/` 下每个已实现的
+更多示例参见 [`samples`](samples/INDEX.md) 目录：`api/` 下每个已实现的
 API 各有一个示例，`scenario/` 下为场景示例（快速开始、文件上传、Bucket 管理、
 错误处理）。
 

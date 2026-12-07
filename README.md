@@ -128,7 +128,7 @@ match client.get_object(&request).await {
 }
 ```
 
-See the [error_handling](examples/scenario/error_handling.rs) sample for
+See the [error_handling](samples/scenario/error_handling.rs) sample for
 classification and handling of common errors (404, access denied, invalid input).
 
 ## Thread Safety
@@ -138,9 +138,9 @@ The client is `Send + Sync`: a single `Client` can be shared across threads
 result types are `Send` and can be moved between threads; streaming bodies are
 owned by a single consumer and are therefore not `Sync`.
 
-## Complete Examples
+## Complete Samples
 
-More examples can be found in the [`examples`](examples/INDEX.md) directory:
+More samples can be found in the [`samples`](samples/INDEX.md) directory:
 one sample per implemented API under `api/`, and scenario samples (quickstart,
 file upload, bucket management, error handling) under `scenario/`.
 

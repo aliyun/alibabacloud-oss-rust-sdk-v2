@@ -1101,7 +1101,7 @@ async fn presign_anonymous() {
 // ---------------------------------------------------------------------------
 
 /// A NoSuchBucket service error body.
-const NO_SUCH_BUCKET_XML: &str = r#"<Error> 
+const NO_SUCH_BUCKET_XML: &str = r#"<Error>
         <Code>NoSuchBucket</Code>
         <Message>The specified bucket does not exist.</Message>
         <RequestId>5C3D9175B6FC201293AD****</RequestId>

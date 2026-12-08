@@ -4,8 +4,8 @@ use std::sync::Arc;
 use bytes::Bytes;
 use http::{HeaderMap, Method, StatusCode};
 
-use crate::types::operation::BodyStream;
 use crate::ByteContent;
+use crate::types::operation::BodyStream;
 
 /// The HTTP request message passed through the executor stack.
 ///
@@ -51,7 +51,7 @@ impl RequestMessage {
     /// Returns true if the request body can be sent more than once,
     /// which is required for retrying the request.
     pub fn is_body_replayable(&self) -> bool {
-        self.body.as_ref().map_or(true, |b| !b.is_one_shot())
+        self.body.as_ref().is_none_or(|b| !b.is_one_shot())
     }
 
     /// The request target used for error reporting, e.g. `GET https://...`.

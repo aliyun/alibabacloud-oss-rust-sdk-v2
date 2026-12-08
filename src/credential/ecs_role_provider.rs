@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::sleep;
 
 use crate::credential::{
-    new_credentials_fetcher_provider, Credentials, CredentialsFetcher, CredentialsProvider,
+    Credentials, CredentialsFetcher, CredentialsProvider, new_credentials_fetcher_provider,
 };
 
 const ECS_RAM_CRED_URL: &str = "http://100.100.100.200/latest/meta-data/ram/security-credentials/";
@@ -56,7 +56,7 @@ pub struct EcsRoleCredentials {
 /// `Code` check instead of failing as malformed JSON. A value that is present
 /// but unparseable is still an error, reported with the offending text.
 mod empty_time_rfc3339_serde {
-    use serde::{de, Deserialize, Deserializer};
+    use serde::{Deserialize, Deserializer, de};
 
     use super::*;
 
@@ -135,9 +135,8 @@ impl CredentialsProvider for EcsRoleCredentialsProvider {
         &self,
     ) -> Result<Credentials, Box<dyn std::error::Error + Send + Sync>> {
         let role = if self.ram_role.is_empty() {
-            self.get_role_from_metadata().await? // Notice: cannot update
-                                                 // self.ram_role for a
-                                                 // immutable self
+            // Notice: `&self` cannot update `self.ram_role`, so the role is not cached.
+            self.get_role_from_metadata().await?
         } else {
             self.ram_role.clone()
         };

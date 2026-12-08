@@ -2,4 +2,4 @@
 # dependencies without joining the SDK's build graph.
 [workspace]
 members = ["api", "scenario/*"]
-resolver = "2"
+resolver = "3"

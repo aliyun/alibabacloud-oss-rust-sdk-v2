@@ -5,12 +5,12 @@
 use crate::common::*;
 use crate::env_config_or_skip;
 
+use alibabacloud_oss_sdk_rust_v2::RequestBody;
 use alibabacloud_oss_sdk_rust_v2::models::{
     AbortMultipartUploadRequest, CompleteMultipartUpload, CompleteMultipartUploadRequest,
     DeleteObjectRequest, InitiateMultipartUploadRequest, ListMultipartUploadsRequest,
     ListPartsRequest, Part, UploadPartCopyRequest, UploadPartRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::RequestBody;
 use bytes::Bytes;
 
 async fn initiate(

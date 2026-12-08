@@ -15,9 +15,9 @@
 use oss_samples_api::common;
 
 use alibabacloud_oss_sdk_rust_v2::{
+    RequestBody,
     client::Client,
     models::{GetObjectRequest, PutObjectRequest},
-    RequestBody,
 };
 
 /// Custom error type

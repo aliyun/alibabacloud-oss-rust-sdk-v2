@@ -8,10 +8,10 @@
 
 use std::sync::Arc;
 
+use alibabacloud_oss_sdk_rust_v2::ServiceError;
 use alibabacloud_oss_sdk_rust_v2::client::Client;
 use alibabacloud_oss_sdk_rust_v2::config::Config;
 use alibabacloud_oss_sdk_rust_v2::credential::EnvironmentVariableCredentialsProvider;
-use alibabacloud_oss_sdk_rust_v2::ServiceError;
 
 pub type SampleError = Box<dyn std::error::Error + Send + Sync>;
 

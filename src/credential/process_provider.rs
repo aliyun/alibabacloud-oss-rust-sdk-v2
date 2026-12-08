@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::process::Command;
 
 use crate::credential::{
-    new_credentials_fetcher_provider, Credentials, CredentialsFetcher, CredentialsProvider,
+    Credentials, CredentialsFetcher, CredentialsProvider, new_credentials_fetcher_provider,
 };
 
 /// The `ProcessCredentialsProvider` struct represents a credentials provider
@@ -233,10 +233,12 @@ mod tests {
 
         let result = provider.get_credentials().await;
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .starts_with("Error running command"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .starts_with("Error running command")
+        );
     }
 
     #[tokio::test]
@@ -245,10 +247,12 @@ mod tests {
 
         let result = provider.get_credentials().await;
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .starts_with("Command must not be empty"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .starts_with("Command must not be empty")
+        );
     }
 
     #[tokio::test]
@@ -267,10 +271,12 @@ mod tests {
 
         let result = provider.get_credentials().await;
         assert!(result.is_err());
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .starts_with("Command timeout"));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .starts_with("Command timeout")
+        );
     }
 
     #[tokio::test]

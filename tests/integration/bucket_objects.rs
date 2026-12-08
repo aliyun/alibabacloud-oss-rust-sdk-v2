@@ -53,14 +53,18 @@ async fn test_list_objects_v2_prefix_and_delimiter() {
         })
         .await
         .expect("list_objects_v2 with delimiter failed");
-    assert!(result
-        .common_prefixes()
-        .iter()
-        .any(|p| p.prefix.as_deref() == Some("dir/")));
-    assert!(result
-        .contents()
-        .iter()
-        .any(|o| o.key.as_deref() == Some("root.txt")));
+    assert!(
+        result
+            .common_prefixes()
+            .iter()
+            .any(|p| p.prefix.as_deref() == Some("dir/"))
+    );
+    assert!(
+        result
+            .contents()
+            .iter()
+            .any(|o| o.key.as_deref() == Some("root.txt"))
+    );
 
     for key in ["dir/a.txt", "dir/b.txt", "root.txt"] {
         client

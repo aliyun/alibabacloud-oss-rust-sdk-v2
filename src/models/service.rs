@@ -1,9 +1,9 @@
 //! Service-level operations: list buckets.
 
 use super::RequestCommon;
+use crate::Headers;
 use crate::models::{BucketProperties, Owner};
 use crate::utils::bucket_properties_de;
-use crate::Headers;
 use serde::Deserialize;
 use std::collections::HashMap;
 

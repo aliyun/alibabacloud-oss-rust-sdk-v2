@@ -58,7 +58,7 @@ impl LogPrinter for StandardLogPrinter {
                 // writeln!(handle, "{}", message).expect("Failed to write to stdout");
                 println!("{}", message);
             }
-            LogOutput::File(ref path) => {
+            LogOutput::File(path) => {
                 let mut file = File::options()
                     .create(true)
                     .append(true)
@@ -66,7 +66,7 @@ impl LogPrinter for StandardLogPrinter {
                     .expect("Failed to open file");
                 writeln!(file, "{}", message).expect("Failed to write to file");
             }
-            LogOutput::Custom(ref mut custom_writer) => {
+            LogOutput::Custom(custom_writer) => {
                 let mut writer = custom_writer
                     .write()
                     .expect("Already locked by current thread");

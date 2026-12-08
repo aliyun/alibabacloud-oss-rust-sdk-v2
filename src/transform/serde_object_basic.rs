@@ -11,7 +11,7 @@ use crate::models::{
     DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult, GetObjectRequest,
     GetObjectResult, HeadObjectRequest, HeadObjectResult, PutObjectRequest, PutObjectResult,
 };
-use crate::utils::{calc_content_md5, url_decode, EMPTY_CONTENT_MD5};
+use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, url_decode};
 use crate::{Headers, OperationInput, OperationOutput, RequestBody};
 
 pub(crate) fn from_put_object(

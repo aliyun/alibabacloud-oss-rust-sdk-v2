@@ -171,10 +171,9 @@ static RETRY_SERVICE_ERROR_CODES: &[&str] = &[
 impl ErrorRetryable for ServiceErrorCodeRetryable {
     fn is_error_retryable(&self, err: &(dyn std::error::Error + 'static)) -> bool {
         let err_code = err.to_string();
-        let res = RETRY_SERVICE_ERROR_CODES
+        RETRY_SERVICE_ERROR_CODES
             .iter()
-            .any(|code| err_code.contains(code));
-        res
+            .any(|code| err_code.contains(code))
     }
 }
 

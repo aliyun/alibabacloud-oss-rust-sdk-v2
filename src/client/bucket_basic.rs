@@ -1,11 +1,11 @@
 //! Client methods for bucket basic operations.
 
+use crate::OperationOptions;
 use crate::models::{
     DeleteBucketRequest, DeleteBucketResult, GetBucketInfoRequest, GetBucketInfoResult,
     ListObjectsV2Request, ListObjectsV2Result, PutBucketRequest, PutBucketResult,
 };
 use crate::transform;
-use crate::OperationOptions;
 
 impl super::Client {
     /// Creates a new bucket (the `PutBucket` operation).

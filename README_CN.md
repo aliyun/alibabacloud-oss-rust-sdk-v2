@@ -15,7 +15,7 @@ alibabacloud-oss-rust-sdk-v2 是 OSS 在 Rust 编程语言下的第二版 SDK（
 
 ## 环境要求
 
-> - Rust 1.75 及以上版本（edition 2021）
+> - Rust 1.87 及以上版本（edition 2024）
 > - [tokio](https://tokio.rs) 1.x 异步运行时
 > - 支持平台：Linux、macOS、Windows
 

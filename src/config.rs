@@ -1,11 +1,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::SignatureVersion;
 use crate::credential::CredentialsProvider;
 use crate::log::{LogLevel, LogPrinter};
 use crate::retry::Retryer;
 use crate::transport::HttpTransport;
-use crate::SignatureVersion;
 
 #[derive(Default, Clone)]
 pub struct Config {
@@ -217,11 +217,14 @@ mod tests {
     }
 
     #[test]
+    #[serial_test::serial]
     fn test_load_default_config_with_log_level() {
-        std::env::set_var("OSS_SDK_LOG_LEVEL", "debug");
+        // Edition 2024 makes the environment mutable only through `unsafe`; this test is
+        // serialized so no other thread reads the variable while it is set.
+        unsafe { std::env::set_var("OSS_SDK_LOG_LEVEL", "debug") };
         let config = Config::load_default_config();
         assert_eq!(config.log_level, Some(LogLevel::Debug));
-        std::env::remove_var("OSS_SDK_LOG_LEVEL");
+        unsafe { std::env::remove_var("OSS_SDK_LOG_LEVEL") };
     }
 
     #[test]

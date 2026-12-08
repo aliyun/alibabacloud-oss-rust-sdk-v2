@@ -886,10 +886,12 @@ async fn presign_inner_v4_token() {
 
     let result = inner.presign(presign_input(), None).await.unwrap();
 
-    assert!(result
-        .url
-        .as_str()
-        .contains("x-oss-security-token=token%2B1"));
+    assert!(
+        result
+            .url
+            .as_str()
+            .contains("x-oss-security-token=token%2B1")
+    );
 }
 
 /// Default expiration: 15 minutes.
@@ -1233,9 +1235,11 @@ async fn returns_service_exception_not_error_format() {
     assert_eq!(service_error.status_code, 404);
     assert_eq!(service_error.request_id, "id-12345");
     assert_eq!(service_error.code, "ParseXMLError");
-    assert!(service_error
-        .message
-        .starts_with("Xml format invalid, root node name is not Error. the content"));
+    assert!(
+        service_error
+            .message
+            .starts_with("Xml format invalid, root node name is not Error. the content")
+    );
     assert!(service_error.ec.is_empty());
     assert!(String::from_utf8_lossy(&service_error.snapshot).starts_with("<NotError>"));
 }
@@ -1261,9 +1265,11 @@ async fn returns_service_exception_not_xml_format() {
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
     assert_eq!(service_error.code, "ParseXMLError");
-    assert!(service_error
-        .message
-        .starts_with("Xml format invalid, root node name is not Error. the content"));
+    assert!(
+        service_error
+            .message
+            .starts_with("Xml format invalid, root node name is not Error. the content")
+    );
     assert!(String::from_utf8_lossy(&service_error.snapshot).starts_with("NotError \n"));
 }
 

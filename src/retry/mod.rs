@@ -132,8 +132,10 @@ mod tests_nop_retryer {
         // use arbitrary kind of error
         assert!(!nop_retryer.is_error_retryable(&Error::new(Other, "arbitrary error",)));
         assert_eq!(nop_retryer.max_attempts(), 1);
-        assert!(nop_retryer
-            .retry_delay(1, &Error::new(Other, "arbitrary error"))
-            .is_err());
+        assert!(
+            nop_retryer
+                .retry_delay(1, &Error::new(Other, "arbitrary error"))
+                .is_err()
+        );
     }
 }

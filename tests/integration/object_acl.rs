@@ -29,12 +29,14 @@ async fn test_put_get_object_acl() {
         .expect("get_object_acl failed");
     assert_eq!(result.status(), 200);
     assert_eq!(result.acl(), "default");
-    assert!(result
-        .access_control_policy
-        .as_ref()
-        .expect("access_control_policy missing")
-        .owner
-        .is_some());
+    assert!(
+        result
+            .access_control_policy
+            .as_ref()
+            .expect("access_control_policy missing")
+            .owner
+            .is_some()
+    );
 
     // Set public-read. Some test accounts forbid public object ACLs; in that
     // case the service must answer 403 AccessDenied.

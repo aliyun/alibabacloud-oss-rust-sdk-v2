@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use crate::signer::SigningContext;
 use crate::ResponseHandler;
+use crate::signer::SigningContext;
 
 /// Per-operation execution state shared by all middlewares in the stack: the
 /// retry limit, the response handlers, the signing context and the per-attempt

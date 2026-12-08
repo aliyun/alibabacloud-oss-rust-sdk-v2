@@ -4,10 +4,10 @@ use std::sync::Arc;
 use async_trait::async_trait;
 
 use super::{ExecuteContext, ExecuteMiddleware};
+use crate::ClientError;
 use crate::credential::{AnonymousCredentialsProvider, CredentialsProvider};
 use crate::signer::Signer;
 use crate::transport::{RequestMessage, ResponseMessage};
-use crate::ClientError;
 
 /// Fetches credentials and signs the request before delegating to the next
 /// middleware.

@@ -109,7 +109,7 @@ impl BackoffDelayer for FullJitterBackoff {
         );
 
         Ok(Duration::from_secs_f64(
-            rand::thread_rng().gen::<f64>() * delay_duration.as_secs_f64(),
+            rand::rng().random::<f64>() * delay_duration.as_secs_f64(),
         ))
     }
 }
@@ -208,7 +208,7 @@ impl BackoffDelayer for EqualJitterBackoff {
 
         let half: f64 = delay_duration.as_secs_f64() / 2.0;
         Ok(Duration::from_secs_f64(
-            half + rand::thread_rng().gen::<f64>() * (half + 1.0),
+            half + rand::rng().random::<f64>() * (half + 1.0),
         ))
     }
 }

@@ -5,10 +5,10 @@
 
 use oss_samples_api::common;
 
+use alibabacloud_oss_sdk_rust_v2::RequestBody;
 use alibabacloud_oss_sdk_rust_v2::models::{
     Delete, DeleteMultipleObjectsRequest, ObjectIdentifier, PutObjectRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::RequestBody;
 
 #[tokio::main]
 async fn main() {

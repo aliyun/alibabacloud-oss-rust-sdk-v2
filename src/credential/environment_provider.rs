@@ -45,12 +45,13 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn test_get_credentials_with_valid_env_vars() {
-        async {
+        // The tests above are serialized, so no other thread reads these variables while
+        // they are set, which is what makes mutating the environment sound.
+        unsafe {
             env::set_var("OSS_ACCESS_KEY_ID", "valid_access_key_id");
             env::set_var("OSS_ACCESS_KEY_SECRET", "valid_access_key_secret");
             env::set_var("OSS_SESSION_TOKEN", "valid_session_token");
         }
-        .await; // Wait for the environment variables to be set
 
         let provider = EnvironmentVariableCredentialsProvider::new();
 
@@ -62,24 +63,22 @@ mod tests {
         assert_eq!(credentials.access_key_secret, "valid_access_key_secret");
         assert_eq!(credentials.security_token, "valid_session_token");
 
-        async {
+        unsafe {
             env::remove_var("OSS_ACCESS_KEY_ID");
             env::remove_var("OSS_ACCESS_KEY_SECRET");
             env::remove_var("OSS_SESSION_TOKEN");
         }
-        .await;
     }
 
     #[tokio::test]
     #[serial_test::serial]
     async fn test_get_credentials_with_missing_env_vars() {
         // Clear any existing environment variables
-        async {
+        unsafe {
             env::remove_var("OSS_ACCESS_KEY_ID");
             env::remove_var("OSS_ACCESS_KEY_SECRET");
             env::remove_var("OSS_SESSION_TOKEN");
         }
-        .await;
 
         let provider = EnvironmentVariableCredentialsProvider::new();
 

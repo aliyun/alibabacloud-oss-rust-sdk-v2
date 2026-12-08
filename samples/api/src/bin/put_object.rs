@@ -4,8 +4,8 @@
 
 use oss_samples_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest;
 use alibabacloud_oss_sdk_rust_v2::RequestBody;
+use alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest;
 
 #[tokio::main]
 async fn main() {

@@ -43,10 +43,12 @@ async fn test_object_lifecycle_normal() {
     assert_eq!(put_result.status(), 200);
     let put_etag = put_result.etag().to_string();
     assert!(!put_etag.is_empty());
-    assert!(put_result
-        .headers()
-        .get("x-oss-request-id")
-        .is_some_and(|v| !v.is_empty()));
+    assert!(
+        put_result
+            .headers()
+            .get("x-oss-request-id")
+            .is_some_and(|v| !v.is_empty())
+    );
 
     // HeadObject: verify length and ETag agree with the upload.
     let head_result = client
@@ -273,10 +275,12 @@ async fn test_signature_version_v1() {
             .expect("read body of the override request"),
         content.as_bytes()
     );
-    assert!(result
-        .headers()
-        .get("content-disposition")
-        .is_some_and(|value| value.contains("v1.txt")));
+    assert!(
+        result
+            .headers()
+            .get("content-disposition")
+            .is_some_and(|value| value.contains("v1.txt"))
+    );
 
     // A continuation token is a signed parameter carrying an escaped value.
     let other_key = unique_key("v1 other");

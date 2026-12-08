@@ -1,5 +1,5 @@
-use base64::engine::general_purpose;
 use base64::Engine;
+use base64::engine::general_purpose;
 
 /// Computes the base64-encoded Content-MD5 of a byte array.
 pub fn calc_content_md5(data: &[u8]) -> String {

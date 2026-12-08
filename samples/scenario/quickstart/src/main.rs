@@ -10,8 +10,8 @@
 use oss_samples_api::common;
 
 use alibabacloud_oss_sdk_rust_v2::{
-    models::{GetBucketInfoRequest, GetObjectRequest, PutObjectRequest},
     RequestBody,
+    models::{GetBucketInfoRequest, GetObjectRequest, PutObjectRequest},
 };
 
 #[tokio::main]

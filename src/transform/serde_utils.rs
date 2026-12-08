@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use crate::models::RequestCommon;
 use crate::utils::url_encode;
 use crate::{
-    new_err_param_invalid, new_err_param_required, Headers, OperationInput, OperationOutput,
+    Headers, OperationInput, OperationOutput, new_err_param_invalid, new_err_param_required,
 };
 
 /// Merges the request's common extension bag onto the operation defaults.

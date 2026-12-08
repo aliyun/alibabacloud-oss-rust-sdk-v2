@@ -1,10 +1,10 @@
 //! Client methods for object acl operations.
 
+use crate::OperationOptions;
 use crate::models::{
     GetObjectAclRequest, GetObjectAclResult, PutObjectAclRequest, PutObjectAclResult,
 };
 use crate::transform;
-use crate::OperationOptions;
 
 impl super::Client {
     /// Retrieves the access control list (ACL) for an object in the OSS bucket.

@@ -3,16 +3,16 @@ use std::fmt::Write;
 use std::time::Duration;
 
 use chrono::Utc;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use md5::digest::InvalidLength;
 use sha2::{Digest, Sha256};
 
 use super::{Signer, SigningContext};
+use crate::ClientError;
 use crate::transport::RequestMessage;
 use crate::utils::{
     format_http_date, set_url_query, upsert_url_query_pair, url_encode_path, url_query_pairs,
 };
-use crate::ClientError;
 
 /// Encodes `bytes` as a lowercase hexadecimal string.
 fn to_hex(bytes: &[u8]) -> String {

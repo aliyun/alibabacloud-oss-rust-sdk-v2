@@ -1,8 +1,8 @@
 //! Client methods for service operations.
 
+use crate::OperationOptions;
 use crate::models::{ListBucketsRequest, ListBucketsResult};
 use crate::transform;
-use crate::OperationOptions;
 
 impl super::Client {
     /// Lists the buckets in the OSS service.

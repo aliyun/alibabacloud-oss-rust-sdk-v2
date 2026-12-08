@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use chrono::Utc;
 
+use alibabacloud_oss_sdk_rust_v2::SignatureVersion;
 use alibabacloud_oss_sdk_rust_v2::client::{Client, PresignOptions, PresignResult};
 use alibabacloud_oss_sdk_rust_v2::config::Config;
 use alibabacloud_oss_sdk_rust_v2::credential::AnonymousCredentialsProvider;
@@ -18,7 +19,6 @@ use alibabacloud_oss_sdk_rust_v2::models::{
     DeleteObjectRequest, GetObjectRequest, HeadObjectRequest, InitiateMultipartUploadRequest, Part,
     PutObjectRequest, UploadPartRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::SignatureVersion;
 
 use crate::common::*;
 use crate::env_config_or_skip;
@@ -432,10 +432,12 @@ async fn check_presign_multipart(cfg: &EnvConfig, version: SignatureVersion) {
         .await
         .expect("presign complete_multipart_upload failed");
     assert_eq!(complete.method, http::Method::POST);
-    assert!(complete
-        .signed_headers
-        .get("content-md5")
-        .is_some_and(|value| !value.is_empty()));
+    assert!(
+        complete
+            .signed_headers
+            .get("content-md5")
+            .is_some_and(|value| !value.is_empty())
+    );
 
     // The XML body the SDK serializes is the one the content-md5 covers.
     let body = quick_xml::se::to_string_with_root(

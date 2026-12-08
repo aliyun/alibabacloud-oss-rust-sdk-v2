@@ -599,7 +599,7 @@ pub(crate) fn type_by_extension(file_path: &str) -> String {
         .unwrap_or("")
         .to_lowercase();
 
-    let typ = match from_ext(&ext).first() {
+    match from_ext(&ext).first() {
         Some(mime) => {
             let typ_str = mime.essence_str().to_string();
             if typ_str.starts_with("text/") && typ_str.contains("charset=") {
@@ -613,8 +613,7 @@ pub(crate) fn type_by_extension(file_path: &str) -> String {
             .cloned()
             .unwrap_or("")
             .to_string(),
-    };
-    typ
+    }
 }
 
 fn remove_charset_in_mime_type(typ: &str) -> String {

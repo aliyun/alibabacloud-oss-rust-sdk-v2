@@ -28,10 +28,12 @@ async fn test_list_buckets_with_prefix() {
         .iter()
         .find(|b| b.name.as_deref() == Some(bucket.as_str()))
         .expect("created bucket not listed");
-    assert!(found
-        .location
-        .as_deref()
-        .is_some_and(|l| l.contains(&cfg.region)));
+    assert!(
+        found
+            .location
+            .as_deref()
+            .is_some_and(|l| l.contains(&cfg.region))
+    );
 
     delete_bucket(&client, &bucket).await;
 
@@ -43,10 +45,12 @@ async fn test_list_buckets_with_prefix() {
         })
         .await
         .expect("list_buckets after delete failed");
-    assert!(!result
-        .buckets()
-        .iter()
-        .any(|b| b.name.as_deref() == Some(bucket.as_str())));
+    assert!(
+        !result
+            .buckets()
+            .iter()
+            .any(|b| b.name.as_deref() == Some(bucket.as_str()))
+    );
 }
 
 #[tokio::test]

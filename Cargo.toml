@@ -2,9 +2,8 @@
 name = "alibabacloud-oss-sdk-rust-v2"
 description = "Rust SDK of Alibaba Cloud OSS Service V2"
 version = "1.0.0-dev"
-edition = "2021"
-resolver = "2"
-rust-version = "1.75.0"
+edition = "2024"
+rust-version = "1.87"
 license = "Apache-2.0"
 repository = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2"
 homepage = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2"
@@ -21,31 +20,42 @@ exclude = [
 development = ["tokio-test"] # used only in doc-tests
 
 [dependencies]
-async-trait = "0.1.80"
-base64 = "0.22.1"
-bitflags = "2.6.0"
-chrono = { version = "0.4.38", features = ["serde"] }
-hmac = "0.12.1"
-http = "1.1.0"
-log = "0.4.22"
-md-5 = "0.10.6"
-mime_guess = "2.0.5"
-percent-encoding = "2.3.1"
-quick-xml = { version = "0.36.0", features = ["serialize"] }
-rand = "0.8.5"
-regex = "1.10.5"
-reqwest = { version ="0.12.5", features = ["stream"] }
-serde = { version = "1.0.203", features = ["derive"] }
-serde_json = "1.0.120"
-sha1 = "0.10.6"
-sha2 = "0.10.8"
-tokio = { version = "1.38.0", features = ["rt", "rt-multi-thread", "macros", "time", "fs", "process", "sync"] }
-url = "2.5.2"
-futures-util = "0.3.30"
-bytes = "1.6.0"
-tokio-util = "0.7.11"
+async-trait = "0.1.53"
+base64 = { version = "0.23", default-features = false, features = ["std"] }
+bitflags = "2.0"
+bytes = "1.0"
+chrono = { version = "0.4.34", default-features = false, features = ["std", "clock", "serde"] }
+futures-util = { version = "0.3", default-features = false, features = [
+    "std",
+    "async-await",
+] }
+hmac = "0.13"
+http = "1.0"
+log = "0.4"
+md-5 = { version = "0.11", default-features = false }
+mime_guess = "2.0"
+percent-encoding = "2.1"
+quick-xml = { version = "0.41", features = ["serialize"] }
+rand = "0.9"
+regex = "1.10"
+reqwest = { version = "0.12", features = ["stream"] }
+serde = { version = "1.0", default-features = false, features = ["std", "derive"] }
+serde_json = "1.0"
+sha1 = "0.11"
+sha2 = "0.11"
+tokio = { version = "1", features = [
+    "rt",
+    "rt-multi-thread",
+    "macros",
+    "time",
+    "fs",
+    "process",
+    "sync",
+] }
+tokio-util = { version = "0.7", default-features = false, features = ["codec"] }
+url = "2.2"
 
 [dev-dependencies]
-mockito = "1.4.0"
-serial_test = "3.1.1"
-tokio-test = "0.4.4"
+mockito = "1.4"
+serial_test = "3"
+tokio-test = "0.4"

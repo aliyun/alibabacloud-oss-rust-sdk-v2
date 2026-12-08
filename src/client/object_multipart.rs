@@ -1,5 +1,6 @@
 //! Client methods for object multipart operations.
 
+use crate::OperationOptions;
 use crate::models::{
     AbortMultipartUploadRequest, AbortMultipartUploadResult, CompleteMultipartUploadRequest,
     CompleteMultipartUploadResult, InitiateMultipartUploadRequest, InitiateMultipartUploadResult,
@@ -7,7 +8,6 @@ use crate::models::{
     UploadPartCopyRequest, UploadPartCopyResult, UploadPartRequest, UploadPartResult,
 };
 use crate::transform;
-use crate::OperationOptions;
 
 impl super::Client {
     /// Initiates a multipart upload to the OSS bucket.

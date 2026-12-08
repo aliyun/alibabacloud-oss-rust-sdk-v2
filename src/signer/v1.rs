@@ -2,15 +2,15 @@ use std::time::Duration;
 
 use base64::{self, Engine};
 use chrono::Utc;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha1::Sha1;
 
 use super::{Signer, SigningContext};
+use crate::ClientError;
 use crate::transport::RequestMessage;
 use crate::utils::{
     format_http_date, set_url_query, upsert_url_query_pair, url_decode, url_query_pairs,
 };
-use crate::ClientError;
 
 /// Query parameters that are part of a V1 signature.
 const REQUIRED_SIGNED_PARAMETERS: &[&str] = &[
@@ -607,9 +607,10 @@ mod tests {
             ..Default::default()
         };
         let err = signer.sign(&mut sign_ctx, &mut request).unwrap_err();
-        assert!(err
-            .to_string()
-            .contains("SigningContext.Credentials is None"));
+        assert!(
+            err.to_string()
+                .contains("SigningContext.Credentials is None")
+        );
 
         sign_ctx.credentials = Some(Credentials {
             access_key_id: "".to_string(),
@@ -617,8 +618,9 @@ mod tests {
             ..Default::default()
         });
         let err = signer.sign(&mut sign_ctx, &mut request).unwrap_err();
-        assert!(err
-            .to_string()
-            .contains("SigningContext.Credentials is empty"));
+        assert!(
+            err.to_string()
+                .contains("SigningContext.Credentials is empty")
+        );
     }
 }

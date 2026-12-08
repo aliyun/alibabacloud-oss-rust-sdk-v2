@@ -5,7 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use futures_util::TryStreamExt;
 use http::StatusCode;
-use reqwest::{redirect, tls, Client, ClientBuilder, Proxy};
+use reqwest::{Client, ClientBuilder, Proxy, redirect, tls};
 use url::Url;
 
 use crate::ClientError;

@@ -286,10 +286,12 @@ mod tests {
         .to_operation_input()
         .unwrap();
         assert_eq!(initiate.method, http::Method::POST);
-        assert!(initiate
-            .parameters
-            .iter()
-            .any(|(k, _)| k.as_str() == "uploads"));
+        assert!(
+            initiate
+                .parameters
+                .iter()
+                .any(|(k, _)| k.as_str() == "uploads")
+        );
     }
 
     #[test]

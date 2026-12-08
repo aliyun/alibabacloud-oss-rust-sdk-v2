@@ -45,6 +45,31 @@ jobs:
           rustup component add clippy
           cargo clippy --all-targets -- --deny warnings
 
+  msrv:
+    name: MSRV (1.87)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: dtolnay/rust-toolchain@1.87
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+
+      # No Cargo.lock is committed, so dependencies resolve afresh under the MSRV-aware resolver.
+      - name: Check
+        run: cargo check --all-targets
+
+      - name: Test
+        run: |
+          cargo test --lib
+          cargo test --test unit
+          cargo test --doc
+
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

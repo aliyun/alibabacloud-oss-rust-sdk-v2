@@ -74,9 +74,9 @@ mod tests {
     use http::{Method, StatusCode};
 
     use super::*;
+    use crate::RequestBody;
     use crate::client::ByteStream;
     use crate::transport::ResponseBody;
-    use crate::RequestBody;
 
     struct FlakyMiddleware {
         failures_before_success: u32,

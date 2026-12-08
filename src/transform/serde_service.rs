@@ -1,10 +1,10 @@
 //! Serde for service operations.
 
 use super::{fill_common, merge_common, params};
+use crate::Headers;
 use crate::client::BodyDataReader;
 use crate::models::{ListBucketsRequest, ListBucketsResult, ListBucketsResultXml, ToWire};
-use crate::utils::{url_decode, EMPTY_CONTENT_MD5};
-use crate::Headers;
+use crate::utils::{EMPTY_CONTENT_MD5, url_decode};
 use crate::{OperationInput, OperationOutput};
 
 pub(crate) fn from_list_buckets(

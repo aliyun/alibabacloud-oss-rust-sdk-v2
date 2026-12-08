@@ -1,5 +1,6 @@
 //! Client methods for object basic operations.
 
+use crate::OperationOptions;
 use crate::models::{
     CopyObjectRequest, CopyObjectResult, DeleteMultipleObjectsRequest, DeleteMultipleObjectsResult,
     DeleteObjectRequest, DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult,
@@ -7,7 +8,6 @@ use crate::models::{
     PutObjectResult,
 };
 use crate::transform;
-use crate::OperationOptions;
 
 impl super::Client {
     /// Uploads an object to the OSS bucket.

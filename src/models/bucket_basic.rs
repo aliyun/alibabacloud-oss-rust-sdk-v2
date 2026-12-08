@@ -1,9 +1,9 @@
 //! Bucket basic operations: create/delete bucket, bucket info, object listing.
 
 use super::RequestCommon;
+use crate::Headers;
 use crate::models::ObjectProperties;
 use crate::utils::option_time_rfc3339_serde;
-use crate::Headers;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;

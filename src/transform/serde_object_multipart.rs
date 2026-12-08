@@ -4,6 +4,7 @@ use super::{
     encode_copy_source, fill_common, merge_common, merge_metadata, params, require_non_empty,
     require_positive,
 };
+use crate::Headers;
 use crate::client::BodyDataReader;
 use crate::models::{
     AbortMultipartUploadRequest, AbortMultipartUploadResult, CompleteMultipartUploadRequest,
@@ -14,8 +15,7 @@ use crate::models::{
     UploadPartCopyRequest, UploadPartCopyResult, UploadPartCopyResultXml, UploadPartRequest,
     UploadPartResult,
 };
-use crate::utils::{calc_content_md5, url_decode, EMPTY_CONTENT_MD5};
-use crate::Headers;
+use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, url_decode};
 use crate::{OperationInput, OperationOutput, RequestBody};
 
 pub(crate) fn from_initiate_multipart_upload(

@@ -27,10 +27,11 @@ async fn test_create_and_delete_bucket() {
         })
         .await
         .expect("list_buckets failed");
-    assert!(list
-        .buckets()
-        .iter()
-        .any(|b| b.name.as_deref() == Some(bucket.as_str())));
+    assert!(
+        list.buckets()
+            .iter()
+            .any(|b| b.name.as_deref() == Some(bucket.as_str()))
+    );
 
     // Delete: expect 204.
     delete_bucket(&client, &bucket).await;
@@ -67,10 +68,11 @@ async fn test_get_bucket_info() {
     assert_eq!(result.status(), 200);
     let info = result.bucket_info.as_ref().expect("bucket info missing");
     assert_eq!(info.name.as_deref(), Some(bucket.as_str()));
-    assert!(info
-        .location
-        .as_deref()
-        .is_some_and(|l| l.contains(&cfg.region)));
+    assert!(
+        info.location
+            .as_deref()
+            .is_some_and(|l| l.contains(&cfg.region))
+    );
     assert_eq!(info.storage_class.as_deref(), Some("Standard"));
     assert!(info.creation_date.is_some());
 

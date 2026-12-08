@@ -1,10 +1,10 @@
 //! Client methods for bucket acl operations.
 
+use crate::OperationOptions;
 use crate::models::{
     GetBucketAclRequest, GetBucketAclResult, PutBucketAclRequest, PutBucketAclResult,
 };
 use crate::transform;
-use crate::OperationOptions;
 
 impl super::Client {
     /// Retrieves the access control list (ACL) for a bucket.

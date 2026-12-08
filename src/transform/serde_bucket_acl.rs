@@ -1,13 +1,13 @@
 //! Serde for bucket acl operations.
 
 use super::{fill_common, merge_common, params, require_non_empty};
+use crate::Headers;
 use crate::client::BodyDataReader;
 use crate::models::{
     AccessControlPolicy, GetBucketAclRequest, GetBucketAclResult, PutBucketAclRequest,
     PutBucketAclResult,
 };
 use crate::utils::EMPTY_CONTENT_MD5;
-use crate::Headers;
 use crate::{OperationInput, OperationOutput};
 
 pub(crate) fn from_get_bucket_acl(

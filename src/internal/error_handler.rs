@@ -193,9 +193,11 @@ mod tests {
         let err = try_convert_service_error(&response).unwrap_err();
         let service_error = err.downcast_ref::<ServiceError>().unwrap();
         assert_eq!(service_error.code, "ParseXMLError");
-        assert!(service_error
-            .message
-            .starts_with("Xml format invalid, root node name is not Error. the content is:\n"));
+        assert!(
+            service_error
+                .message
+                .starts_with("Xml format invalid, root node name is not Error. the content is:\n")
+        );
         assert_eq!(service_error.request_id, "req-123");
     }
 

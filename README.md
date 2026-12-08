@@ -15,7 +15,7 @@ alibabacloud-oss-rust-sdk-v2 is the developer preview for the v2 of the OSS SDK 
 
 ## Requirements
 
-> - Rust 1.75 or later (edition 2021)
+> - Rust 1.87 or later (edition 2024)
 > - [tokio](https://tokio.rs) 1.x async runtime
 > - Supported platforms: Linux, macOS, Windows
 

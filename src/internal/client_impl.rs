@@ -14,8 +14,8 @@ use crate::retry::{Retryer, Standard as StandardRetryer};
 use crate::signer::{Signer, SignerV1, SignerV4};
 use crate::transport::{HttpTransport, RequestMessage, ReqwestHttpTransport, TransportConfig};
 use crate::utils::{
-    add_endpoint_scheme, default_user_agent, endpoint_from_region, is_valid_endpoint,
-    is_valid_region, url_encode, url_encode_path, EndpointKind,
+    EndpointKind, add_endpoint_scheme, default_user_agent, endpoint_from_region, is_valid_endpoint,
+    is_valid_region, url_encode, url_encode_path,
 };
 use crate::{
     ClientError, FeatureFlags, Headers, OperationInput, OperationMetadata, OperationOptions,
@@ -23,8 +23,8 @@ use crate::{
 };
 
 use super::{
-    try_convert_service_error, ExecuteContext, ExecuteStack, ResponseCheckerExecuteMiddleware,
-    RetryerExecuteMiddleware, SignerExecuteMiddleware, TransportExecuteMiddleware,
+    ExecuteContext, ExecuteStack, ResponseCheckerExecuteMiddleware, RetryerExecuteMiddleware,
+    SignerExecuteMiddleware, TransportExecuteMiddleware, try_convert_service_error,
 };
 
 /// The runtime state derived from the client options once, at the end of
@@ -346,13 +346,13 @@ impl ClientImpl {
                 return Err(Box::new(ClientError::new(
                     "InvalidConfiguration",
                     "endpoint is not set",
-                )))
+                )));
             }
             (Some(endpoint), None) => {
                 return Err(Box::new(ClientError::new(
                     "InvalidConfiguration",
                     &format!("endpoint {} is invalid", endpoint),
-                )))
+                )));
             }
             (Some(_), Some(_)) => {}
         }
@@ -937,9 +937,11 @@ mod tests {
             .downcast_ref::<ClientError>()
             .expect("expected ClientError");
         assert_eq!(client_error.code, "IllegalArgument");
-        assert!(client_error
-            .message
-            .starts_with("EndpointProvider returns error, detail is "));
+        assert!(
+            client_error
+                .message
+                .starts_with("EndpointProvider returns error, detail is ")
+        );
         assert!(client_error.message.contains("account id is null"));
     }
 

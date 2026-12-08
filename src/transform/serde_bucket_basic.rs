@@ -1,14 +1,14 @@
 //! Serde for bucket basic operations.
 
 use super::{fill_common, merge_common, params, require_non_empty};
+use crate::Headers;
 use crate::client::BodyDataReader;
 use crate::models::{
     DeleteBucketRequest, DeleteBucketResult, GetBucketInfoRequest, GetBucketInfoResult,
     GetBucketInfoResultXml, ListObjectsV2Request, ListObjectsV2Result, ListObjectsV2ResultXml,
     PutBucketRequest, PutBucketResult, ToWire,
 };
-use crate::utils::{calc_content_md5, url_decode, EMPTY_CONTENT_MD5};
-use crate::Headers;
+use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, url_decode};
 use crate::{OperationInput, OperationOutput, RequestBody};
 
 pub(crate) fn from_put_bucket(

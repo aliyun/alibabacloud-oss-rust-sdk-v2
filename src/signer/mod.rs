@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 
+use crate::Headers;
 use crate::credential::Credentials;
 use crate::transport::RequestMessage;
-use crate::Headers;
 
 #[derive(Default, Debug)]
 pub struct SigningContext {

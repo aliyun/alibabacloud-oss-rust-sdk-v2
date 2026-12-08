@@ -36,11 +36,14 @@ async fn main() {
     {
         Ok(result) => {
             println!(
-                "status code: {}, requestId: {}, etag: {:?}, lastModified: {:?}",
+                "status code: {}, requestId: {}, etag: {:?}, lastModified: {}",
                 result.status(),
                 common::request_id(result.headers()),
                 result.etag(),
-                result.last_modified()
+                result
+                    .last_modified_time()
+                    .map(|time| time.to_rfc3339())
+                    .unwrap_or_default()
             );
         }
         Err(e) => {

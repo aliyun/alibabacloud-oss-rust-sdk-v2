@@ -130,7 +130,18 @@ pub fn new_process_credentials_fetcher_provider(
 
 #[cfg(test)]
 mod tests {
+    use chrono::DateTime;
+
     use super::*;
+
+    /// The temporary-credentials output the process provider documents, and the
+    /// shape the Go SDK describes in its own process provider: the keys are
+    /// spelled as the service family names them, and `Expiration` is RFC3339.
+    const DOCUMENTED_TEMPORARY: &str = r#"{"AccessKeyId":"ak","AccessKeySecret":"sk","SecurityToken":"token","Expiration":"2023-12-29T07:45:02Z"}"#;
+
+    /// Long-term credentials, which the documented format carries without an
+    /// `Expiration` key at all.
+    const DOCUMENTED_LONG_TERM: &str = r#"{"AccessKeyId":"ak","AccessKeySecret":"sk"}"#;
 
     #[test]
     fn test_new_with_command() {
@@ -154,23 +165,43 @@ mod tests {
         assert!(output.is_ok());
     }
 
+    /// The command output is read as the documented payload, not as this crate's
+    /// own serialization, so a name or format drift on the wire is caught here.
     #[tokio::test]
     #[cfg(target_os = "linux")]
     async fn test_get_credentials_success() {
-        let credentials = Credentials {
-            access_key_id: "access_key_id".into(),
-            access_key_secret: "access_key_secret".into(),
-            ..Default::default()
-        };
-        let serialized_credentials = serde_json::to_string(&credentials).unwrap();
-
         let provider = ProcessCredentialsProvider::new(
-            format!("echo '{}'", serialized_credentials).as_str(),
+            format!("echo '{}'", DOCUMENTED_TEMPORARY).as_str(),
             None,
         );
 
-        let fetched_credentials = provider.get_credentials().await.ok().unwrap();
-        assert_eq!(fetched_credentials, credentials);
+        let credentials = provider.get_credentials().await.ok().unwrap();
+
+        assert_eq!(credentials.access_key_id, "ak");
+        assert_eq!(credentials.access_key_secret, "sk");
+        assert_eq!(credentials.security_token, "token");
+        assert_eq!(
+            credentials.expires,
+            DateTime::from_timestamp(1703835902, 0),
+            "Expiration 2023-12-29T07:45:02Z"
+        );
+    }
+
+    /// Long-term output is valid and never expires.
+    #[tokio::test]
+    #[cfg(target_os = "linux")]
+    async fn test_get_credentials_success_without_expiration() {
+        let provider = ProcessCredentialsProvider::new(
+            format!("echo '{}'", DOCUMENTED_LONG_TERM).as_str(),
+            None,
+        );
+
+        let credentials = provider.get_credentials().await.ok().unwrap();
+
+        assert_eq!(credentials.access_key_id, "ak");
+        assert_eq!(credentials.security_token, "");
+        assert_eq!(credentials.expires, None);
+        assert!(!credentials.expired());
     }
 
     #[tokio::test]
@@ -245,21 +276,21 @@ mod tests {
     #[tokio::test]
     #[cfg(target_os = "linux")]
     async fn test_new_process_credentials_provider() {
-        let credentials = Credentials {
-            access_key_id: "access_key_id".into(),
-            access_key_secret: "access_key_secret".into(),
-            ..Default::default()
-        };
-        let serialized_credentials = serde_json::to_string(&credentials).unwrap();
-
         let provider = new_process_credentials_fetcher_provider(
-            format!("echo '{}'", serialized_credentials).as_str(),
+            format!("echo '{}'", DOCUMENTED_LONG_TERM).as_str(),
             None,
             None,
             None,
         );
 
-        let fetched_credentials = provider.get_credentials().await.ok().unwrap();
-        assert_eq!(fetched_credentials, credentials);
+        let credentials = provider.get_credentials().await.ok().unwrap();
+        assert_eq!(
+            credentials,
+            Credentials {
+                access_key_id: "ak".into(),
+                access_key_secret: "sk".into(),
+                ..Default::default()
+            }
+        );
     }
 }

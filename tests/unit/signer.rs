@@ -5,8 +5,8 @@ use alibabacloud_oss_sdk_rust_v2::credential::{
 };
 use alibabacloud_oss_sdk_rust_v2::signer::{Signer, SignerV4, SigningContext};
 use alibabacloud_oss_sdk_rust_v2::transport::RequestMessage;
+use chrono::DateTime;
 use http::Method;
-use std::time::{Duration, UNIX_EPOCH};
 
 fn request(method: Method, url: &str) -> RequestMessage {
     RequestMessage::new(method, url.to_string())
@@ -40,7 +40,7 @@ async fn test_signer_v4_basic_auth_header() {
         credentials: Some(credentials),
         region: Some("cn-hangzhou".to_string()),
         product: Some("oss".to_string()),
-        time: Some(UNIX_EPOCH + Duration::from_secs(1702784856)),
+        time: Some(DateTime::from_timestamp(1702784856, 0).unwrap()),
         ..Default::default()
     };
 
@@ -70,7 +70,7 @@ async fn test_signer_v4_with_security_token() {
         credentials: Some(credentials),
         region: Some("cn-beijing".to_string()),
         product: Some("oss".to_string()),
-        time: Some(UNIX_EPOCH + Duration::from_secs(1702784856)),
+        time: Some(DateTime::from_timestamp(1702784856, 0).unwrap()),
         ..Default::default()
     };
 
@@ -110,8 +110,8 @@ async fn test_signer_v4_query_string_authentication() {
         "https://bucket.oss-cn-hangzhou.aliyuncs.com/object.txt?param1=value1",
     );
 
-    let sign_time = UNIX_EPOCH + Duration::from_secs(1702781677);
-    let expire_time = UNIX_EPOCH + Duration::from_secs(1702782276);
+    let sign_time = DateTime::from_timestamp(1702781677, 0).unwrap();
+    let expire_time = DateTime::from_timestamp(1702782276, 0).unwrap();
 
     let mut sign_ctx = SigningContext {
         bucket: Some("bucket".to_string()),
@@ -160,7 +160,7 @@ async fn test_signer_v4_with_additional_headers() {
         credentials: Some(credentials),
         region: Some("cn-hangzhou".to_string()),
         product: Some("oss".to_string()),
-        time: Some(UNIX_EPOCH + Duration::from_secs(1702784856)),
+        time: Some(DateTime::from_timestamp(1702784856, 0).unwrap()),
         additional_headers: vec!["x-custom-header".to_string()],
         ..Default::default()
     };
@@ -233,7 +233,7 @@ async fn test_signer_v4_different_regions() {
             credentials: Some(credentials),
             region: Some(region.to_string()),
             product: Some("oss".to_string()),
-            time: Some(UNIX_EPOCH + Duration::from_secs(1702784856)),
+            time: Some(DateTime::from_timestamp(1702784856, 0).unwrap()),
             ..Default::default()
         };
 
@@ -268,7 +268,7 @@ async fn test_signer_v4_special_characters_in_key() {
             credentials: Some(credentials.clone()),
             region: Some("cn-hangzhou".to_string()),
             product: Some("oss".to_string()),
-            time: Some(UNIX_EPOCH + Duration::from_secs(1702784856)),
+            time: Some(DateTime::from_timestamp(1702784856, 0).unwrap()),
             ..Default::default()
         };
 

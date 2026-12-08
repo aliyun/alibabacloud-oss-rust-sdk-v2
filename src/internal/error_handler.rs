@@ -1,9 +1,8 @@
-use std::time::SystemTime;
-
 use base64::{self, Engine};
-use chrono::DateTime;
+use chrono::Utc;
 
 use crate::transport::{ResponseBody, ResponseMessage};
+use crate::utils::parse_http_date;
 use crate::{Headers, ServiceError};
 
 /// Converts an error response into a `ServiceError` by parsing the response
@@ -19,11 +18,10 @@ pub(crate) fn try_convert_service_error(
         return Ok(());
     }
 
-    let timestamp: SystemTime = response
+    let timestamp = response
         .header("Date")
-        .and_then(|v| DateTime::parse_from_rfc2822(v).ok())
-        .map(|datetime| datetime.into())
-        .unwrap_or_else(SystemTime::now);
+        .and_then(parse_http_date)
+        .unwrap_or_else(Utc::now);
 
     let mut snapshot: Vec<u8> = match &response.body {
         ResponseBody::Buffered(bytes) => bytes.to_vec(),

@@ -4,9 +4,9 @@ use super::RequestCommon;
 use crate::models::ObjectProperties;
 use crate::utils::option_time_rfc3339_serde;
 use crate::Headers;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::time::SystemTime;
 
 // ===== Shared bucket shapes =====
 
@@ -25,9 +25,10 @@ pub struct BucketProperties {
     #[serde(
         rename = "CreationDate",
         with = "option_time_rfc3339_serde",
+        default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub creation_date: Option<SystemTime>,
+    pub creation_date: Option<DateTime<Utc>>,
 
     /// The storage class of the bucket.
     #[serde(rename = "StorageClass", skip_serializing_if = "Option::is_none")]
@@ -65,7 +66,7 @@ pub struct BucketInfo {
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub creation_date: Option<SystemTime>,
+    pub creation_date: Option<DateTime<Utc>>,
 
     /// Indicates whether cross-region replication (CRR) is enabled for the bucket.
     #[serde(

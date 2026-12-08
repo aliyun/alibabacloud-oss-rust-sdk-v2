@@ -5,12 +5,12 @@ use std::collections::VecDeque;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use base64::Engine;
 use bytes::Bytes;
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 
 use super::ClientImpl;
@@ -801,7 +801,7 @@ fn static_config() -> Config {
 /// Explicit expiration, V4 query signature, no signed headers.
 #[tokio::test]
 async fn presign_inner_v4() {
-    let expiration = SystemTime::now() + Duration::from_secs(3600);
+    let expiration = Utc::now() + Duration::from_secs(3600);
     let input = presign_input();
     let inner = mock_client(static_config(), Arc::new(MockTransport::new()));
 
@@ -813,7 +813,7 @@ async fn presign_inner_v4() {
 
     let url = result.url.as_str();
     assert!(url.contains("https://bucket.oss-cn-hangzhou.aliyuncs.com/key?"));
-    let date = DateTime::<Utc>::from(expiration).format("%Y%m%d");
+    let date = expiration.format("%Y%m%d");
     assert!(url.contains(&format!(
         "x-oss-credential=ak%2F{}%2Fcn-hangzhou%2Foss%2Faliyun_v4_request",
         date
@@ -896,17 +896,13 @@ async fn presign_inner_v4_token() {
 #[tokio::test]
 async fn presign_inner_v4_default_expiration() {
     let inner = mock_client(static_config(), Arc::new(MockTransport::new()));
-    let before = SystemTime::now();
+    let before = Utc::now();
 
     let result = inner.presign(presign_input(), None).await.unwrap();
 
     let expiration = result.expiration.unwrap();
     let expected = before + Duration::from_secs(900);
-    let drift = expiration
-        .duration_since(expected)
-        .or_else(|_| expected.duration_since(expiration))
-        .unwrap();
-    assert!(drift < Duration::from_secs(10));
+    assert!((expiration - expected).num_seconds().abs() < 10);
     let url = result.url.as_str();
     assert!(url.contains("x-oss-expires=900") || url.contains("x-oss-expires=899"));
 }
@@ -915,7 +911,7 @@ async fn presign_inner_v4_default_expiration() {
 /// do not extend the V1 signed set.
 #[tokio::test]
 async fn presign_inner_v1() {
-    let expiration = SystemTime::now() + Duration::from_secs(3600);
+    let expiration = Utc::now() + Duration::from_secs(3600);
     let input = presign_input();
     let config = static_config().with_signature_version(SignatureVersion::V1);
     let inner = mock_client(config, Arc::new(MockTransport::new()));
@@ -928,7 +924,7 @@ async fn presign_inner_v1() {
     let url = result.url.as_str();
     assert!(url.contains("https://bucket.oss-cn-hangzhou.aliyuncs.com/key?"));
     assert!(url.contains("OSSAccessKeyId=ak"));
-    let epoch = expiration.duration_since(UNIX_EPOCH).unwrap().as_secs();
+    let epoch = expiration.timestamp();
     assert!(url.contains(&format!("Expires={}", epoch)));
     assert!(url.contains("Signature="));
 
@@ -1028,17 +1024,13 @@ async fn presign_inner_query_parameters_appear_once() {
 async fn presign_inner_v1_default_expiration() {
     let config = static_config().with_signature_version(SignatureVersion::V1);
     let inner = mock_client(config, Arc::new(MockTransport::new()));
-    let before = SystemTime::now();
+    let before = Utc::now();
 
     let result = inner.presign(presign_input(), None).await.unwrap();
 
     let expiration = result.expiration.unwrap();
     let expected = before + Duration::from_secs(900);
-    let drift = expiration
-        .duration_since(expected)
-        .or_else(|_| expected.duration_since(expiration))
-        .unwrap();
-    assert!(drift < Duration::from_secs(10));
+    assert!((expiration - expected).num_seconds().abs() < 10);
 }
 
 /// Empty credentials and a null credentials provider are rejected before any
@@ -1074,7 +1066,7 @@ async fn presign_v4_expiration_out_of_range() {
     let err = inner
         .presign(
             presign_input(),
-            Some(SystemTime::now() + Duration::from_secs(7 * 24 * 3600 + 60)),
+            Some(Utc::now() + Duration::from_secs(7 * 24 * 3600 + 60)),
         )
         .await
         .unwrap_err();
@@ -1086,10 +1078,7 @@ async fn presign_v4_expiration_out_of_range() {
     );
 
     let err = inner
-        .presign(
-            presign_input(),
-            Some(SystemTime::now() - Duration::from_secs(60)),
-        )
+        .presign(presign_input(), Some(Utc::now() - Duration::from_secs(60)))
         .await
         .unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();

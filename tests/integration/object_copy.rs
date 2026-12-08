@@ -31,7 +31,11 @@ async fn test_copy_object_basic() {
         .expect("copy_object failed");
     assert_eq!(result.status(), 200);
     assert!(!result.etag().is_empty());
-    assert!(!result.last_modified().is_empty());
+    assert!(
+        result.last_modified_time().is_some(),
+        "LastModified: {:?}",
+        result.headers().get("LastModified")
+    );
 
     // The destination must hold the same bytes.
     assert_eq!(get_data(&client, &bucket, &dest).await, content.as_bytes());

@@ -24,7 +24,7 @@ development = ["tokio-test"] # used only in doc-tests
 async-trait = "0.1.80"
 base64 = "0.22.1"
 bitflags = "2.6.0"
-chrono = "0.4.38"
+chrono = { version = "0.4.38", features = ["serde"] }
 hmac = "0.12.1"
 http = "1.1.0"
 log = "0.4.22"

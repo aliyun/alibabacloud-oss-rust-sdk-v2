@@ -4,7 +4,7 @@
 //! The presign engine lives in `internal::ClientImpl::presign`; this module
 //! exposes it on the public `Client` facade.
 
-use std::time::SystemTime;
+use chrono::{DateTime, Utc};
 
 use crate::models::{
     AbortMultipartUploadRequest, CompleteMultipartUploadRequest, GetObjectRequest,
@@ -23,9 +23,9 @@ pub struct PresignResult {
     /// The HTTP method the URL must be used with; any other method fails the
     /// signature.
     pub method: http::Method,
-    /// The moment the URL stops being valid. `None` when the client signs
-    /// nothing, which is the case for anonymous credentials.
-    pub expiration: Option<SystemTime>,
+    /// The moment the URL stops being valid, in UTC. `None` when the client
+    /// signs nothing, which is the case for anonymous credentials.
+    pub expiration: Option<DateTime<Utc>>,
     /// The headers covered by the signature, which must be sent unchanged
     /// along with the URL: `content-type`, `content-md5` and any `x-oss-*`
     /// header of the request, plus the configured additional headers of the
@@ -45,13 +45,32 @@ pub struct PresignOptions {
     /// 7 days ahead; a longer or earlier moment is rejected as an invalid
     /// parameter. A V1-signed URL carries the moment itself in the query and
     /// has no upper bound.
-    pub expiration: Option<SystemTime>,
+    pub expiration: Option<DateTime<Utc>>,
 }
 
 impl PresignOptions {
     /// Sets the moment the presigned URL stops being valid.
-    pub fn with_expiration(mut self, value: SystemTime) -> Self {
+    pub fn with_expiration(mut self, value: DateTime<Utc>) -> Self {
         self.expiration = Some(value);
+        self
+    }
+
+    /// Sets how long the presigned URL stays valid, counted from now.
+    ///
+    /// Shorthand for `with_expiration(Utc::now() + value)`, so
+    /// the caller does not have to combine an instant with a span. The V4
+    /// seven-day ceiling still applies.
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use alibabacloud_oss_sdk_rust_v2::client::PresignOptions;
+    ///
+    /// let options = PresignOptions::default().with_expires_in(Duration::from_secs(3600));
+    /// assert!(options.expiration.is_some());
+    /// ```
+    pub fn with_expires_in(mut self, value: std::time::Duration) -> Self {
+        self.expiration = Some(Utc::now() + value);
         self
     }
 }
@@ -169,7 +188,7 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use std::time::{Duration, SystemTime};
+    /// # use std::time::Duration;
     /// # use alibabacloud_oss_sdk_rust_v2::client::{Client, PresignOptions};
     /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
     /// # use alibabacloud_oss_sdk_rust_v2::models::GetObjectRequest;
@@ -182,7 +201,7 @@ impl super::Client {
     ///     ..Default::default()
     /// };
     /// let opts = PresignOptions::default()
-    ///     .with_expiration(SystemTime::now() + Duration::from_secs(3600));
+    ///     .with_expires_in(Duration::from_secs(3600));
     ///
     /// let result = client.presign(&request, opts).await.unwrap();
     /// println!("Share this URL: {}", result.url);
@@ -221,9 +240,18 @@ mod tests {
 
     #[test]
     fn test_presign_options_with_expiration() {
-        let moment = SystemTime::now();
+        let moment = Utc::now();
         let opts = PresignOptions::default().with_expiration(moment);
         assert_eq!(opts.expiration, Some(moment));
+    }
+
+    #[test]
+    fn test_presign_options_with_expires_in() {
+        let before = Utc::now();
+        let opts = PresignOptions::default().with_expires_in(std::time::Duration::from_secs(3600));
+        let expiration = opts.expiration.unwrap();
+        assert!(expiration >= before + chrono::Duration::hours(1));
+        assert!(expiration <= Utc::now() + chrono::Duration::hours(1));
     }
 
     #[test]

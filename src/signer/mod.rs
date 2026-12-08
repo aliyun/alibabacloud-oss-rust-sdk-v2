@@ -4,7 +4,9 @@ pub mod v4;
 pub use v1::*;
 pub use v4::*;
 
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
 
 use crate::credential::Credentials;
 use crate::transport::RequestMessage;
@@ -22,13 +24,13 @@ pub struct SigningContext {
     pub credentials: Option<Credentials>,
     pub auth_method_query: bool,
     // input and output
-    pub time: Option<SystemTime>,
+    pub time: Option<DateTime<Utc>>,
     pub clock_offset: Duration,
     // output
     pub signed_headers: Headers,
     pub string_to_sign: String,
     // for test
-    pub sign_time: Option<SystemTime>,
+    pub sign_time: Option<DateTime<Utc>>,
 }
 
 /// The trait for signers.

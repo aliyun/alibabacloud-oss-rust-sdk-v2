@@ -1,15 +1,17 @@
 use std::collections::HashSet;
 use std::fmt::Write;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use hmac::{Hmac, Mac};
 use md5::digest::InvalidLength;
 use sha2::{Digest, Sha256};
 
 use super::{Signer, SigningContext};
 use crate::transport::RequestMessage;
-use crate::utils::{set_url_query, upsert_url_query_pair, url_encode_path, url_query_pairs};
+use crate::utils::{
+    format_http_date, set_url_query, upsert_url_query_pair, url_encode_path, url_query_pairs,
+};
 use crate::ClientError;
 
 /// Encodes `bytes` as a lowercase hexadecimal string.
@@ -181,19 +183,15 @@ impl SignerV4 {
 
         // Date
         if ctx.time.is_none() {
-            ctx.time = Some(SystemTime::now() + ctx.clock_offset);
+            ctx.time = Some(Utc::now() + ctx.clock_offset);
         }
-        let utc_datetime: DateTime<Utc> = ctx
+        let utc_datetime = ctx
             .time
-            .ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?
-            .into();
+            .ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?;
         let datetime = utc_datetime.format("%Y%m%dT%H%M%SZ").to_string();
         let date = utc_datetime.format("%Y%m%d").to_string();
         request.insert_header("x-oss-date", datetime.clone())?;
-        request.insert_header(
-            "Date",
-            utc_datetime.format("%a, %d %b %Y %H:%M:%S GMT").to_string(),
-        )?;
+        request.insert_header("Date", format_http_date(&utc_datetime))?;
 
         // Credentials information
         if !cred.security_token.is_empty() {
@@ -265,14 +263,14 @@ impl SignerV4 {
             .as_ref()
             .ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
-        let datetime_now = signing_ctx.sign_time.map_or_else(Utc::now, |t| t.into());
+        let datetime_now = signing_ctx.sign_time.unwrap_or_else(Utc::now);
         let datetime = datetime_now.format("%Y%m%dT%H%M%SZ").to_string();
         let date = datetime_now.format("%Y%m%d").to_string();
         let expires = signing_ctx
             .time
             .map_or_else(
                 || Duration::from_secs(15 * 60),
-                |t| t.duration_since(datetime_now.into()).unwrap(),
+                |t| (t - datetime_now).to_std().unwrap_or_default(),
             )
             .as_secs();
 
@@ -390,8 +388,7 @@ impl Signer for SignerV4 {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, UNIX_EPOCH};
-
+    use chrono::DateTime;
     use http::Method;
     use url::Url;
 
@@ -443,7 +440,7 @@ mod tests {
         let cred = get_cred("ak", "sk", &[]).await;
         let mut request = build_request();
 
-        let sign_time = UNIX_EPOCH + Duration::from_secs(1702743657);
+        let sign_time = DateTime::from_timestamp(1702743657, 0).unwrap();
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
@@ -470,7 +467,7 @@ mod tests {
         let cred = get_cred("ak", "sk", &["token"]).await;
         let mut request = build_request();
 
-        let sign_time = UNIX_EPOCH + Duration::from_secs(1702784856);
+        let sign_time = DateTime::from_timestamp(1702784856, 0).unwrap();
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
@@ -497,7 +494,7 @@ mod tests {
         let cred = get_cred("ak", "sk", &[]).await;
         let mut request = build_request();
 
-        let sign_time = UNIX_EPOCH + Duration::from_secs(1702747512);
+        let sign_time = DateTime::from_timestamp(1702747512, 0).unwrap();
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
@@ -526,7 +523,7 @@ mod tests {
         let cred = get_cred("ak", "sk", &[]).await;
         let mut request = build_request();
 
-        let sign_time = UNIX_EPOCH + Duration::from_secs(1702747512);
+        let sign_time = DateTime::from_timestamp(1702747512, 0).unwrap();
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
@@ -575,8 +572,8 @@ mod tests {
         let cred = get_cred("ak", "sk", &[]).await;
         let mut request = build_query_request();
 
-        let time = UNIX_EPOCH + Duration::from_secs(1702782276);
-        let sign_time = UNIX_EPOCH + Duration::from_secs(1702781677);
+        let time = DateTime::from_timestamp(1702782276, 0).unwrap();
+        let sign_time = DateTime::from_timestamp(1702781677, 0).unwrap();
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
@@ -641,8 +638,8 @@ mod tests {
         let cred = get_cred("ak", "sk", &[]).await;
         let mut request = build_query_request();
 
-        let time = UNIX_EPOCH + Duration::from_secs(1702784408);
-        let sign_time = UNIX_EPOCH + Duration::from_secs(1702783809);
+        let time = DateTime::from_timestamp(1702784408, 0).unwrap();
+        let sign_time = DateTime::from_timestamp(1702783809, 0).unwrap();
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),
@@ -716,8 +713,8 @@ mod tests {
         let cred = get_cred("ak", "sk", &[]).await;
         let mut request = build_query_request();
 
-        let time = UNIX_EPOCH + Duration::from_secs(1702784408);
-        let sign_time = UNIX_EPOCH + Duration::from_secs(1702783809);
+        let time = DateTime::from_timestamp(1702784408, 0).unwrap();
+        let sign_time = DateTime::from_timestamp(1702783809, 0).unwrap();
         let mut sign_ctx = SigningContext {
             bucket: Some("bucket".into()),
             key: Some("1234+-/123/1.txt".into()),

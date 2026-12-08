@@ -3,7 +3,8 @@
 use alibabacloud_oss_sdk_rust_v2::credential::{
     AnonymousCredentialsProvider, Credentials, CredentialsProvider, StaticCredentialsProvider,
 };
-use std::time::{Duration, SystemTime};
+use chrono::{DateTime, Utc};
+use std::time::Duration;
 
 #[tokio::test]
 async fn test_static_credentials_provider_with_token() {
@@ -69,7 +70,7 @@ async fn test_credentials_clone() {
         access_key_id: "ak".to_string(),
         access_key_secret: "sk".to_string(),
         security_token: "token".to_string(),
-        expires: Some(SystemTime::now() + Duration::from_secs(3600)),
+        expires: Some(Utc::now() + Duration::from_secs(3600)),
     };
 
     let cloned = original.clone();
@@ -127,21 +128,21 @@ async fn test_credentials_has_keys_variations() {
 async fn test_credentials_expired_edge_cases() {
     // Exactly now - should be expired
     let creds1 = Credentials {
-        expires: Some(SystemTime::now()),
+        expires: Some(Utc::now()),
         ..Default::default()
     };
     assert!(creds1.expired());
 
     // 1 second in the future - not expired
     let creds2 = Credentials {
-        expires: Some(SystemTime::now() + Duration::from_secs(1)),
+        expires: Some(Utc::now() + Duration::from_secs(1)),
         ..Default::default()
     };
     assert!(!creds2.expired());
 
     // 1 second in the past - expired
     let creds3 = Credentials {
-        expires: Some(SystemTime::now() - Duration::from_secs(1)),
+        expires: Some(Utc::now() - Duration::from_secs(1)),
         ..Default::default()
     };
     assert!(creds3.expired());
@@ -153,7 +154,7 @@ async fn test_credentials_serialization_deserialization() {
         access_key_id: "test_ak".to_string(),
         access_key_secret: "test_sk".to_string(),
         security_token: "test_token".to_string(),
-        expires: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1702784856)),
+        expires: Some(DateTime::from_timestamp(1702784856, 0).unwrap()),
     };
 
     // Serialize to JSON
@@ -166,6 +167,22 @@ async fn test_credentials_serialization_deserialization() {
     assert_eq!(original.access_key_secret, deserialized.access_key_secret);
     assert_eq!(original.security_token, deserialized.security_token);
     assert_eq!(original.expires, deserialized.expires);
+}
+
+/// `Expiration` arrives as an RFC3339 string from STS, the ECS metadata service
+/// and the external process providers, so `Credentials` must parse that shape
+/// and not a numeric struct.
+#[test]
+fn test_credentials_parse_the_service_timestamp_shape() {
+    let json = r#"{"AccessKeyId":"ak","AccessKeySecret":"sk","SecurityToken":"st","Expiration":"2023-12-17T03:47:36Z"}"#;
+
+    let credentials: Credentials = serde_json::from_str(json).unwrap();
+
+    assert_eq!(
+        credentials.expires,
+        DateTime::from_timestamp(1702784856, 0),
+        "Expiration was not read as an RFC3339 timestamp"
+    );
 }
 
 #[tokio::test]

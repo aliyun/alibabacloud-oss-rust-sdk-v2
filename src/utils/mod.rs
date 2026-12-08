@@ -15,7 +15,8 @@ pub use self::http_range::*;
 pub(super) use self::md5::*;
 #[allow(unused)]
 pub(crate) use self::mime::*;
-pub(crate) use self::serde::*;
+pub(crate) use self::serde::{bucket_properties_de, option_time_rfc3339_serde};
+pub use self::serde::{format_http_date, parse_http_date};
 pub(crate) use self::sleep::*;
 pub(crate) use self::url::*;
 pub(crate) use self::user_agent::*;

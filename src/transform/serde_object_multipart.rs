@@ -170,12 +170,12 @@ pub(crate) fn from_upload_part_copy(
     if let Some(v) = &request.copy_source_if_unmodified_since {
         input
             .headers
-            .insert("x-oss-copy-source-if-unmodified-since", v.to_wire());
+            .insert("x-oss-copy-source-if-unmodified-since", v);
     }
     if let Some(v) = &request.copy_source_if_modified_since {
         input
             .headers
-            .insert("x-oss-copy-source-if-modified-since", v.to_wire());
+            .insert("x-oss-copy-source-if-modified-since", v);
     }
     // Build x-oss-copy-source from the split source fields, only when a
     // non-empty source key is present.
@@ -479,7 +479,7 @@ mod tests {
     use super::*;
     use crate::models::{CompleteMultipartUpload, Part};
     use bytes::Bytes;
-    use chrono::{DateTime, Utc};
+    use chrono::DateTime;
     use futures_util::StreamExt;
     use std::collections::HashMap;
 
@@ -713,8 +713,8 @@ mod tests {
             copy_source_range: Some("bytes=0-9".to_string()),
             copy_source_if_match: Some("etag".to_string()),
             copy_source_if_none_match: Some("other-etag".to_string()),
-            copy_source_if_unmodified_since: Some(DateTime::<Utc>::from_timestamp(0, 0).unwrap()),
-            copy_source_if_modified_since: Some(DateTime::<Utc>::from_timestamp(0, 0).unwrap()),
+            copy_source_if_unmodified_since: Some("Fri, 13 Nov 2015 14:47:53 GMT".to_string()),
+            copy_source_if_modified_since: Some("Wed, 28 Oct 2015 10:00:00 GMT".to_string()),
             ..Default::default()
         };
 
@@ -747,11 +747,11 @@ mod tests {
         );
         assert_eq!(
             input.headers.get("x-oss-copy-source-if-unmodified-since"),
-            Some("1970-01-01 00:00:00 UTC")
+            Some("Fri, 13 Nov 2015 14:47:53 GMT")
         );
         assert_eq!(
             input.headers.get("x-oss-copy-source-if-modified-since"),
-            Some("1970-01-01 00:00:00 UTC")
+            Some("Wed, 28 Oct 2015 10:00:00 GMT")
         );
         assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
     }
@@ -780,7 +780,10 @@ mod tests {
             .insert("x-oss-copy-source-version-id", "source-version-1");
 
         let result = to_upload_part_copy(output).await.unwrap();
-        assert_eq!(result.last_modified(), "2024-01-01T00:00:00.000Z");
+        assert_eq!(
+            result.last_modified_time(),
+            DateTime::from_timestamp(1704067200, 0)
+        );
         assert_eq!(result.etag(), "\"etag\"");
         assert_eq!(result.copy_source_version_id(), "source-version-1");
     }
@@ -1016,7 +1019,7 @@ mod tests {
     #[test]
     fn mixed_result_getters_default_without_body() {
         let part_copy = UploadPartCopyResult::default();
-        assert_eq!(part_copy.last_modified(), "");
+        assert_eq!(part_copy.last_modified_time(), None);
         assert_eq!(part_copy.etag(), "");
         assert_eq!(part_copy.copy_source_version_id(), "");
 

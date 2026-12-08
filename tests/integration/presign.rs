@@ -6,7 +6,9 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+
+use chrono::Utc;
 
 use alibabacloud_oss_sdk_rust_v2::client::{Client, PresignOptions, PresignResult};
 use alibabacloud_oss_sdk_rust_v2::config::Config;
@@ -145,7 +147,7 @@ async fn check_presign_get(cfg: &EnvConfig, version: SignatureVersion) {
     create_bucket(&client, &bucket).await;
     put_text(&client, &bucket, &key, content).await;
 
-    let expiration = SystemTime::now() + Duration::from_secs(3600);
+    let expiration = Utc::now() + Duration::from_secs(3600);
     let request = GetObjectRequest {
         bucket: Some(bucket.clone()),
         key: Some(key.clone()),
@@ -236,8 +238,7 @@ async fn check_presign_get(cfg: &EnvConfig, version: SignatureVersion) {
             let err = client
                 .presign(
                     &request,
-                    PresignOptions::default()
-                        .with_expiration(SystemTime::now() - Duration::from_secs(60)),
+                    PresignOptions::default().with_expiration(Utc::now() - Duration::from_secs(60)),
                 )
                 .await
                 .expect_err("a past expiration is rejected");
@@ -252,8 +253,7 @@ async fn check_presign_get(cfg: &EnvConfig, version: SignatureVersion) {
             let expired = client
                 .presign(
                     &request,
-                    PresignOptions::default()
-                        .with_expiration(SystemTime::now() - Duration::from_secs(60)),
+                    PresignOptions::default().with_expiration(Utc::now() - Duration::from_secs(60)),
                 )
                 .await
                 .expect("presign with a past expiration failed");
@@ -288,7 +288,7 @@ async fn check_presign_put(cfg: &EnvConfig, version: SignatureVersion) {
     let bucket = unique_bucket_name(&cfg.bucket_prefix);
     let key = unique_key("presign put");
     let content = "hello presigned put";
-    let expiration = SystemTime::now() + Duration::from_secs(3600);
+    let expiration = Utc::now() + Duration::from_secs(3600);
 
     create_bucket(&client, &bucket).await;
 
@@ -513,7 +513,7 @@ async fn test_presign_expiration_bounds() {
         .presign(
             &request,
             PresignOptions::default()
-                .with_expiration(SystemTime::now() + Duration::from_secs(7 * 24 * 3600 + 60)),
+                .with_expiration(Utc::now() + Duration::from_secs(7 * 24 * 3600 + 60)),
         )
         .await
         .expect_err("an expiration beyond 7 days is rejected");
@@ -526,7 +526,7 @@ async fn test_presign_expiration_bounds() {
         &cfg.access_key_secret,
         SignatureVersion::V1,
     );
-    let expiration = SystemTime::now() + Duration::from_secs(30 * 24 * 3600);
+    let expiration = Utc::now() + Duration::from_secs(30 * 24 * 3600);
     let result = v1
         .presign(
             &request,
@@ -534,10 +534,7 @@ async fn test_presign_expiration_bounds() {
         )
         .await
         .expect("presign with a V1 client failed");
-    let epoch = expiration
-        .duration_since(UNIX_EPOCH)
-        .expect("the expiration is after the epoch")
-        .as_secs();
+    let epoch = expiration.timestamp();
     assert!(
         result.url.contains(&format!("Expires={}", epoch)),
         "url: {}",
@@ -545,18 +542,15 @@ async fn test_presign_expiration_bounds() {
     );
 
     // Without an expiration the URL is valid for 15 minutes.
-    let before = SystemTime::now();
+    let before = Utc::now();
     let result = v4
         .presign(&request, PresignOptions::default())
         .await
         .expect("presign with the default expiration failed");
     let expected = before + Duration::from_secs(15 * 60);
     let expiration = result.expiration.expect("a default expiration");
-    let drift = expiration
-        .duration_since(expected)
-        .or_else(|_| expected.duration_since(expiration))
-        .expect("the drift of the default expiration");
-    assert!(drift < Duration::from_secs(10), "drift: {drift:?}");
+    let drift = (expiration - expected).num_milliseconds().abs();
+    assert!(drift < 10_000, "drift: {drift} ms");
 
     // A request missing a required field fails before the signing.
     let err = v4

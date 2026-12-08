@@ -1,7 +1,7 @@
 use std::any::TypeId;
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use url::Url;
@@ -201,7 +201,7 @@ impl ClientImpl {
     pub(crate) async fn presign(
         &self,
         input: OperationInput,
-        expiration: Option<SystemTime>,
+        expiration: Option<DateTime<Utc>>,
     ) -> Result<PresignResult, Box<dyn std::error::Error + Send + Sync>> {
         self.verify_operation(&input, &OperationOptions::default())?;
 
@@ -216,7 +216,7 @@ impl ClientImpl {
             }
         };
 
-        let now = SystemTime::now() + self.inner_options.clock_offset;
+        let now = Utc::now() + self.inner_options.clock_offset;
         let expiration = expiration.unwrap_or(now + Duration::from_secs(15 * 60));
 
         let mut context = ExecuteContext::default();
@@ -225,7 +225,7 @@ impl ClientImpl {
 
         // V4 presigned URLs are valid for at most 7 days.
         if self.is_v4_signer() {
-            let duration = expiration.duration_since(now).map_err(|_| {
+            let duration = (expiration - now).to_std().map_err(|_| {
                 ClientError::new("InvalidParameter", "expiration is before the current time")
             })?;
             if duration > Duration::from_secs(7 * 24 * 3600) {
@@ -482,9 +482,9 @@ impl ClientImpl {
                         &format!("invalid {} header: {}", "x-oss-date", date_str),
                     )
                 })?;
-            Some(datetime.into())
+            Some(datetime)
         } else if let Some(sign_time) = input.op_metadata.get("SignTime") {
-            Some(*sign_time.downcast_ref::<SystemTime>().ok_or_else(|| {
+            Some(*sign_time.downcast_ref::<DateTime<Utc>>().ok_or_else(|| {
                 ClientError::new(
                     "InvalidParameter",
                     "Invalid sign time in operation metadata",

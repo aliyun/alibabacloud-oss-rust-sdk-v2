@@ -174,6 +174,11 @@ async fn test_upload_part_copy() {
         .await
         .expect("upload_part_copy failed");
     assert_eq!(copied.status(), 200);
+    assert!(
+        copied.last_modified_time().is_some(),
+        "the <CopyPartResult><LastModified> element must parse: {:?}",
+        copied
+    );
     let etag = copied.etag().to_string();
 
     client

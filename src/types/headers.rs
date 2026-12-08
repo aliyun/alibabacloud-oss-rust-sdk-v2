@@ -2,7 +2,10 @@
 
 use std::collections::HashMap;
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+
+use crate::utils::parse_http_date;
 
 /// One stored header. The original name spelling is kept only when it differs
 /// from the lowercase map key.
@@ -108,6 +111,21 @@ impl Headers {
         self.get(name)
             .and_then(|v| v.parse().ok())
             .unwrap_or(default)
+    }
+
+    /// Gets a header value parsed as an HTTP-date (case-insensitive), returning
+    /// `None` when the header is absent or malformed.
+    ///
+    /// ```
+    /// # use alibabacloud_oss_sdk_rust_v2::Headers;
+    /// let mut headers = Headers::new();
+    /// headers.insert("Last-Modified", "Fri, 13 Nov 2015 14:47:53 GMT");
+    /// let time = headers.as_http_date("last-modified").unwrap();
+    /// assert_eq!(time.to_rfc3339(), "2015-11-13T14:47:53+00:00");
+    /// assert_eq!(headers.as_http_date("Expires"), None);
+    /// ```
+    pub fn as_http_date(&self, name: &str) -> Option<DateTime<Utc>> {
+        self.get(name).and_then(parse_http_date)
     }
 
     /// Returns true if a header with the given name exists (case-insensitive).
@@ -272,6 +290,20 @@ mod tests {
         assert_eq!(h.as_i64_or("x-oss-bad-number", -1), -1);
         assert_eq!(h.as_i32_or("x-oss-bad-number", 0), 0);
         assert!(h.as_bool_or("x-oss-bad-number", true));
+    }
+
+    #[test]
+    fn test_as_http_date_parses_the_header_forms() {
+        let mut h = Headers::new();
+        h.insert("Last-Modified", "Fri, 13 Nov 2015 14:47:53 GMT");
+        h.insert("x-oss-bad-date", "not-a-date");
+
+        let expected = DateTime::parse_from_rfc3339("2015-11-13T14:47:53Z")
+            .unwrap()
+            .into();
+        assert_eq!(h.as_http_date("last-modified"), Some(expected));
+        assert_eq!(h.as_http_date("x-oss-bad-date"), None);
+        assert_eq!(h.as_http_date("x-oss-missing"), None);
     }
 
     #[test]

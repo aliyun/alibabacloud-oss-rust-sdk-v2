@@ -1,4 +1,4 @@
-use std::time::SystemTime;
+use chrono::{DateTime, Utc};
 
 mod anonymous_provider;
 mod ecs_role_provider;
@@ -17,17 +17,21 @@ pub use self::process_provider::*;
 pub use self::static_provider::*;
 
 /// Represents the credentials.
+///
+/// The `Expiration` and `SecurityToken` keys are absent for long-term
+/// credentials, which is the shape both the process provider output and the
+/// metadata service use, so every field reads as its default when missing.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct Credentials {
     // TODO remove serde macro
-    #[serde(rename = "AccessKeyId")]
+    #[serde(rename = "AccessKeyId", default)]
     pub access_key_id: String,
-    #[serde(rename = "AccessKeySecret")]
+    #[serde(rename = "AccessKeySecret", default)]
     pub access_key_secret: String,
-    #[serde(rename = "SecurityToken")]
+    #[serde(rename = "SecurityToken", default)]
     pub security_token: String,
-    #[serde(rename = "Expiration")]
-    pub expires: Option<SystemTime>,
+    #[serde(rename = "Expiration", default)]
+    pub expires: Option<DateTime<Utc>>,
 }
 
 #[allow(clippy::derivable_impls)]
@@ -46,7 +50,7 @@ impl Credentials {
     /// Checks if the credentials have expired.
     pub fn expired(&self) -> bool {
         match self.expires {
-            Some(expire_time) => expire_time <= SystemTime::now(),
+            Some(expire_time) => expire_time <= Utc::now(),
             None => false,
         }
     }
@@ -59,7 +63,7 @@ impl Credentials {
 
 #[cfg(test)]
 mod tests_credentials {
-    use std::time::Duration;
+    use chrono::Duration;
 
     use super::*;
 
@@ -75,7 +79,7 @@ mod tests_credentials {
     #[test]
     fn test_expired_credentials() {
         let credentials = Credentials {
-            expires: Some(SystemTime::now() - Duration::new(3600, 0)),
+            expires: Some(Utc::now() - Duration::hours(1)),
             ..Default::default()
         };
 
@@ -85,7 +89,7 @@ mod tests_credentials {
     #[test]
     fn test_not_expired_credentials() {
         let credentials = Credentials {
-            expires: Some(SystemTime::now() + Duration::new(3600, 0)),
+            expires: Some(Utc::now() + Duration::hours(1)),
             ..Default::default()
         };
 
@@ -109,11 +113,35 @@ mod tests_credentials {
             access_key_id: "access_key_id".to_string(),
             access_key_secret: "access_key_secret".to_string(),
             security_token: "security_token".to_string(),
-            expires: Some(SystemTime::now() + Duration::new(3600, 0)),
+            expires: Some(Utc::now() + Duration::hours(1)),
         };
         let serialized_credentials = serde_json::to_string(&credentials).unwrap();
         let deserialized_credentials = serde_json::from_str(&serialized_credentials).unwrap();
         assert_eq!(credentials, deserialized_credentials);
+    }
+
+    /// The payloads the providers read carry only the keys that apply: long-term
+    /// output has neither token nor expiration, and a temporary one spells its
+    /// timestamp in RFC3339 with a `Z` offset.
+    #[test]
+    fn test_serde_credentials_reads_the_documented_shapes() {
+        let long_term: Credentials =
+            serde_json::from_str(r#"{"AccessKeyId":"ak","AccessKeySecret":"sk"}"#).unwrap();
+        assert_eq!(long_term.security_token, "");
+        assert_eq!(long_term.expires, None);
+        assert!(long_term.has_keys());
+
+        let temporary: Credentials = serde_json::from_str(
+            r#"{"AccessKeyId":"ak","AccessKeySecret":"sk","SecurityToken":"token",
+                "Expiration":"2023-12-29T07:45:02Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(temporary.security_token, "token");
+        assert_eq!(
+            temporary.expires,
+            DateTime::from_timestamp(1703835902, 0),
+            "Expiration 2023-12-29T07:45:02Z"
+        );
     }
 }
 

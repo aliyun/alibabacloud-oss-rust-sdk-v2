@@ -29,6 +29,7 @@ async fn test_get_object_meta() {
     assert_eq!(result.content_length(), content.len() as i64);
     assert_eq!(result.etag(), put.etag());
     assert!(!result.last_modified().is_empty());
+    assert!(result.last_modified_time().is_some());
 
     client
         .delete_object(&DeleteObjectRequest {

@@ -1,13 +1,15 @@
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use base64::{self, Engine};
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use hmac::{Hmac, Mac};
 use sha1::Sha1;
 
 use super::{Signer, SigningContext};
 use crate::transport::RequestMessage;
-use crate::utils::{set_url_query, upsert_url_query_pair, url_decode, url_query_pairs};
+use crate::utils::{
+    format_http_date, set_url_query, upsert_url_query_pair, url_decode, url_query_pairs,
+};
 use crate::ClientError;
 
 /// Query parameters that are part of a V1 signature.
@@ -178,15 +180,14 @@ impl SignerV1 {
             .ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
         if ctx.time.is_none() {
-            ctx.time = Some(SystemTime::now() + ctx.clock_offset);
+            ctx.time = Some(Utc::now() + ctx.clock_offset);
         }
-        let datetime: DateTime<Utc> = DateTime::from(
-            ctx.time
-                .ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?,
-        );
+        let datetime = ctx
+            .time
+            .ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?;
         // The service only accepts the GMT form of an RFC 1123 date, and the
         // value is signed as it is sent.
-        let datetime_string = datetime.format("%a, %d %b %Y %H:%M:%S GMT").to_string();
+        let datetime_string = format_http_date(&datetime);
 
         let string_to_sign = self.calc_string_to_sign(datetime_string.as_str(), ctx, request);
         ctx.string_to_sign.clone_from(&string_to_sign);
@@ -226,14 +227,13 @@ impl SignerV1 {
             .ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
         if ctx.time.is_none() {
-            ctx.time = Some(SystemTime::now() + Duration::from_secs(15 * 60));
+            ctx.time = Some(Utc::now() + Duration::from_secs(15 * 60));
         }
         let datetime = format!(
             "{}",
             ctx.time
                 .ok_or_else(|| ClientError::new("InvalidParameter", "Time is None"))?
-                .duration_since(SystemTime::UNIX_EPOCH)?
-                .as_secs()
+                .timestamp()
         );
 
         // The escaped pairs the URL already carries, plus the security token;
@@ -322,6 +322,8 @@ impl Signer for SignerV1 {
 
 #[cfg(test)]
 mod tests {
+    use chrono::DateTime;
+
     use http::Method;
     use url::Url;
 
@@ -366,7 +368,7 @@ mod tests {
             .unwrap();
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
-        let sign_time: SystemTime = sign_datetime.into();
+        let sign_time: DateTime<Utc> = sign_datetime.into();
         let mut sign_ctx = SigningContext {
             bucket: Some("examplebucket".into()),
             key: Some("nelson".into()),
@@ -416,7 +418,7 @@ mod tests {
             .unwrap();
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
-        let sign_time: SystemTime = sign_datetime.into();
+        let sign_time: DateTime<Utc> = sign_datetime.into();
         let mut sign_ctx = SigningContext {
             bucket: Some("examplebucket".into()),
             key: Some("nelson".into()),
@@ -453,7 +455,7 @@ mod tests {
             .unwrap();
 
         let sign_datetime = DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT").unwrap();
-        let sign_time: SystemTime = sign_datetime.into();
+        let sign_time: DateTime<Utc> = sign_datetime.into();
         let sign_ctx = &mut SigningContext {
             bucket: Some("examplebucket".into()),
             credentials: cred.into(),
@@ -484,7 +486,7 @@ mod tests {
         );
 
         let sign_datetime = DateTime::parse_from_rfc2822("Sun, 12 Nov 2023 16:43:40 GMT").unwrap();
-        let sign_time: SystemTime = sign_datetime.into();
+        let sign_time: DateTime<Utc> = sign_datetime.into();
         let sign_ctx = &mut SigningContext {
             bucket: Some("bucket".into()),
             key: Some("key".into()),
@@ -539,7 +541,7 @@ mod tests {
         );
 
         let sign_datetime = DateTime::parse_from_rfc2822("Sun, 12 Nov 2023 16:56:44 GMT").unwrap();
-        let sign_time: SystemTime = sign_datetime.into();
+        let sign_time: DateTime<Utc> = sign_datetime.into();
         let sign_ctx = &mut SigningContext {
             bucket: Some("bucket".into()),
             key: Some("key+123".into()),

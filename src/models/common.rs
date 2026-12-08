@@ -98,18 +98,9 @@ impl FromWire for bool {
     }
 }
 
-impl ToWire for chrono::DateTime<chrono::Utc> {
-    #[inline]
-    fn to_wire(&self) -> String {
-        // Preserve the prototype's Display rendering for condition headers.
-        self.to_string()
-    }
-}
-impl FromWire for chrono::DateTime<chrono::Utc> {
-    #[inline]
-    fn from_wire(value: &str) -> Option<Self> {
-        chrono::DateTime::parse_from_rfc3339(value)
-            .ok()
-            .map(|dt| dt.with_timezone(&chrono::Utc))
-    }
-}
+// Deliberately no `ToWire`/`FromWire` impl for `chrono::DateTime`: the wire form
+// of a timestamp depends on where it travels. Condition headers use RFC1123 GMT
+// (`Fri, 13 Nov 2015 14:47:53 GMT`) and XML body elements use RFC3339
+// (`2015-11-13T14:47:53.000Z`), so request-side fields are carried as `String`
+// and response-side fields go through the dedicated converters in
+// [`crate::utils`]. A single lossy default would silently emit the wrong format.

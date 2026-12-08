@@ -1,6 +1,7 @@
 //! Multipart upload operations.
 
 use super::RequestCommon;
+use crate::utils::option_time_rfc3339_serde;
 use crate::{ByteContent, Headers};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -308,9 +309,11 @@ pub struct UploadPartCopyRequest {
     /// Copy condition: only copy if the source object's ETag does not match this value.
     pub copy_source_if_none_match: Option<String>,
     /// Copy condition: only copy if the source object has not been modified since this time.
-    pub copy_source_if_unmodified_since: Option<DateTime<Utc>>,
+    /// The time must be in GMT. Example: Fri, 13 Nov 2015 14:47:53 GMT.
+    pub copy_source_if_unmodified_since: Option<String>,
     /// Copy condition: only copy if the source object has been modified since this time.
-    pub copy_source_if_modified_since: Option<DateTime<Utc>>,
+    /// The time must be in GMT. Example: Fri, 13 Nov 2015 14:47:53 GMT.
+    pub copy_source_if_modified_since: Option<String>,
     /// The name of the source bucket. When empty, the destination `bucket` is
     /// used as the source bucket.
     pub source_bucket: Option<String>,
@@ -372,9 +375,10 @@ impl UploadPartCopyRequest {
 /// values through [`UploadPartCopyResult`].
 #[derive(Debug, Default, Deserialize)]
 pub struct UploadPartCopyResultXml {
-    /// The time when the part was last modified.
-    #[serde(rename = "LastModified")]
-    pub last_modified: Option<String>,
+    /// The time when the part was last modified, read from the RFC3339
+    /// `<LastModified>` element.
+    #[serde(rename = "LastModified", with = "option_time_rfc3339_serde", default)]
+    pub last_modified: Option<DateTime<Utc>>,
 
     /// The ETag of the uploaded part.
     #[serde(rename = "ETag")]
@@ -413,13 +417,11 @@ impl UploadPartCopyResult {
 
     /// The time when the part was last modified.
     ///
-    /// Returns "" when the server did not return this value.
+    /// Returns `None` when the `<LastModified>` element is absent or is not a
+    /// readable time.
     #[inline]
-    pub fn last_modified(&self) -> &str {
-        self.xml_body
-            .as_ref()
-            .and_then(|x| x.last_modified.as_deref())
-            .unwrap_or("")
+    pub fn last_modified_time(&self) -> Option<DateTime<Utc>> {
+        self.xml_body.as_ref().and_then(|x| x.last_modified)
     }
 
     /// The ETag of the uploaded part.
@@ -671,10 +673,11 @@ pub struct Part {
     /// The time when the part was uploaded.
     #[serde(
         rename = "LastModified",
+        with = "option_time_rfc3339_serde",
         default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub last_modified: Option<String>,
+    pub last_modified: Option<DateTime<Utc>>,
 
     // quick-xml already escapes text content; pre-escaping here would
     // double-escape quotes and the service would reject the part.

@@ -1,6 +1,6 @@
+use chrono::{DateTime, Utc};
 use std::error::Error;
 use std::fmt;
-use std::time::SystemTime;
 
 use serde::Deserialize;
 
@@ -28,8 +28,10 @@ pub struct ServiceError {
     #[serde(skip)]
     pub snapshot: Vec<u8>,
 
+    /// The value of the response `Date` header, or the local time when
+    /// the response carried no parseable one.
     #[serde(skip)]
-    pub timestamp: Option<SystemTime>,
+    pub timestamp: Option<DateTime<Utc>>,
 
     #[serde(skip)]
     pub request_target: String,

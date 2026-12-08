@@ -469,6 +469,7 @@ mod tests {
     use super::*;
     use crate::models::{Delete, ObjectIdentifier};
     use bytes::Bytes;
+    use chrono::DateTime;
     use futures_util::StreamExt;
     use std::collections::HashMap;
 
@@ -837,6 +838,10 @@ mod tests {
         assert_eq!(result.content_type(), "text/plain");
         assert_eq!(result.etag(), "\"etag\"");
         assert_eq!(result.last_modified(), "Fri, 13 Nov 2015 14:47:53 GMT");
+        assert_eq!(
+            result.last_modified_time(),
+            DateTime::from_timestamp(1447426073, 0)
+        );
         assert_eq!(result.storage_class(), "Standard");
         assert_eq!(result.content_md5(), "md5");
         assert_eq!(result.server_side_encryption(), "AES256");
@@ -934,6 +939,10 @@ mod tests {
         assert_eq!(result.content_type(), "text/plain");
         assert_eq!(result.etag(), "\"etag\"");
         assert_eq!(result.last_modified(), "Fri, 13 Nov 2015 14:47:53 GMT");
+        assert_eq!(
+            result.last_modified_time(),
+            DateTime::from_timestamp(1447426073, 0)
+        );
         assert_eq!(result.storage_class(), "Standard");
         assert_eq!(result.content_md5(), "md5");
         assert_eq!(result.server_side_encryption(), "AES256");
@@ -1076,20 +1085,24 @@ mod tests {
     async fn to_copy_object_xml_body_overrides_headers() {
         let mut output = output_with_headers([
             ("ETag", "\"header-etag\""),
-            ("LastModified", "header-time"),
+            ("LastModified", "Fri, 13 Nov 2015 14:47:53 GMT"),
             ("x-oss-version-id", "version-1"),
             ("x-oss-copy-source-version-id", "source-version-1"),
             ("x-oss-hash-crc64ecma", "1234567890"),
         ]);
         output.body = Some(Box::pin(futures_util::stream::once(async {
             Ok(Bytes::from_static(
-                b"<CopyObjectResult><ETag>\"xml-etag\"</ETag><LastModified>xml-time</LastModified></CopyObjectResult>",
+                b"<CopyObjectResult><ETag>\"xml-etag\"</ETag><LastModified>2024-01-02T03:04:05.000Z</LastModified></CopyObjectResult>",
             ))
         })));
 
         let result = to_copy_object(output).await.unwrap();
         assert_eq!(result.etag(), "\"xml-etag\"");
-        assert_eq!(result.last_modified(), "xml-time");
+        assert_eq!(
+            result.last_modified_time(),
+            DateTime::from_timestamp(1704164645, 0),
+            "the XML element must win over the header"
+        );
         assert_eq!(result.version_id(), "version-1");
         assert_eq!(result.copy_source_version_id(), "source-version-1");
         assert_eq!(result.hash_crc64(), "1234567890");
@@ -1097,11 +1110,18 @@ mod tests {
 
     #[tokio::test]
     async fn to_copy_object_empty_body_keeps_headers() {
-        let output = output_with_headers([("ETag", "\"header-etag\"")]);
+        let output = output_with_headers([
+            ("ETag", "\"header-etag\""),
+            ("LastModified", "Fri, 13 Nov 2015 14:47:53 GMT"),
+        ]);
 
         let result = to_copy_object(output).await.unwrap();
         assert_eq!(result.etag(), "\"header-etag\"");
-        assert_eq!(result.last_modified(), "");
+        assert_eq!(
+            result.last_modified_time(),
+            DateTime::from_timestamp(1447426073, 0),
+            "the header is an HTTP-date, not an RFC3339 element"
+        );
     }
 
     // Lazy getters must return defaults when no XML body / headers were set.
@@ -1109,7 +1129,7 @@ mod tests {
     fn copy_object_result_getters_default_without_body() {
         let result = CopyObjectResult::default();
         assert_eq!(result.etag(), "");
-        assert_eq!(result.last_modified(), "");
+        assert_eq!(result.last_modified_time(), None);
         assert_eq!(result.version_id(), "");
         assert_eq!(result.copy_source_version_id(), "");
         assert_eq!(result.hash_crc64(), "");
@@ -1243,10 +1263,14 @@ mod tests {
         let result = to_get_object_meta(output).unwrap();
         assert_eq!(result.content_length(), 1024);
         assert_eq!(result.etag(), "\"etag\"");
-        assert_eq!(result.x_oss_transition_time(), "transition");
-        assert_eq!(result.x_oss_last_access_time(), "access");
+        assert_eq!(result.transition_time(), "transition");
+        assert_eq!(result.last_access_time(), "access");
         assert_eq!(result.last_modified(), "Fri, 13 Nov 2015 14:47:53 GMT");
-        assert_eq!(result.x_oss_sealed_time(), "sealed");
+        assert_eq!(
+            result.last_modified_time(),
+            DateTime::from_timestamp(1447426073, 0)
+        );
+        assert_eq!(result.sealed_time(), "sealed");
         assert_eq!(result.version_id(), "version-1");
     }
 

@@ -1,5 +1,7 @@
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
+
+use chrono::Utc;
 
 use tokio::sync::RwLock;
 
@@ -75,7 +77,8 @@ impl CredentialsFetcherProvider {
     ///
     /// ```
     /// # use std::sync::Arc;
-    /// # use std::time::{Duration, SystemTime};
+    /// # use std::time::Duration;
+    /// # use chrono::Utc;
     /// #
     /// # use alibabacloud_oss_sdk_rust_v2::credential::{
     /// #     Credentials, CredentialsFetcher, CredentialsFetcherProvider, CredentialsProvider,
@@ -91,7 +94,7 @@ impl CredentialsFetcherProvider {
     ///         Ok(Credentials {
     ///             access_key_id: "mock_access_key".to_string(),
     ///             access_key_secret: "mock_secret_key".to_string(),
-    ///             expires: Some(SystemTime::now() + Duration::from_secs(3600)),
+    ///             expires: Some(Utc::now() + chrono::Duration::hours(1)),
     ///             ..Default::default()
     ///         })
     ///     }
@@ -147,7 +150,7 @@ impl CredentialsFetcherProvider {
 
         if let Some(expires) = credentials.expires {
             // Expires has been set
-            if let Ok(time_left) = expires.duration_since(SystemTime::now()) {
+            if let Ok(time_left) = (expires - Utc::now()).to_std() {
                 if time_left > self.refresh_duration {
                     // Make sure the expiry window is not longer than the refresh duration
                     expiry_window =
@@ -188,7 +191,7 @@ impl CredentialsFetcherProvider {
     ///   expiration.
     async fn is_expired(&self, fetcher_credentials: &FetcherCredentials) -> bool {
         if let Some(expiration) = fetcher_credentials.credentials.expires {
-            return SystemTime::now() >= expiration;
+            return Utc::now() >= expiration;
         }
         // No expiration time
         false
@@ -204,7 +207,11 @@ impl CredentialsFetcherProvider {
     ///   expiration.
     async fn is_soon_expire(&self, fetcher_credentials: &FetcherCredentials) -> bool {
         if let Some(expiration) = fetcher_credentials.credentials.expires {
-            return SystemTime::now() + fetcher_credentials.expiry_window >= expiration;
+            return (expiration - Utc::now())
+                .to_std()
+                .map_or(true, |time_left| {
+                    time_left <= fetcher_credentials.expiry_window
+                });
         }
         // No expiration time
         false
@@ -222,7 +229,8 @@ impl CredentialsProvider for CredentialsFetcherProvider {
     ///
     /// ```
     /// # use std::sync::Arc;
-    /// # use std::time::{Duration, SystemTime};
+    /// # use std::time::Duration;
+    /// # use chrono::Utc;
     /// #
     /// # use alibabacloud_oss_sdk_rust_v2::credential::{
     /// #     Credentials, CredentialsFetcher, CredentialsFetcherProvider, CredentialsProvider,
@@ -238,7 +246,7 @@ impl CredentialsProvider for CredentialsFetcherProvider {
     ///         Ok(Credentials {
     ///             access_key_id: "mock_access_key".to_string(),
     ///             access_key_secret: "mock_secret_key".to_string(),
-    ///             expires: Some(SystemTime::now() + Duration::from_secs(3600)),
+    ///             expires: Some(Utc::now() + chrono::Duration::hours(1)),
     ///             ..Default::default()
     ///         })
     ///     }
@@ -304,7 +312,7 @@ mod tests {
             Ok(Credentials {
                 access_key_id: "mock_access_key".to_string(),
                 access_key_secret: "mock_secret_key".to_string(),
-                expires: Some(SystemTime::now() + Duration::from_secs(3600)),
+                expires: Some(Utc::now() + chrono::Duration::hours(1)),
                 ..Default::default()
             })
         }
@@ -341,7 +349,7 @@ mod tests {
             .update_credentials(Credentials {
                 access_key_id: "new_access_key".to_string(),
                 access_key_secret: "new_secret_key".to_string(),
-                expires: Some(SystemTime::now() + Duration::from_secs(3600)),
+                expires: Some(Utc::now() + chrono::Duration::hours(1)),
                 ..Default::default()
             })
             .await;
@@ -368,7 +376,7 @@ mod tests {
             .update_credentials(Credentials {
                 access_key_id: "new_access_key".to_string(),
                 access_key_secret: "new_secret_key".to_string(),
-                expires: Some(SystemTime::now() + Duration::from_secs(3600)),
+                expires: Some(Utc::now() + chrono::Duration::hours(1)),
                 ..Default::default()
             })
             .await;
@@ -388,7 +396,7 @@ mod tests {
 
         provider
             .update_credentials(Credentials {
-                expires: Some(SystemTime::now() + init_expiry_window),
+                expires: Some(Utc::now() + init_expiry_window),
                 ..Default::default()
             })
             .await;
@@ -420,7 +428,7 @@ mod tests {
         let provider = CredentialsFetcherProvider::new(Arc::new(fetcher), |_| {});
 
         let credentials = Credentials {
-            expires: Some(SystemTime::now() - Duration::from_secs(3600)),
+            expires: Some(Utc::now() - Duration::from_secs(3600)),
             ..Default::default()
         };
 
@@ -438,7 +446,7 @@ mod tests {
         let provider = CredentialsFetcherProvider::new(Arc::new(fetcher), |_| {});
 
         let credentials = Credentials {
-            expires: Some(SystemTime::now() + Duration::from_secs(100)),
+            expires: Some(Utc::now() + Duration::from_secs(100)),
             ..Default::default()
         };
 

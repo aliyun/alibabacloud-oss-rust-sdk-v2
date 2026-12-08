@@ -4,10 +4,10 @@ use super::RequestCommon;
 use crate::models::Owner;
 use crate::utils::option_time_rfc3339_serde;
 use crate::{BodyStream, ByteContent, Headers};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 // ===== Shared object shapes =====
 
@@ -35,9 +35,10 @@ pub struct ObjectProperties {
     #[serde(
         rename = "LastModified",
         with = "option_time_rfc3339_serde",
+        default,
         skip_serializing_if = "Option::is_none"
     )]
-    pub last_modified: Option<SystemTime>,
+    pub last_modified: Option<DateTime<Utc>>,
 
     /// The storage class of the object.
     #[serde(rename = "StorageClass", skip_serializing_if = "Option::is_none")]
@@ -53,8 +54,13 @@ pub struct ObjectProperties {
 
     /// The time when the storage class of the object is converted to Cold
     /// Archive or Deep Cold Archive based on lifecycle rules.
-    #[serde(rename = "TransitionTime", skip_serializing_if = "Option::is_none")]
-    pub transition_time: Option<String>,
+    #[serde(
+        rename = "TransitionTime",
+        with = "option_time_rfc3339_serde",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub transition_time: Option<DateTime<Utc>>,
 }
 
 // ===== put_object =====
@@ -390,6 +396,15 @@ impl GetObjectResult {
         self.headers.get("Last-Modified").unwrap_or("")
     }
 
+    /// The time when the object was last modified, as a timestamp instead of
+    /// the raw header text.
+    ///
+    /// Returns `None` when the header is absent or is not an HTTP-date.
+    #[inline]
+    pub fn last_modified_time(&self) -> Option<DateTime<Utc>> {
+        self.headers.as_http_date("Last-Modified")
+    }
+
     /// The storage class of the object.
     ///
     /// Returns "" when the server did not return this value.
@@ -674,6 +689,15 @@ impl HeadObjectResult {
         self.headers.get("Last-Modified").unwrap_or("")
     }
 
+    /// The time when the object was last modified, as a timestamp instead of
+    /// the raw header text.
+    ///
+    /// Returns `None` when the header is absent or is not an HTTP-date.
+    #[inline]
+    pub fn last_modified_time(&self) -> Option<DateTime<Utc>> {
+        self.headers.as_http_date("Last-Modified")
+    }
+
     /// The storage class of the object.
     ///
     /// Returns "" when the server did not return this value.
@@ -815,6 +839,8 @@ impl HeadObjectResult {
     /// The time when the object was sealed.
     ///
     /// Returns "" when the server did not return this value.
+    ///
+    /// Read it as a timestamp with [`Headers::as_http_date`].
     #[inline]
     pub fn sealed_time(&self) -> &str {
         self.headers.get("x-oss-sealed-time").unwrap_or("")
@@ -823,6 +849,8 @@ impl HeadObjectResult {
     /// The time when the object was transitioned.
     ///
     /// Returns "" when the server did not return this value.
+    ///
+    /// Read it as a timestamp with [`Headers::as_http_date`].
     #[inline]
     pub fn transition_time(&self) -> &str {
         self.headers.get("x-oss-transition-time").unwrap_or("")
@@ -831,6 +859,8 @@ impl HeadObjectResult {
     /// The last access time of the object.
     ///
     /// Returns "" when the server did not return this value.
+    ///
+    /// Read it as a timestamp with [`Headers::as_http_date`].
     #[inline]
     pub fn last_access_time(&self) -> &str {
         self.headers.get("x-oss-last-access-time").unwrap_or("")
@@ -1027,9 +1057,10 @@ impl CopyObjectRequest {
 
 /// The result for the CopyObject operation.
 ///
-/// Values are evaluated lazily: `etag`/`last_modified` prefer the parsed XML
-/// body and fall back to the response headers; the remaining getters read the
-/// headers directly. Every getter returns a default when the value is absent.
+/// Values are evaluated lazily: `etag`/`last_modified_time` prefer the parsed
+/// XML body and fall back to the response headers; the remaining getters read
+/// the headers directly. Every getter returns a default when the value is
+/// absent.
 #[derive(Debug, Default)]
 pub struct CopyObjectResult {
     /// The parsed `<CopyObjectResult>` XML body, or `None` when the response
@@ -1067,14 +1098,15 @@ impl CopyObjectResult {
 
     /// The last modified time of the copied object.
     ///
-    /// Prefers the XML body value, falls back to the `LastModified` header.
-    /// Returns "" when the server did not return this value.
+    /// Prefers the `<LastModified>` element of the XML body, falls back to the
+    /// `LastModified` header. Returns `None` when the value is absent or is not
+    /// a readable time.
     #[inline]
-    pub fn last_modified(&self) -> &str {
+    pub fn last_modified_time(&self) -> Option<DateTime<Utc>> {
         self.xml_body
             .as_ref()
-            .and_then(|x| x.last_modified.as_deref())
-            .unwrap_or_else(|| self.headers.get("LastModified").unwrap_or(""))
+            .and_then(|x| x.last_modified)
+            .or_else(|| self.headers.as_http_date("LastModified"))
     }
 
     /// The version ID of the copied object.
@@ -1115,9 +1147,15 @@ pub struct CopyObjectResultXml {
     #[serde(rename = "ETag", skip_serializing_if = "Option::is_none")]
     pub etag: Option<String>,
 
-    /// The time when the destination object was last modified.
-    #[serde(rename = "LastModified", skip_serializing_if = "Option::is_none")]
-    pub last_modified: Option<String>,
+    /// The time when the destination object was last modified, read from the
+    /// RFC3339 `<LastModified>` element.
+    #[serde(
+        rename = "LastModified",
+        with = "option_time_rfc3339_serde",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_modified: Option<DateTime<Utc>>,
 }
 
 // ===== delete_multiple_objects =====
@@ -1373,16 +1411,20 @@ impl GetObjectMetaResult {
     /// The time when the object was transitioned.
     ///
     /// Returns "" when the server did not return this value.
+    ///
+    /// Read it as a timestamp with [`Headers::as_http_date`].
     #[inline]
-    pub fn x_oss_transition_time(&self) -> &str {
+    pub fn transition_time(&self) -> &str {
         self.headers.get("x-oss-transition-time").unwrap_or("")
     }
 
     /// The last access time of the object.
     ///
     /// Returns "" when the server did not return this value.
+    ///
+    /// Read it as a timestamp with [`Headers::as_http_date`].
     #[inline]
-    pub fn x_oss_last_access_time(&self) -> &str {
+    pub fn last_access_time(&self) -> &str {
         self.headers.get("x-oss-last-access-time").unwrap_or("")
     }
 
@@ -1394,11 +1436,22 @@ impl GetObjectMetaResult {
         self.headers.get("Last-Modified").unwrap_or("")
     }
 
+    /// The time when the object was last modified, as a timestamp instead of
+    /// the raw header text.
+    ///
+    /// Returns `None` when the header is absent or is not an HTTP-date.
+    #[inline]
+    pub fn last_modified_time(&self) -> Option<DateTime<Utc>> {
+        self.headers.as_http_date("Last-Modified")
+    }
+
     /// The time when the object was sealed.
     ///
     /// Returns "" when the server did not return this value.
+    ///
+    /// Read it as a timestamp with [`Headers::as_http_date`].
     #[inline]
-    pub fn x_oss_sealed_time(&self) -> &str {
+    pub fn sealed_time(&self) -> &str {
         self.headers.get("x-oss-sealed-time").unwrap_or("")
     }
 

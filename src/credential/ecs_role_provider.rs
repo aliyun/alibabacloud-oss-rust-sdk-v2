@@ -1,5 +1,7 @@
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
 
 use reqwest::ClientBuilder;
 use serde::{Deserialize, Serialize};
@@ -8,13 +10,17 @@ use tokio::time::sleep;
 use crate::credential::{
     new_credentials_fetcher_provider, Credentials, CredentialsFetcher, CredentialsProvider,
 };
-use crate::utils::option_time_rfc3339_serde;
 
 const ECS_RAM_CRED_URL: &str = "http://100.100.100.200/latest/meta-data/ram/security-credentials/";
 
 /// Represents the credentials obtained from an ECS role.
+///
+/// The body documented by the metadata service carries `AccessKeyId`,
+/// `AccessKeySecret`, `SecurityToken`, `Expiration`, `LastUpdated` and `Code`,
+/// with the timestamps in RFC3339 (`2024-11-08T09:44:50Z`). A rejected role is
+/// reported through `Code` instead of an HTTP error, and the remaining values
+/// are then either absent or empty, so both spellings read as `None`.
 #[derive(Debug, Deserialize, Serialize, PartialEq, Eq, Clone)]
-/// Represents the credentials obtained from an ECS role.
 pub struct EcsRoleCredentials {
     /// The access key ID associated with the ECS role.
     #[serde(rename = "AccessKeyId")]
@@ -22,21 +28,60 @@ pub struct EcsRoleCredentials {
     /// The access key secret associated with the ECS role.
     #[serde(rename = "AccessKeySecret")]
     pub access_key_secret: Option<String>,
-    /// The expiration time of the ECS role credentials.
-    #[serde(rename = "Expiration", with = "option_time_rfc3339_serde")]
-    pub expiration: Option<SystemTime>,
+    /// The expiration time of the ECS role credentials, in RFC3339 form.
+    #[serde(
+        rename = "Expiration",
+        default,
+        deserialize_with = "empty_time_rfc3339_serde::deserialize"
+    )]
+    pub expiration: Option<DateTime<Utc>>,
     /// The security token associated with the ECS role.
     #[serde(rename = "SecurityToken")]
     pub security_token: Option<String>,
-    /// The last updated time of the ECS role credentials.
-    #[serde(rename = "LastUpdated", with = "option_time_rfc3339_serde")]
-    pub last_updated: Option<SystemTime>,
+    /// The last updated time of the ECS role credentials, in RFC3339 form.
+    #[serde(
+        rename = "LastUpdated",
+        default,
+        deserialize_with = "empty_time_rfc3339_serde::deserialize"
+    )]
+    pub last_updated: Option<DateTime<Utc>>,
     /// The code associated with the ECS role credentials.
     #[serde(rename = "Code")]
     pub code: Option<String>,
 }
 
+/// Reads an RFC3339 timestamp that may be absent or rendered as `""`.
+///
+/// Both spellings mean "not present" here, so a rejected role reaches the
+/// `Code` check instead of failing as malformed JSON. A value that is present
+/// but unparseable is still an error, reported with the offending text.
+mod empty_time_rfc3339_serde {
+    use serde::{de, Deserialize, Deserializer};
+
+    use super::*;
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<DateTime<Utc>>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let value = Option::<String>::deserialize(deserializer)?;
+        match value.as_deref() {
+            None | Some("") => Ok(None),
+            Some(value) => DateTime::parse_from_rfc3339(value)
+                .map(|time| Some(time.into()))
+                .map_err(|err| {
+                    de::Error::custom(format!("failed to parse timestamp '{}': {}", value, err))
+                }),
+        }
+    }
+}
+
 /// Represents a provider for ECS role credentials.
+///
+/// Requests go to the metadata service in its plain mode, without the
+/// `X-aliyun-ecs-metadata-token` that the hardened mode requires. An instance
+/// configured for hardened-mode-only metadata answers every request with
+/// `403 Forbidden`, which this provider reports as a fetch error.
 #[derive(Debug)]
 pub struct EcsRoleCredentialsProvider {
     /// The RAM credential URL.
@@ -242,6 +287,13 @@ impl EcsRoleCredentialsProvider {
         let url = url.join(role)?;
 
         let response = self.http_get(url.as_str()).await?;
+        if response.status() != reqwest::StatusCode::OK {
+            return Err(format!(
+                "failed to fetch ecs role credentials, resp.StatusCode: {:?}",
+                response.status()
+            )
+            .into());
+        }
         let body = response.text().await?;
         let ecs_cred: EcsRoleCredentials = serde_json::from_str(&body)?;
 
@@ -251,7 +303,17 @@ impl EcsRoleCredentialsProvider {
             }
         }
 
-        if ecs_cred.access_key_id.is_none() || ecs_cred.access_key_secret.is_none() {
+        if ecs_cred
+            .access_key_id
+            .as_deref()
+            .unwrap_or_default()
+            .is_empty()
+            || ecs_cred
+                .access_key_secret
+                .as_deref()
+                .unwrap_or_default()
+                .is_empty()
+        {
             return Err(format!(
                 "AccessKeyId or AccessKeySecret is empty, response body is '{}'",
                 body
@@ -307,10 +369,33 @@ mod tests {
 
     const BASE_ROUTE: &str = "/latest/meta-data/ram/security-credentials/";
 
-    async fn mock_server(
-        role: &str,
-        ecs_credentials: Option<EcsRoleCredentials>,
-    ) -> mockito::ServerGuard {
+    /// The body the ECS metadata service returns for
+    /// `ram/security-credentials/[role-name]`, copied from the instance
+    /// metadata documentation (and matching the payload the Go SDK mocks).
+    /// Both timestamps are UTC with second precision: no fractional part and no
+    /// numeric offset, so they must parse as written.
+    const DOCUMENTED_CREDENTIALS: &str = r#"{
+        "AccessKeyId": "STS.exampleAccessKeyId",
+        "AccessKeySecret": "exampleAccessKeySecret",
+        "Expiration": "2024-11-08T09:44:50Z",
+        "SecurityToken": "exampleSecurityToken",
+        "LastUpdated": "2024-11-08T03:44:50Z",
+        "Code": "Success"
+    }"#;
+
+    /// The same keys after the role was rejected: the service signals through
+    /// `Code` and empties the values, which the documentation does not spell out
+    /// beyond that, so both empty and absent are read as "not present".
+    const REJECTED_CREDENTIALS: &str = r#"{
+        "AccessKeyId": "",
+        "AccessKeySecret": "",
+        "Expiration": "",
+        "SecurityToken": "",
+        "LastUpdated": "",
+        "Code": "Failure"
+    }"#;
+
+    async fn mock_server(role: &str, body: Option<&str>) -> mockito::ServerGuard {
         let mut server = mockito::Server::new_async().await;
 
         let normalize_route = |route: &str| {
@@ -335,7 +420,7 @@ mod tests {
             .create_async()
             .await;
 
-        if let Some(ecs_credentials) = ecs_credentials {
+        if let Some(body) = body {
             server
                 .mock(
                     "GET",
@@ -345,7 +430,7 @@ mod tests {
                     )),
                 )
                 .with_status(http::StatusCode::OK.as_u16().into())
-                .with_body(serde_json::to_string(&ecs_credentials).unwrap())
+                .with_body(body)
                 .create_async()
                 .await;
         }
@@ -353,78 +438,147 @@ mod tests {
         server
     }
 
+    /// A provider aimed at `server` instead of the link-local metadata address.
+    fn provider_for(server: &mockito::ServerGuard) -> EcsRoleCredentialsProvider {
+        let mut provider =
+            EcsRoleCredentialsProvider::new_without_refresh(&EcsRoleCredentialsProviderOptions {
+                ram_role: String::new(),
+                ..Default::default()
+            });
+        provider.ram_cred_url = format!("{}{}", server.url(), BASE_ROUTE);
+        provider
+    }
+
+    // The wire shape is fixed by the service, so it is checked against the
+    // documented body rather than against this crate's own serializer.
+    #[test]
+    fn test_ecs_role_credentials_parse_the_documented_payload() {
+        let credentials: EcsRoleCredentials =
+            serde_json::from_str(DOCUMENTED_CREDENTIALS).expect("the documented body must parse");
+
+        assert_eq!(
+            credentials.access_key_id.as_deref(),
+            Some("STS.exampleAccessKeyId")
+        );
+        assert_eq!(
+            credentials.access_key_secret.as_deref(),
+            Some("exampleAccessKeySecret")
+        );
+        assert_eq!(
+            credentials.security_token.as_deref(),
+            Some("exampleSecurityToken")
+        );
+        assert_eq!(
+            credentials.expiration,
+            DateTime::from_timestamp(1731059090, 0),
+            "Expiration 2024-11-08T09:44:50Z"
+        );
+        assert_eq!(
+            credentials.last_updated,
+            DateTime::from_timestamp(1731037490, 0),
+            "LastUpdated 2024-11-08T03:44:50Z"
+        );
+        assert_eq!(credentials.code.as_deref(), Some("Success"));
+
+        // The rejected-role body keeps the same keys with empty values, which
+        // must read as absent rather than as a malformed timestamp.
+        let rejected: EcsRoleCredentials = serde_json::from_str(REJECTED_CREDENTIALS)
+            .expect("the documented failure body must parse");
+        assert_eq!(rejected.expiration, None);
+        assert_eq!(rejected.last_updated, None);
+        assert_eq!(rejected.code.as_deref(), Some("Failure"));
+    }
+
     #[tokio::test]
     async fn test_get_role() {
         let role_name = "role_name";
         let mock_server = mock_server(role_name, None).await;
 
-        let response = EcsRoleCredentialsProvider::new_without_refresh(
-            &EcsRoleCredentialsProviderOptions::default(),
-        )
-        .http_get(format!("{}/{}", mock_server.url(), BASE_ROUTE).as_str())
-        .await
-        .ok()
-        .unwrap();
+        let response = provider_for(&mock_server)
+            .http_get(&format!("{}{}", mock_server.url(), BASE_ROUTE))
+            .await
+            .ok()
+            .unwrap();
 
         assert_eq!(response.status(), reqwest::StatusCode::OK);
         assert_eq!(response.text().await.unwrap(), role_name)
     }
 
+    /// The whole path against the documented response: role name from the base
+    /// route, credentials from `<base>/<role>`, handed over as `Credentials`.
     #[tokio::test]
-    async fn test_get_credentials() {
+    async fn test_get_credentials_reads_the_documented_response() {
         let role_name = "role_name";
-        let ecs_credentials = EcsRoleCredentials {
-            access_key_id: Some("access_key_id".to_string()),
-            access_key_secret: Some("access_key_secret".to_string()),
-            security_token: Some("security_token".to_string()),
-            expiration: Some(SystemTime::now() + Duration::new(3600, 0)),
-            last_updated: Some(SystemTime::now()),
-            code: Some("Success".to_string()),
-        };
-        let mock_server = mock_server(role_name, Some(ecs_credentials.clone())).await;
+        let mock_server = mock_server(role_name, Some(DOCUMENTED_CREDENTIALS)).await;
 
-        let response = EcsRoleCredentialsProvider::new_without_refresh(
-            &EcsRoleCredentialsProviderOptions::default(),
-        )
-        .http_get(format!("{}/{}/{}", mock_server.url(), BASE_ROUTE, role_name).as_str())
-        .await
-        .ok()
-        .unwrap();
+        let credentials = provider_for(&mock_server)
+            .get_credentials()
+            .await
+            .expect("get_credentials failed");
 
-        assert_eq!(response.status(), reqwest::StatusCode::OK);
-
-        let fetched_ecs_credentials: EcsRoleCredentials =
-            serde_json::from_str(&response.text().await.unwrap()).unwrap();
-
+        assert_eq!(credentials.access_key_id, "STS.exampleAccessKeyId");
+        assert_eq!(credentials.access_key_secret, "exampleAccessKeySecret");
+        assert_eq!(credentials.security_token, "exampleSecurityToken");
         assert_eq!(
-            ecs_credentials.access_key_id,
-            fetched_ecs_credentials.access_key_id
-        );
-        assert_eq!(
-            ecs_credentials.access_key_secret,
-            fetched_ecs_credentials.access_key_secret
-        );
-        assert_eq!(
-            ecs_credentials.security_token,
-            fetched_ecs_credentials.security_token
+            credentials.expires,
+            DateTime::from_timestamp(1731059090, 0),
+            "the expiration must survive the metadata timestamp"
         );
         assert!(
-            ecs_credentials
-                .expiration
-                .unwrap()
-                .duration_since(fetched_ecs_credentials.expiration.unwrap())
-                .unwrap()
-                < Duration::from_secs(1)
+            credentials.expired(),
+            "the documented sample expired in 2024, and the expiry check must see that"
         );
-        assert!(
-            ecs_credentials
-                .last_updated
-                .unwrap()
-                .duration_since(fetched_ecs_credentials.last_updated.unwrap())
-                .unwrap()
-                < Duration::from_secs(1)
-        );
-        assert_eq!(ecs_credentials.code, fetched_ecs_credentials.code);
+    }
+
+    /// The service reports a rejected role through `Code`, with a 200 status.
+    #[tokio::test]
+    async fn test_get_credentials_reports_a_failed_code() {
+        let role_name = "role_name";
+        let mock_server = mock_server(role_name, Some(REJECTED_CREDENTIALS)).await;
+
+        let err = provider_for(&mock_server)
+            .get_credentials()
+            .await
+            .expect_err("a Failure code is an error");
+        assert!(err.to_string().contains("Failure"), "{err}");
+    }
+
+    /// An unknown role is answered with 404 and a non-JSON body, which would
+    /// otherwise surface as a serde error.
+    #[tokio::test]
+    async fn test_get_credentials_reports_an_unreachable_role() {
+        let role_name = "role_name";
+        let mut mock_server = mock_server(role_name, None).await;
+        mock_server
+            .mock(
+                "GET",
+                mockito::Matcher::Regex(format!("^{}{}$", BASE_ROUTE, role_name)),
+            )
+            .with_status(reqwest::StatusCode::NOT_FOUND.as_u16().into())
+            .with_body("The specified role name does not exist.")
+            .create_async()
+            .await;
+
+        let err = provider_for(&mock_server)
+            .get_credentials()
+            .await
+            .expect_err("a 404 is an error");
+        assert!(err.to_string().contains("404"), "{err}");
+    }
+
+    /// A body without the keys is rejected with the response text, which is the
+    /// only clue the caller gets.
+    #[tokio::test]
+    async fn test_get_credentials_requires_the_keys() {
+        let role_name = "role_name";
+        let body = r#"{"Code": "Success", "SecurityToken": "token"}"#;
+        let mock_server = mock_server(role_name, Some(body)).await;
+
+        let err = provider_for(&mock_server)
+            .get_credentials()
+            .await
+            .expect_err("an empty AccessKeyId is an error");
+        assert!(err.to_string().contains("AccessKeyId"), "{err}");
     }
 
     #[tokio::test]

@@ -187,23 +187,6 @@ impl ReqwestHttpTransport {
     }
 }
 
-/// Adapts a `Send`-only stream into a `Send + Sync` stream, as required by
-/// `reqwest::Body::wrap_stream`. Polling is synchronous; the mutex is never
-/// held across an await point.
-struct SyncStream<S>(std::sync::Mutex<S>);
-
-impl<S: futures_util::Stream + Unpin> futures_util::Stream for SyncStream<S> {
-    type Item = S::Item;
-
-    fn poll_next(
-        self: std::pin::Pin<&mut Self>,
-        cx: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<Self::Item>> {
-        let mut inner = self.get_mut().0.lock().unwrap();
-        std::pin::Pin::new(&mut *inner).poll_next(cx)
-    }
-}
-
 /// Resolves the Content-Length header at the network boundary: an explicit
 /// Content-Length wins; otherwise a body with a known length supplies it; an
 /// unknown length leaves the header unset and the transport falls back to
@@ -242,10 +225,7 @@ impl HttpTransport for ReqwestHttpTransport {
         // the beginning on retries; the request keeps its body descriptor so
         // the retryer can inspect `is_one_shot()`.
         if let Some(content) = &request.body {
-            let byte_stream = content.span_source();
-            builder = builder.body(reqwest::Body::wrap_stream(SyncStream(
-                std::sync::Mutex::new(byte_stream),
-            )));
+            builder = builder.body(reqwest::Body::wrap_stream(content.span_source()));
         }
 
         let response = builder.send().await?;

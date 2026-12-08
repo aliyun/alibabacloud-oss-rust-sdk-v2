@@ -228,7 +228,9 @@ impl ByteContent for StreamContent {
     }
 
     fn span_source(&self) -> ByteStream {
-        let mut guard = self.stream.lock().unwrap();
+        // A lock poisoned by an unrelated panic still holds a valid stream, so
+        // take it rather than panicking inside the request path.
+        let mut guard = self.stream.lock().unwrap_or_else(|err| err.into_inner());
         std::mem::replace(&mut *guard, ByteStream::new(futures_util::stream::empty()))
     }
 }

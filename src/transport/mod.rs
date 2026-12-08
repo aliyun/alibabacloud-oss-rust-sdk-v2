@@ -4,7 +4,6 @@ mod message;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use reqwest::tls;
 
 pub use self::http::*;
 pub use self::message::*;
@@ -56,8 +55,13 @@ pub struct TransportConfig {
     pub insecure_skip_verify: Option<bool>,
     /// The maximum number of connections to keep open.
     pub max_connections: Option<usize>,
-    /// The minimum version of TLS to use.
-    pub tls_min_version: Option<tls::Version>,
+    /// The minimum version of TLS to use, given as a protocol version string:
+    /// `"1.2"` or `"1.3"`. A `tls`/`tlsv` prefix, `-`/`_` separators and letter
+    /// case are all accepted, so `"TLSv1.3"`, `"tls-1.3"` and `"TLS_1_3"` mean
+    /// the same as `"1.3"`. TLS 1.0 and 1.1 are not offered; they are
+    /// deprecated by RFC 8996. An empty or unrecognized value falls back to the
+    /// transport default of TLS 1.2.
+    pub tls_min_version: Option<String>,
     /// The HTTP and HTTPS proxy to use, given as a URL string.
     pub all_proxy: Option<String>,
     /// Indicates whether to use the proxy specified in the environment
@@ -107,8 +111,8 @@ impl TransportConfig {
         if let Some(max_connections) = other.max_connections {
             self.max_connections = Some(max_connections);
         }
-        if let Some(tls_min_version) = other.tls_min_version {
-            self.tls_min_version = Some(tls_min_version);
+        if let Some(tls_min_version) = &other.tls_min_version {
+            self.tls_min_version = Some(tls_min_version.clone());
         }
         if let Some(http_proxy) = &other.all_proxy {
             self.all_proxy = Some(http_proxy.clone());
@@ -136,7 +140,7 @@ mod tests {
             enabled_redirect: Some(true),
             insecure_skip_verify: Some(true),
             max_connections: Some(50),
-            tls_min_version: Some(tls::Version::TLS_1_3),
+            tls_min_version: Some("1.3".to_string()),
             all_proxy: Some("http://proxy.example.com".to_string()),
             use_env_proxy: Some(false),
         };
@@ -155,7 +159,7 @@ mod tests {
         assert_eq!(config1.enabled_redirect, Some(true));
         assert_eq!(config1.insecure_skip_verify, Some(true));
         assert_eq!(config1.max_connections, Some(50));
-        assert_eq!(config1.tls_min_version, Some(tls::Version::TLS_1_3));
+        assert_eq!(config1.tls_min_version, Some("1.3".to_string()));
         assert_eq!(
             config1.all_proxy,
             Some("http://proxy.example.com".to_string())

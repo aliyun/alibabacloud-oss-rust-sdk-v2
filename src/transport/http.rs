@@ -14,6 +14,40 @@ use super::{
     HttpTransport, RequestMessage, RequestOptions, ResponseBody, ResponseMessage, TransportConfig,
 };
 
+/// The TLS version required when the configured value is absent or cannot be
+/// recognized.
+const DEFAULT_TLS_MIN_VERSION: tls::Version = tls::Version::TLS_1_2;
+
+/// Maps the configured TLS version string onto the transport's TLS version,
+/// accepting only `"1.2"` and `"1.3"`.
+///
+/// Comparison is case-insensitive, `_` and `-` are treated
+/// as `.`, and a leading `tlsv` or `tls` is dropped, so `"1.3"`, `"TLSv1.3"`,
+/// `"tls-1.3"` and `"TLS_1_3"` all select TLS 1.3. Anything else — including an
+/// empty string and `None` — falls back to [`DEFAULT_TLS_MIN_VERSION`], so an
+/// unknown value still yields a working client instead of an error and never
+/// lowers the floor below TLS 1.2. TLS 1.0 and 1.1 are deliberately not
+/// accepted; they are deprecated by RFC 8996.
+fn to_tls_version(value: Option<&str>) -> tls::Version {
+    let normalized = match value {
+        Some(value) => value.trim().to_lowercase().replace(['_', '-'], "."),
+        None => return DEFAULT_TLS_MIN_VERSION,
+    };
+    let normalized = match normalized
+        .strip_prefix("tlsv")
+        .or_else(|| normalized.strip_prefix("tls"))
+    {
+        Some(rest) => rest.trim_start_matches('.'),
+        None => normalized.as_str(),
+    };
+
+    match normalized {
+        "1.2" => tls::Version::TLS_1_2,
+        "1.3" => tls::Version::TLS_1_3,
+        _ => DEFAULT_TLS_MIN_VERSION,
+    }
+}
+
 /// Creates a new `ClientBuilder` for an HTTP client with the given
 /// configuration and transport modifiers.
 ///
@@ -43,7 +77,7 @@ pub fn new_http_client_builder(
         .http2_keep_alive_timeout(config.keep_alive_timeout.unwrap_or(Duration::from_secs(30)))
         .danger_accept_invalid_certs(config.insecure_skip_verify.unwrap_or(false))
         .pool_max_idle_per_host(config.max_connections.unwrap_or(100))
-        .min_tls_version(config.tls_min_version.unwrap_or(tls::Version::TLS_1_2));
+        .tls_version_min(to_tls_version(config.tls_min_version.as_deref()));
 
     if let Some(enabled) = config.enabled_redirect {
         if enabled {
@@ -220,6 +254,65 @@ impl HttpTransport for ReqwestHttpTransport {
 mod tests {
     use super::*;
     use crate::RequestBody;
+
+    #[test]
+    fn to_tls_version_accepts_the_known_versions() {
+        assert_eq!(to_tls_version(Some("1.2")), tls::Version::TLS_1_2);
+        assert_eq!(to_tls_version(Some("1.3")), tls::Version::TLS_1_3);
+    }
+
+    #[test]
+    fn to_tls_version_accepts_prefixed_and_separated_spellings() {
+        for value in [
+            "1.3",
+            "TLSv1.3",
+            "tls1.3",
+            "tls-1.3",
+            "TLS_1_3",
+            " tls.1.3 ",
+        ] {
+            assert_eq!(
+                to_tls_version(Some(value)),
+                tls::Version::TLS_1_3,
+                "unexpected mapping for {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn to_tls_version_falls_back_to_the_default() {
+        // `"1.0"` and `"1.1"` are not offered, so they must not lower the floor.
+        for value in [
+            None,
+            Some(""),
+            Some("   "),
+            Some("1.0"),
+            Some("1.1"),
+            Some("2.0"),
+            Some("ssl3"),
+            Some("tls1.4"),
+        ] {
+            assert_eq!(
+                to_tls_version(value),
+                DEFAULT_TLS_MIN_VERSION,
+                "unexpected mapping for {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn new_http_client_builder_accepts_a_tls_version_string() {
+        let config = TransportConfig {
+            tls_min_version: Some("TLSv1.3".to_string()),
+            ..Default::default()
+        };
+        assert!(
+            new_http_client_builder(&config, &[])
+                .unwrap()
+                .build()
+                .is_ok()
+        );
+    }
 
     #[test]
     fn resolve_content_length_from_known_body() {

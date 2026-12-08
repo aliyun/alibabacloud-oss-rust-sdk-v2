@@ -235,7 +235,12 @@ impl HttpTransport for ReqwestHttpTransport {
         let headers = response.headers().clone();
         let request_target = request.request_target();
 
-        let body = if !status.is_success() || status == StatusCode::NON_AUTHORITATIVE_INFORMATION {
+        // Whether a response can carry content is decided here because it is
+        // library-specific: a HEAD response states an entity length while
+        // sending no body, and reading one stalls until the request timeout.
+        let body = if request.method == http::Method::HEAD {
+            ResponseBody::Buffered(bytes::Bytes::new())
+        } else if !status.is_success() || status == StatusCode::NON_AUTHORITATIVE_INFORMATION {
             ResponseBody::Buffered(response.bytes().await?)
         } else {
             ResponseBody::Stream(Box::pin(
@@ -394,6 +399,35 @@ mod tests {
             .await
             .expect("the request is sent");
         assert_eq!(response.status, StatusCode::OK);
+        route.assert();
+    }
+
+    /// A HEAD response states an entity length while sending no content, so the
+    /// transport completes its body instead of streaming it.
+    #[tokio::test]
+    async fn send_completes_a_head_response_without_a_body() {
+        let mut server = mockito::Server::new_async().await;
+        let route = server
+            .mock("HEAD", "/key")
+            .with_status(200)
+            .with_header("content-length", "37")
+            .expect(1)
+            .create_async()
+            .await;
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::HEAD, format!("{}/key", server.url()));
+
+        let response = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect("the request is sent");
+        assert_eq!(response.status, StatusCode::OK);
+        match response.body {
+            ResponseBody::Buffered(bytes) => assert!(bytes.is_empty()),
+            ResponseBody::Stream(_) => panic!("a HEAD body was streamed"),
+        }
         route.assert();
     }
 

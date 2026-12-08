@@ -1470,22 +1470,3 @@ async fn stream_response_operation_is_not_buffered() {
     assert_eq!(mock.request_count(), 1);
     assert_eq!(output.get_all_data().await.unwrap(), b"hello");
 }
-
-/// A HEAD response states an entity length while sending no body, so the engine
-/// completes it as empty instead of reporting a truncated body.
-#[tokio::test]
-async fn head_response_is_not_length_checked() {
-    let mock = Arc::new(MockTransport::new());
-    mock.push(streamed_response("", Some("37")));
-    let inner = mock_client(base_config(), mock.clone());
-
-    let mut input = get_object_input();
-    input.method = Method::HEAD;
-    let mut output = inner
-        .invoke_operation(input, OperationOptions::default())
-        .await
-        .unwrap();
-
-    assert_eq!(mock.request_count(), 1);
-    assert_eq!(output.get_all_data().await.unwrap(), b"");
-}

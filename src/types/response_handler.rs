@@ -2,9 +2,6 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use bytes::Bytes;
-use http::StatusCode;
-
 use crate::transport::{ResponseBody, ResponseMessage};
 
 /// The future a [`ResponseHandler`] returns, borrowing the response while it
@@ -29,21 +26,20 @@ pub type ResponseHandler =
 /// result hands the body to the caller, such as GetObject.
 pub const OPM_STREAM_RESPONSE: &str = "opm-stream-response";
 
-/// A [`ResponseHandler`] that reads the whole body into memory before the
-/// response leaves the executor stack.
+/// A [`ResponseHandler`] that reads the whole streamed body into memory before
+/// the response leaves the executor stack.
 ///
 /// A truncated or stalled body then fails inside the retry loop instead of
 /// mid-read in the caller, and the result model receives a single-chunk stream.
 ///
-/// `states_a_body` is false for a HEAD request, whose response carries the
-/// entity length in `Content-Length` while sending no body at all: such a
-/// response is completed as an empty buffer, without reading the transport. A
-/// chunked response states no length, so it is buffered but never compared.
-pub fn buffered_response_handler(states_a_body: bool) -> ResponseHandler {
-    Arc::new(move |response| -> ResponseHandlerFuture<'_> {
+/// A body the transport already completed is left alone: only a stream can be
+/// truncated mid-read, and whether a response carries content at all — a HEAD
+/// response states an entity length while sending no body — is the transport's
+/// call. A chunked stream states no length, so it is buffered but never compared.
+pub fn buffered_response_handler() -> ResponseHandler {
+    Arc::new(|response| -> ResponseHandlerFuture<'_> {
         Box::pin(async move {
-            if !states_a_body || response.status == StatusCode::NO_CONTENT {
-                response.body = ResponseBody::Buffered(Bytes::new());
+            if !matches!(response.body, ResponseBody::Stream(_)) {
                 return Ok(());
             }
 
@@ -99,7 +95,8 @@ where
 mod tests {
     use super::*;
     use crate::client::BodyStream;
-    use http::{HeaderMap, HeaderValue};
+    use bytes::Bytes;
+    use http::{HeaderMap, HeaderValue, StatusCode};
 
     type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -129,7 +126,7 @@ mod tests {
 
     #[tokio::test]
     async fn buffered_handler_keeps_the_body_in_memory() {
-        let handler = buffered_response_handler(true);
+        let handler = buffered_response_handler();
         let mut response = streamed(&["hello ", "world"], None);
         handler(&mut response).await.unwrap();
 
@@ -146,7 +143,7 @@ mod tests {
 
     #[tokio::test]
     async fn buffered_handler_accepts_the_stated_length() {
-        let handler = buffered_response_handler(true);
+        let handler = buffered_response_handler();
         let mut response = streamed(&["hello"], Some("5"));
         handler(&mut response).await.unwrap();
     }
@@ -155,7 +152,7 @@ mod tests {
     /// as retryable.
     #[tokio::test]
     async fn buffered_handler_reports_a_truncated_body() {
-        let handler = buffered_response_handler(true);
+        let handler = buffered_response_handler();
         let mut response = streamed(&["hello"], Some("10"));
         let err = handler(&mut response).await.unwrap_err();
 
@@ -164,29 +161,25 @@ mod tests {
         assert!(io_err.to_string().contains("read 5 of 10 bytes"));
     }
 
-    /// A HEAD response states an entity length while sending no body, so the
-    /// handler completes it as empty without reading the transport.
+    /// A body the transport completed stays as it is, even when it states a
+    /// length the body does not match: a HEAD response carries the entity length
+    /// while sending no content.
     #[tokio::test]
-    async fn buffered_handler_leaves_a_bodyless_response_unread() {
-        for (states_a_body, status) in [(false, StatusCode::OK), (true, StatusCode::NO_CONTENT)] {
-            let failing: BodyStream =
-                Box::pin(futures_util::stream::iter(vec![Err::<Bytes, BoxError>(
-                    std::io::Error::other("the transport was read").into(),
-                )]));
-            let mut response = ResponseMessage {
-                status,
-                headers: HeaderMap::new(),
-                body: ResponseBody::Stream(failing),
-                request_target: String::new(),
-            };
+    async fn buffered_handler_leaves_a_completed_body_alone() {
+        let mut response = ResponseMessage {
+            status: StatusCode::OK,
+            headers: HeaderMap::from_iter([(
+                http::header::CONTENT_LENGTH,
+                HeaderValue::from_static("37"),
+            )]),
+            body: ResponseBody::Buffered(Bytes::new()),
+            request_target: String::new(),
+        };
 
-            buffered_response_handler(states_a_body)(&mut response)
-                .await
-                .unwrap();
-            match &response.body {
-                ResponseBody::Buffered(bytes) => assert!(bytes.is_empty()),
-                ResponseBody::Stream(_) => panic!("the body was not completed"),
-            }
+        buffered_response_handler()(&mut response).await.unwrap();
+        match &response.body {
+            ResponseBody::Buffered(bytes) => assert!(bytes.is_empty()),
+            ResponseBody::Stream(_) => panic!("the body was replaced"),
         }
     }
 

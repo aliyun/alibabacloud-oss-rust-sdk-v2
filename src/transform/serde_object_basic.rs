@@ -175,6 +175,11 @@ pub(crate) fn from_get_object(
             .insert("x-oss-process".to_string(), v.clone());
     }
 
+    // GetObject hands the body to the caller as a stream.
+    input
+        .op_metadata
+        .set(crate::OPM_STREAM_RESPONSE, std::sync::Arc::new(true));
+
     Ok(input)
 }
 
@@ -436,7 +441,7 @@ pub(crate) fn from_get_object_meta(
     require_non_empty("key", &request.key)?;
     let mut input = OperationInput {
         op_name: "GetObjectMeta".to_string(),
-        method: http::Method::GET,
+        method: http::Method::HEAD,
         bucket: request.bucket.clone(),
         key: request.key.clone(),
         parameters: params([("objectMeta", "")]),
@@ -1232,7 +1237,7 @@ mod tests {
 
         let input = from_get_object_meta(&request).unwrap();
         assert_eq!(input.op_name, "GetObjectMeta");
-        assert_eq!(input.method, http::Method::GET);
+        assert_eq!(input.method, http::Method::HEAD);
         assert_eq!(
             input.parameters.get("objectMeta").map(String::as_str),
             Some("")

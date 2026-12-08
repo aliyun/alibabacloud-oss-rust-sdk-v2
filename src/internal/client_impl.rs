@@ -18,8 +18,9 @@ use crate::utils::{
     is_valid_region, url_encode, url_encode_path,
 };
 use crate::{
-    ClientError, FeatureFlags, Headers, OperationInput, OperationMetadata, OperationOptions,
-    OperationOutput, ResponseHandler, SignatureVersion, UrlStyle,
+    ClientError, FeatureFlags, Headers, OPM_STREAM_RESPONSE, OperationInput, OperationMetadata,
+    OperationOptions, OperationOutput, ResponseHandler, SignatureVersion, UrlStyle,
+    buffered_response_handler, sync_response_handler,
 };
 
 use super::{
@@ -382,11 +383,19 @@ impl ClientImpl {
             .unwrap_or_else(|| self.options.retryer.max_attempts());
         context.read_write_timeout = opts.read_write_timeout;
 
-        // Response handlers: service-error handler first, then the
-        // per-operation operation-metadata handlers.
+        // Response handlers: service-error handler first, then buffering the
+        // body — skipped by operations that hand it out as a stream — and
+        // finally the per-operation operation-metadata handlers.
         context
             .on_response_message
-            .push(Arc::new(|response| try_convert_service_error(response)));
+            .push(sync_response_handler(|response| {
+                try_convert_service_error(response)
+            }));
+        if !input.op_metadata.has(OPM_STREAM_RESPONSE) {
+            context.on_response_message.push(buffered_response_handler(
+                input.method != http::Method::HEAD,
+            ));
+        }
         if let Some(handlers_rc) = input.op_metadata.get("opm-response-handler") {
             if let Some(handlers_vec) = handlers_rc.downcast_ref::<Vec<ResponseHandler>>() {
                 for handler in handlers_vec {

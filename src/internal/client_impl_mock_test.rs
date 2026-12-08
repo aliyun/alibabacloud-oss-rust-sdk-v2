@@ -14,6 +14,7 @@ use chrono::Utc;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 
 use super::ClientImpl;
+use crate::client::BodyDataReader;
 use crate::client::ByteStream;
 use crate::config::Config;
 use crate::credential::{
@@ -24,8 +25,8 @@ use crate::transport::{
     HttpTransport, RequestMessage, RequestOptions, ResponseBody, ResponseMessage,
 };
 use crate::{
-    ClientError, OperationInput, OperationOptions, RequestBody, ResponseHandler, ServiceError,
-    SignatureVersion,
+    ClientError, OPM_STREAM_RESPONSE, OperationInput, OperationOptions, RequestBody,
+    ResponseHandler, ServiceError, SignatureVersion, sync_response_handler,
 };
 
 /// An InvalidAccessKeyId service error body.
@@ -1345,7 +1346,7 @@ async fn pre_post_service_error_success_handlers_blocked_on_error() {
 
     let called = Arc::new(AtomicBool::new(false));
     let called_clone = called.clone();
-    let handlers: Vec<ResponseHandler> = vec![Arc::new(move |_| {
+    let handlers: Vec<ResponseHandler> = vec![sync_response_handler(move |_| {
         called_clone.store(true, Ordering::SeqCst);
         Ok(())
     })];
@@ -1373,7 +1374,7 @@ async fn pre_post_service_error_success_handlers_run_on_2xx() {
 
     let called = Arc::new(AtomicBool::new(false));
     let called_clone = called.clone();
-    let handlers: Vec<ResponseHandler> = vec![Arc::new(move |_| {
+    let handlers: Vec<ResponseHandler> = vec![sync_response_handler(move |_| {
         called_clone.store(true, Ordering::SeqCst);
         Ok(())
     })];
@@ -1389,4 +1390,102 @@ async fn pre_post_service_error_success_handlers_run_on_2xx() {
 
     assert!(called.load(Ordering::SeqCst));
     assert_eq!(output.status, 200);
+}
+
+/// A response whose body is a stream, optionally stating a length.
+fn streamed_response(body: &str, content_length: Option<&str>) -> ResponseMessage {
+    type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+    let mut headers = HeaderMap::new();
+    headers.insert("x-oss-request-id", HeaderValue::from_static("id-1"));
+    if let Some(value) = content_length {
+        headers.insert(
+            http::header::CONTENT_LENGTH,
+            HeaderValue::from_str(value).unwrap(),
+        );
+    }
+
+    ResponseMessage {
+        status: StatusCode::OK,
+        headers,
+        body: ResponseBody::Stream(Box::pin(futures_util::stream::iter(vec![
+            Ok::<_, BoxError>(Bytes::from(body.to_string())),
+        ]))),
+        request_target: String::new(),
+    }
+}
+
+fn get_object_input() -> OperationInput {
+    OperationInput {
+        op_name: "GetObject".to_string(),
+        method: Method::GET,
+        bucket: Some("bucket".to_string()),
+        key: Some("key".to_string()),
+        ..Default::default()
+    }
+}
+
+fn list_objects_input() -> OperationInput {
+    OperationInput {
+        op_name: "ListObjects".to_string(),
+        method: Method::GET,
+        bucket: Some("bucket".to_string()),
+        ..Default::default()
+    }
+}
+
+/// The default handler buffers the body inside the retry loop, so a truncated
+/// one is retried instead of reaching the caller.
+#[tokio::test]
+async fn default_buffered_response_retries_a_truncated_body() {
+    let mock = Arc::new(MockTransport::new());
+    mock.push(streamed_response("hello", Some("10")));
+    mock.push(streamed_response("hello world", Some("11")));
+    let inner = mock_client(base_config(), mock.clone());
+
+    let mut output = inner
+        .invoke_operation(list_objects_input(), OperationOptions::default())
+        .await
+        .unwrap();
+
+    assert_eq!(mock.request_count(), 2);
+    assert_eq!(output.get_all_data().await.unwrap(), b"hello world");
+}
+
+/// An operation marked as streaming keeps the body streamed, so the caller
+/// reads what arrived and no retry happens.
+#[tokio::test]
+async fn stream_response_operation_is_not_buffered() {
+    let mock = Arc::new(MockTransport::new());
+    mock.push(streamed_response("hello", Some("10")));
+    let inner = mock_client(base_config(), mock.clone());
+
+    let mut input = get_object_input();
+    input.op_metadata.set(OPM_STREAM_RESPONSE, Arc::new(true));
+    let mut output = inner
+        .invoke_operation(input, OperationOptions::default())
+        .await
+        .unwrap();
+
+    assert_eq!(mock.request_count(), 1);
+    assert_eq!(output.get_all_data().await.unwrap(), b"hello");
+}
+
+/// A HEAD response states an entity length while sending no body, so the engine
+/// completes it as empty instead of reporting a truncated body.
+#[tokio::test]
+async fn head_response_is_not_length_checked() {
+    let mock = Arc::new(MockTransport::new());
+    mock.push(streamed_response("", Some("37")));
+    let inner = mock_client(base_config(), mock.clone());
+
+    let mut input = get_object_input();
+    input.method = Method::HEAD;
+    let mut output = inner
+        .invoke_operation(input, OperationOptions::default())
+        .await
+        .unwrap();
+
+    assert_eq!(mock.request_count(), 1);
+    assert_eq!(output.get_all_data().await.unwrap(), b"");
 }

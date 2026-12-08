@@ -1,5 +1,4 @@
 use std::env;
-use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -187,19 +186,14 @@ impl ReqwestHttpTransport {
     }
 }
 
-/// Resolves the Content-Length header at the network boundary: an explicit
-/// Content-Length wins; otherwise a body with a known length supplies it; an
-/// unknown length leaves the header unset and the transport falls back to
-/// chunked transfer encoding. The transform does not set Content-Length; it
-/// is set here.
-fn resolve_content_length(
-    headers: &mut http::HeaderMap,
-    body: Option<&Arc<dyn crate::ByteContent>>,
-) {
+/// Sets the Content-Length header of a body that cannot state its own length: an
+/// explicit header wins, otherwise a known length supplies it and an unknown one
+/// leaves the header unset for chunked transfer encoding.
+fn resolve_content_length(headers: &mut http::HeaderMap, body: &dyn crate::ByteContent) {
     if headers.contains_key(http::header::CONTENT_LENGTH) {
         return;
     }
-    if let Some(len) = body.and_then(|b| b.content_length()) {
+    if let Some(len) = body.content_length() {
         if let Ok(value) = http::HeaderValue::from_str(&len.to_string()) {
             headers.insert(http::header::CONTENT_LENGTH, value);
         }
@@ -213,22 +207,30 @@ impl HttpTransport for ReqwestHttpTransport {
         request: &mut RequestMessage,
         options: &RequestOptions,
     ) -> Result<ResponseMessage, Box<dyn std::error::Error + Send + Sync>> {
-        resolve_content_length(&mut request.headers, request.body.as_ref());
         let mut builder = self
             .http_client
-            .request(request.method.clone(), request.uri.as_str())
-            .headers(request.headers.clone());
+            .request(request.method.clone(), request.uri.as_str());
         if let Some(timeout) = options.read_write_timeout {
             builder = builder.timeout(timeout);
         }
-        // A fresh read cursor per attempt: replayable content re-reads from
-        // the beginning on retries; the request keeps its body descriptor so
-        // the retryer can inspect `is_one_shot()`.
-        if let Some(content) = &request.body {
-            builder = builder.body(reqwest::Body::wrap_stream(content.span_source()));
+
+        if let Some(content) = request.body.as_ref() {
+            let data = content.as_shared_bytes();
+            // hyper takes the length from a non-empty buffer's size hint; a
+            // stream and an empty buffer have to state it here.
+            if data.as_ref().is_none_or(|d| d.is_empty()) {
+                resolve_content_length(&mut request.headers, content.as_ref());
+            }
+            // A buffer is replayable by reqwest; a stream gets a fresh read
+            // cursor per attempt, and the request keeps the descriptor so the
+            // retryer can inspect `is_one_shot()`.
+            builder = builder.body(match data {
+                Some(data) => reqwest::Body::from(data),
+                None => reqwest::Body::wrap_stream(content.span_source()),
+            });
         }
 
-        let response = builder.send().await?;
+        let response = builder.headers(request.headers.clone()).send().await?;
         let status = response.status();
         let headers = response.headers().clone();
         let request_target = request.request_target();
@@ -344,7 +346,7 @@ mod tests {
     fn resolve_content_length_from_known_body() {
         let body = RequestBody::from_string("hello");
         let mut headers = http::HeaderMap::new();
-        resolve_content_length(&mut headers, Some(&body));
+        resolve_content_length(&mut headers, body.as_ref());
         assert_eq!(headers.get(http::header::CONTENT_LENGTH).unwrap(), "5");
     }
 
@@ -356,7 +358,7 @@ mod tests {
             http::header::CONTENT_LENGTH,
             http::HeaderValue::from_static("99"),
         );
-        resolve_content_length(&mut headers, Some(&body));
+        resolve_content_length(&mut headers, body.as_ref());
         assert_eq!(headers.get(http::header::CONTENT_LENGTH).unwrap(), "99");
     }
 
@@ -367,15 +369,153 @@ mod tests {
             None,
         );
         let mut headers = http::HeaderMap::new();
-        resolve_content_length(&mut headers, Some(&body));
+        resolve_content_length(&mut headers, body.as_ref());
         assert!(headers.get(http::header::CONTENT_LENGTH).is_none());
     }
 
-    #[test]
-    fn resolve_content_length_no_body() {
-        let mut headers = http::HeaderMap::new();
-        resolve_content_length(&mut headers, None);
-        assert!(headers.get(http::header::CONTENT_LENGTH).is_none());
+    /// A bodyless request carries no Content-Length.
+    #[tokio::test]
+    async fn send_leaves_a_bodyless_request_without_a_length() {
+        let mut server = mockito::Server::new_async().await;
+        let route = server
+            .mock("GET", "/key")
+            .match_header("content-length", mockito::Matcher::Missing)
+            .with_status(200)
+            .expect(1)
+            .create_async()
+            .await;
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("{}/key", server.url()));
+
+        let response = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect("the request is sent");
+        assert_eq!(response.status, StatusCode::OK);
+        route.assert();
+    }
+
+    /// A buffer goes out whole, with a length this code never set.
+    #[tokio::test]
+    async fn send_delivers_shared_bytes_as_one_body() {
+        let mut server = mockito::Server::new_async().await;
+        let route = server
+            .mock("PUT", "/key")
+            .match_body("hello")
+            .match_header("content-length", "5")
+            .with_status(200)
+            .expect(1)
+            .create_async()
+            .await;
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::PUT, format!("{}/key", server.url()));
+        request.body = Some(RequestBody::from_string("hello"));
+
+        let response = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect("the request is sent");
+        assert_eq!(response.status, StatusCode::OK);
+        route.assert();
+    }
+
+    /// An empty buffer must still state its length: hyper sends none, and OSS
+    /// answers a zero-byte put with 411 MissingContentLength.
+    #[tokio::test]
+    async fn send_states_the_length_of_an_empty_body() {
+        let mut server = mockito::Server::new_async().await;
+        let route = server
+            .mock("PUT", "/key")
+            .match_header("content-length", "0")
+            .with_status(200)
+            .expect(1)
+            .create_async()
+            .await;
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::PUT, format!("{}/key", server.url()));
+        request.body = Some(RequestBody::empty());
+
+        let response = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect("the request is sent");
+        assert_eq!(response.status, StatusCode::OK);
+        route.assert();
+    }
+
+    /// A stream of known length carries the header set above.
+    #[tokio::test]
+    async fn send_delivers_a_streamed_body() {
+        let mut server = mockito::Server::new_async().await;
+        let route = server
+            .mock("PUT", "/key")
+            .match_body("abcdef")
+            .match_header("content-length", "6")
+            .with_status(200)
+            .expect(1)
+            .create_async()
+            .await;
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::PUT, format!("{}/key", server.url()));
+        request.body = Some(RequestBody::from_stream(
+            crate::client::ByteStream::new(futures_util::stream::iter([
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(bytes::Bytes::from_static(
+                    b"abc",
+                )),
+                Ok(bytes::Bytes::from_static(b"def")),
+            ])),
+            Some(6),
+        ));
+
+        let response = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect("the request is sent");
+        assert_eq!(response.status, StatusCode::OK);
+        route.assert();
+    }
+
+    /// A stream of unknown length leaves the header unset and is sent chunked.
+    #[tokio::test]
+    async fn send_streams_a_body_of_unknown_length_as_chunked() {
+        let mut server = mockito::Server::new_async().await;
+        let route = server
+            .mock("PUT", "/key")
+            .match_body("abcdef")
+            .match_header("transfer-encoding", "chunked")
+            .match_header("content-length", mockito::Matcher::Missing)
+            .with_status(200)
+            .expect(1)
+            .create_async()
+            .await;
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::PUT, format!("{}/key", server.url()));
+        request.body = Some(RequestBody::from_stream(
+            crate::client::ByteStream::new(futures_util::stream::iter([
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(bytes::Bytes::from_static(
+                    b"abc",
+                )),
+                Ok(bytes::Bytes::from_static(b"def")),
+            ])),
+            None,
+        ));
+
+        let response = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect("the request is sent");
+        assert_eq!(response.status, StatusCode::OK);
+        route.assert();
     }
 
     #[test]

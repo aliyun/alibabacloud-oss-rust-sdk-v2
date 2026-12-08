@@ -31,6 +31,15 @@ pub trait ByteContent: Send + Sync {
     /// beginning. Called once per HTTP attempt.
     fn span_source(&self) -> ByteStream;
 
+    /// The whole content, when it already is one in-memory buffer.
+    ///
+    /// The transport can then send it without a stream wrapper and replay it
+    /// itself; cloning `Bytes` only bumps a reference count. A file range or a
+    /// stream returns `None`.
+    fn as_shared_bytes(&self) -> Option<Bytes> {
+        None
+    }
+
     /// The filesystem path of the content, if applicable. Reserved for
     /// transport optimizations such as `sendfile()`.
     fn path(&self) -> Option<&Path> {
@@ -62,6 +71,10 @@ impl ByteContent for BytesContent {
     fn span_source(&self) -> ByteStream {
         let data = self.data.clone();
         ByteStream::new(futures_util::stream::once(async move { Ok(data) }))
+    }
+
+    fn as_shared_bytes(&self) -> Option<Bytes> {
+        Some(self.data.clone())
     }
 }
 
@@ -250,6 +263,11 @@ impl ByteContent for EmptyContent {
     fn span_source(&self) -> ByteStream {
         ByteStream::new(futures_util::stream::empty())
     }
+
+    fn as_shared_bytes(&self) -> Option<Bytes> {
+        // An empty buffer, so a bodyless request does not allocate a stream.
+        Some(Bytes::new())
+    }
 }
 
 /// Convenience factories for request bodies.
@@ -366,8 +384,36 @@ mod tests {
     }
 
     #[test]
+    fn as_shared_bytes_covers_one_contiguous_buffer() {
+        let data = Bytes::from_static(b"hello");
+        assert_eq!(
+            BytesContent::new(data.clone()).as_shared_bytes(),
+            Some(data)
+        );
+        assert_eq!(EmptyContent.as_shared_bytes(), Some(Bytes::new()));
+
+        // A file range and a stream are not a buffer in memory, so the transport
+        // keeps reading them through a cursor.
+        assert_eq!(
+            FileContent::new("missing.bin", 0, None).as_shared_bytes(),
+            None
+        );
+        let stream = StreamContent::new(
+            ByteStream::new(futures_util::stream::once(async {
+                Ok(Bytes::from("hello"))
+            })),
+            Some(5),
+        );
+        assert_eq!(stream.as_shared_bytes(), None);
+    }
+
+    #[test]
     fn request_body_factories() {
         assert_eq!(RequestBody::from_string("hello").content_length(), Some(5));
+        assert_eq!(
+            RequestBody::from_string("hello").as_shared_bytes(),
+            Some(Bytes::from_static(b"hello"))
+        );
         assert_eq!(
             RequestBody::from_bytes(Bytes::from_static(b"hello")).content_length(),
             Some(5)

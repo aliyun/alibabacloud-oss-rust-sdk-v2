@@ -1102,8 +1102,9 @@ mod tests {
 
     #[test]
     fn test_resolve_http_transport_with_existing_http_transport() {
-        let config = Config::default()
-            .with_http_transport(Arc::new(ReqwestHttpTransport::new(reqwest::Client::new())));
+        let transport = ReqwestHttpTransport::from_config(&TransportConfig::default())
+            .expect("transport from the default config");
+        let config = Config::default().with_http_transport(Arc::new(transport));
 
         assert!(resolve_http_transport(&config).is_ok());
     }

@@ -256,9 +256,9 @@ mod tests {
 
     #[test]
     fn test_with_http_transport() {
-        let config = Config::new().with_http_transport(Arc::new(
-            crate::transport::ReqwestHttpTransport::new(reqwest::Client::new()),
-        ));
+        let transport = crate::transport::ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let config = Config::new().with_http_transport(Arc::new(transport));
         assert!(config.http_transport.is_some());
     }
 

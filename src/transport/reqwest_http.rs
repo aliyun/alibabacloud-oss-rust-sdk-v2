@@ -48,23 +48,22 @@ fn to_tls_version(value: Option<&str>) -> tls::Version {
     }
 }
 
-/// Creates a new `ClientBuilder` for an HTTP client with the given
-/// configuration and transport modifiers.
+/// Applies the transport configuration to a reqwest `ClientBuilder`.
+///
+/// This is the implementation behind [`ReqwestHttpTransport::to_builder`], which
+/// is the entry point callers use; see there for the caveats about naming a
+/// reqwest type.
 ///
 /// # Arguments
 ///
 /// * `config` - The configuration for the HTTP client.
-/// * `transport_modifiers` - A slice of transport modifiers that can modify the
-///   `ClientBuilder`.
 ///
 /// # Returns
 ///
 /// A `ClientBuilder` configured with the provided options, or an error if a
 /// proxy URL is invalid.
-#[allow(clippy::type_complexity)]
-pub fn new_http_client_builder(
+pub(crate) fn new_http_client_builder(
     config: &TransportConfig,
-    transport_modifiers: &[Arc<dyn Fn(&mut ClientBuilder) + Send + Sync>],
 ) -> Result<ClientBuilder, Box<dyn std::error::Error + Send + Sync>> {
     let mut builder = Client::builder()
         .connect_timeout(config.connect_timeout.unwrap_or(Duration::from_secs(5)))
@@ -130,10 +129,6 @@ pub fn new_http_client_builder(
         }
     }
 
-    for modifier in transport_modifiers {
-        modifier(&mut builder);
-    }
-
     Ok(builder)
 }
 
@@ -141,27 +136,54 @@ pub fn new_http_client_builder(
 ///
 /// Error responses (non-2xx) and 203 responses are buffered into memory;
 /// successful responses are streamed.
+///
+/// The reqwest client is built here, either straight from a [`TransportConfig`]
+/// or from a builder that [`ReqwestHttpTransport::to_builder`] produced, so the
+/// settings this SDK applies by default survive any extra tuning. A finished
+/// `reqwest::Client` is not accepted; a caller that replaces the whole stack
+/// implements [`HttpTransport`] and injects it with
+/// [`crate::config::Config::with_http_transport`].
 pub struct ReqwestHttpTransport {
     http_client: Client,
 }
 
 impl ReqwestHttpTransport {
-    /// Wraps an existing reqwest client.
-    pub fn new(http_client: Client) -> Self {
-        Self { http_client }
-    }
-
     /// Builds a transport from the transport configuration.
     pub fn from_config(
         config: &TransportConfig,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let http_client = new_http_client_builder(config, &[])?.build().map_err(|e| {
+        Self::from_builder(Self::to_builder(config)?)
+    }
+
+    /// Returns a client builder with the settings from `config` applied, for
+    /// callers who need what [`TransportConfig`] does not cover — a private root
+    /// CA, a client identity for mTLS, a custom resolver. The connect/read
+    /// timeouts, connection pool, proxy and TLS floor are already set, so
+    /// whatever is added on top only overrides those. Pass the finished builder
+    /// to [`ReqwestHttpTransport::from_builder`].
+    ///
+    /// Because the builder is a reqwest type, the caller depends on reqwest
+    /// directly and has to resolve the same major version this SDK uses; which
+    /// TLS setters it exposes also depends on the TLS backend features in
+    /// effect.
+    pub fn to_builder(
+        config: &TransportConfig,
+    ) -> Result<ClientBuilder, Box<dyn std::error::Error + Send + Sync>> {
+        new_http_client_builder(config)
+    }
+
+    /// Builds a transport from a client builder, typically one taken from
+    /// [`ReqwestHttpTransport::to_builder`] and then adjusted.
+    pub fn from_builder(
+        builder: ClientBuilder,
+    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let http_client = builder.build().map_err(|e| {
             ClientError::new(
                 "InvalidConfiguration",
                 &format!("failed to create HTTP client: {}", e),
             )
         })?;
-        Ok(Self::new(http_client))
+        Ok(Self { http_client })
     }
 }
 
@@ -301,17 +323,41 @@ mod tests {
     }
 
     #[test]
-    fn new_http_client_builder_accepts_a_tls_version_string() {
+    fn to_builder_accepts_a_tls_version_string() {
         let config = TransportConfig {
             tls_min_version: Some("TLSv1.3".to_string()),
             ..Default::default()
         };
         assert!(
-            new_http_client_builder(&config, &[])
+            ReqwestHttpTransport::to_builder(&config)
                 .unwrap()
                 .build()
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn from_builder_accepts_a_tweaked_builder() {
+        let config = TransportConfig {
+            tls_min_version: Some("1.3".to_string()),
+            ..Default::default()
+        };
+        let builder = ReqwestHttpTransport::to_builder(&config)
+            .unwrap()
+            .user_agent("alibabacloud-oss-rust-sdk-v2-test");
+        assert!(ReqwestHttpTransport::from_builder(builder).is_ok());
+    }
+
+    #[test]
+    fn from_config_rejects_an_invalid_proxy() {
+        let config = TransportConfig {
+            all_proxy: Some("not a proxy url".to_string()),
+            ..Default::default()
+        };
+        let err = ReqwestHttpTransport::from_config(&config)
+            .err()
+            .expect("an invalid proxy is reported");
+        assert!(err.to_string().contains("invalid proxy URL"));
     }
 
     #[test]
@@ -360,7 +406,6 @@ mod tests {
         //     use_env_proxy: Some(false),
         //     ..Default::default()
         // };
-        // let client = new_http_client_builder(&config,
-        // &[]).build().unwrap();
+        // let client = ReqwestHttpTransport::to_builder(&config)?.build().unwrap();
     }
 }

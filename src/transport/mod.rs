@@ -1,12 +1,12 @@
-mod http;
 mod message;
+mod reqwest_http;
 
 use std::time::Duration;
 
 use async_trait::async_trait;
 
-pub use self::http::*;
 pub use self::message::*;
+pub use self::reqwest_http::*;
 
 /// Per-send transport knobs: overrides that apply to a single request
 /// attempt.

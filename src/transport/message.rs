@@ -229,6 +229,48 @@ mod tests {
         );
     }
 
+    /// A stream that reports being dropped, standing in for the transport
+    /// behind a body.
+    struct ReadOnce(Arc<std::sync::atomic::AtomicBool>);
+
+    impl futures_util::Stream for ReadOnce {
+        type Item = Result<Bytes, Box<dyn std::error::Error + Send + Sync>>;
+
+        fn poll_next(
+            self: std::pin::Pin<&mut Self>,
+            _cx: &mut std::task::Context<'_>,
+        ) -> std::task::Poll<Option<Self::Item>> {
+            std::task::Poll::Ready(Some(Err("broken pipe".into())))
+        }
+    }
+
+    impl Drop for ReadOnce {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test]
+    async fn test_response_message_body_bytes_releases_a_failed_stream() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let dropped = Arc::new(AtomicBool::new(false));
+        let mut response = ResponseMessage {
+            status: StatusCode::OK,
+            headers: HeaderMap::new(),
+            body: ResponseBody::Stream(BodyStream::new(ReadOnce(dropped.clone()))),
+            request_target: "GET https://example.com".to_string(),
+        };
+
+        let err = response.body_bytes().await.unwrap_err();
+        assert_eq!(err.to_string(), "broken pipe");
+        assert!(dropped.load(Ordering::SeqCst));
+        match &response.body {
+            ResponseBody::Buffered(bytes) => assert!(bytes.is_empty()),
+            ResponseBody::Stream(_) => panic!("the failed stream was kept"),
+        }
+    }
+
     #[tokio::test]
     async fn test_response_message_into_body_stream() {
         use futures_util::StreamExt;

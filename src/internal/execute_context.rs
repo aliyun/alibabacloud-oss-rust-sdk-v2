@@ -16,6 +16,8 @@ pub struct ExecuteContext {
     pub signing_context: SigningContext,
     /// Response handlers, service-error handler first.
     pub on_response_message: Vec<ResponseHandler>,
+    /// Whether the transport hands the response body out as a stream.
+    pub stream_response: bool,
 }
 
 impl Default for ExecuteContext {
@@ -25,6 +27,7 @@ impl Default for ExecuteContext {
             read_write_timeout: None,
             signing_context: SigningContext::default(),
             on_response_message: Vec::new(),
+            stream_response: false,
         }
     }
 }
@@ -40,5 +43,6 @@ mod tests {
         assert!(context.read_write_timeout.is_none());
         assert!(context.on_response_message.is_empty());
         assert!(context.signing_context.credentials.is_none());
+        assert!(!context.stream_response);
     }
 }

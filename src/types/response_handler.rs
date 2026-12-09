@@ -21,21 +21,24 @@ pub type ResponseHandlerFuture<'a> =
 pub type ResponseHandler =
     Arc<dyn Fn(&mut ResponseMessage) -> ResponseHandlerFuture<'_> + Send + Sync>;
 
-/// The [`crate::OperationInput`] metadata key that keeps a response body
-/// streamed instead of buffering it. The SDK sets it for operations whose
-/// result hands the body to the caller, such as GetObject.
+/// The [`crate::OperationInput`] metadata key that asks the transport to hand
+/// the response body out as a stream instead of reading it here. The SDK sets
+/// it for operations whose result hands the body to the caller, such as
+/// GetObject.
 pub const OPM_STREAM_RESPONSE: &str = "opm-stream-response";
 
-/// A [`ResponseHandler`] that reads the whole streamed body into memory before
-/// the response leaves the executor stack.
+/// A [`ResponseHandler`] that reads a streamed body into memory before the
+/// response leaves the executor stack.
 ///
-/// A truncated or stalled body then fails inside the retry loop instead of
-/// mid-read in the caller, and the result model receives a single-chunk stream.
+/// Mount it on an operation marked with [`OPM_STREAM_RESPONSE`]; the transport
+/// completes every other body. A body that ends before its stated length fails
+/// as an `UnexpectedEof` io error, which the retryer classifies as retryable.
 ///
 /// A body the transport already completed is left alone: only a stream can be
-/// truncated mid-read, and whether a response carries content at all — a HEAD
+/// truncated mid-read. Whether a response carries content at all — a HEAD
 /// response states an entity length while sending no body — is the transport's
-/// call. A chunked stream states no length, so it is buffered but never compared.
+/// call. A chunked stream states no length, so it is buffered but never
+/// compared.
 pub fn buffered_response_handler() -> ResponseHandler {
     Arc::new(|response| -> ResponseHandlerFuture<'_> {
         Box::pin(async move {

@@ -20,7 +20,7 @@ use crate::utils::{
 use crate::{
     ClientError, FeatureFlags, Headers, OPM_STREAM_RESPONSE, OperationInput, OperationMetadata,
     OperationOptions, OperationOutput, ResponseHandler, SignatureVersion, UrlStyle,
-    buffered_response_handler, sync_response_handler,
+    sync_response_handler,
 };
 
 use super::{
@@ -371,7 +371,7 @@ impl ClientImpl {
 
     /// Merges the per-operation options and the client defaults into the
     /// execute context: retry limit, per-attempt timeout, feature flags,
-    /// response handlers and the base signing inputs.
+    /// response handlers, the streamed-body flag and the base signing inputs.
     fn apply_operation_options(
         &self,
         context: &mut ExecuteContext,
@@ -383,19 +383,14 @@ impl ClientImpl {
             .unwrap_or_else(|| self.options.retryer.max_attempts());
         context.read_write_timeout = opts.read_write_timeout;
 
-        // Response handlers: service-error handler first, then draining a
-        // streamed body — skipped by operations that hand it out as a stream —
-        // and finally the per-operation operation-metadata handlers.
+        // Response handlers: the service-error handler runs first, then the
+        // per-operation operation-metadata handlers.
         context
             .on_response_message
             .push(sync_response_handler(|response| {
                 try_convert_service_error(response)
             }));
-        if !input.op_metadata.has(OPM_STREAM_RESPONSE) {
-            context
-                .on_response_message
-                .push(buffered_response_handler());
-        }
+        context.stream_response = input.op_metadata.has(OPM_STREAM_RESPONSE);
         if let Some(handlers_rc) = input.op_metadata.get("opm-response-handler") {
             if let Some(handlers_vec) = handlers_rc.downcast_ref::<Vec<ResponseHandler>>() {
                 for handler in handlers_vec {

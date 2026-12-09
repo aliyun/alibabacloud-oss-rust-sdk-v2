@@ -26,6 +26,7 @@ impl ExecuteMiddleware for TransportExecuteMiddleware {
     ) -> Result<ResponseMessage, Box<dyn std::error::Error + Send + Sync>> {
         let options = RequestOptions {
             read_write_timeout: context.read_write_timeout,
+            stream_response: context.stream_response,
         };
         self.transport.send(request, &options).await
     }

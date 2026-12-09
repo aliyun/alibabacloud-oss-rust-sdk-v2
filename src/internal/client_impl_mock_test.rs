@@ -26,7 +26,8 @@ use crate::transport::{
 };
 use crate::{
     ClientError, OPM_STREAM_RESPONSE, OperationInput, OperationOptions, RequestBody,
-    ResponseHandler, ServiceError, SignatureVersion, sync_response_handler,
+    ResponseHandler, ServiceError, SignatureVersion, buffered_response_handler,
+    sync_response_handler,
 };
 
 /// An InvalidAccessKeyId service error body.
@@ -46,6 +47,7 @@ struct RecordedRequest {
     uri: String,
     headers: HeaderMap,
     body_len: Option<u64>,
+    stream_response: bool,
 }
 
 /// Records every request and pops queued responses. An empty queue yields a
@@ -91,13 +93,14 @@ impl HttpTransport for MockTransport {
     async fn send(
         &self,
         request: &mut RequestMessage,
-        _options: &RequestOptions,
+        options: &RequestOptions,
     ) -> Result<ResponseMessage, Box<dyn std::error::Error + Send + Sync>> {
         self.requests.lock().unwrap().push(RecordedRequest {
             method: request.method.clone(),
             uri: request.uri.to_string(),
             headers: request.headers.clone(),
             body_len: request.body.as_ref().and_then(|b| b.content_length()),
+            stream_response: options.stream_response,
         });
         let mut response = self
             .responses
@@ -106,6 +109,9 @@ impl HttpTransport for MockTransport {
             .pop_front()
             .ok_or_else(|| io::Error::other("mock transport: no response queued"))?;
         response.request_target = request.request_target();
+        if !options.stream_response {
+            response.body_bytes().await?;
+        }
         Ok(response)
     }
 }
@@ -1434,13 +1440,12 @@ fn list_objects_input() -> OperationInput {
     }
 }
 
-/// The default handler buffers the body inside the retry loop, so a truncated
-/// one is retried instead of reaching the caller.
+/// An operation without the streaming marker asks the transport for a
+/// completed body.
 #[tokio::test]
-async fn default_buffered_response_retries_a_truncated_body() {
+async fn invoke_asks_for_a_buffered_body_by_default() {
     let mock = Arc::new(MockTransport::new());
     mock.push(streamed_response("hello", Some("10")));
-    mock.push(streamed_response("hello world", Some("11")));
     let inner = mock_client(base_config(), mock.clone());
 
     let mut output = inner
@@ -1448,12 +1453,13 @@ async fn default_buffered_response_retries_a_truncated_body() {
         .await
         .unwrap();
 
-    assert_eq!(mock.request_count(), 2);
-    assert_eq!(output.get_all_data().await.unwrap(), b"hello world");
+    assert_eq!(mock.request_count(), 1);
+    assert!(!mock.requests.lock().unwrap()[0].stream_response);
+    assert_eq!(output.get_all_data().await.unwrap(), b"hello");
 }
 
-/// An operation marked as streaming keeps the body streamed, so the caller
-/// reads what arrived and no retry happens.
+/// An operation marked as streaming asks for a streamed body. The caller reads
+/// what arrived, and no retry happens.
 #[tokio::test]
 async fn stream_response_operation_is_not_buffered() {
     let mock = Arc::new(MockTransport::new());
@@ -1468,5 +1474,30 @@ async fn stream_response_operation_is_not_buffered() {
         .unwrap();
 
     assert_eq!(mock.request_count(), 1);
+    assert!(mock.requests.lock().unwrap()[0].stream_response);
     assert_eq!(output.get_all_data().await.unwrap(), b"hello");
+}
+
+/// The buffered handler mounted on a streaming operation reads the body inside
+/// the retry loop. A truncated one is retried.
+#[tokio::test]
+async fn mounted_buffered_handler_retries_a_truncated_body() {
+    let mock = Arc::new(MockTransport::new());
+    mock.push(streamed_response("hello", Some("10")));
+    mock.push(streamed_response("hello world", Some("11")));
+    let inner = mock_client(base_config(), mock.clone());
+
+    let mut input = get_object_input();
+    input.op_metadata.set(OPM_STREAM_RESPONSE, Arc::new(true));
+    input.op_metadata.set(
+        "opm-response-handler",
+        Arc::new(vec![buffered_response_handler()]),
+    );
+    let mut output = inner
+        .invoke_operation(input, OperationOptions::default())
+        .await
+        .unwrap();
+
+    assert_eq!(mock.request_count(), 2);
+    assert_eq!(output.get_all_data().await.unwrap(), b"hello world");
 }

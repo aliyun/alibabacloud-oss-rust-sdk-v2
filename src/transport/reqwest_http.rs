@@ -235,17 +235,21 @@ impl HttpTransport for ReqwestHttpTransport {
         let headers = response.headers().clone();
         let request_target = request.request_target();
 
-        // A HEAD response carries no content: its body is completed here.
+        // A HEAD response carries no content, and only a streamed request keeps
+        // the body open past this call.
+        let streamed = options.stream_response
+            && status.is_success()
+            && status != StatusCode::NON_AUTHORITATIVE_INFORMATION;
         let body = if request.method == http::Method::HEAD {
             ResponseBody::Buffered(bytes::Bytes::new())
-        } else if !status.is_success() || status == StatusCode::NON_AUTHORITATIVE_INFORMATION {
-            ResponseBody::Buffered(response.bytes().await?)
-        } else {
+        } else if streamed {
             ResponseBody::Stream(crate::BodyStream::new(
                 response
                     .bytes_stream()
                     .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>),
             ))
+        } else {
+            ResponseBody::Buffered(response.bytes().await?)
         };
 
         Ok(ResponseMessage {
@@ -398,6 +402,96 @@ mod tests {
         route.assert();
     }
 
+    /// RequestOptions that hands the response body out as a stream.
+    fn streamed_options() -> RequestOptions {
+        RequestOptions {
+            stream_response: true,
+            ..Default::default()
+        }
+    }
+
+    /// The default reads the body here and returns buffered bytes.
+    #[tokio::test]
+    async fn send_buffers_a_body_by_default() {
+        let mut server = mockito::Server::new_async().await;
+        let route = server
+            .mock("GET", "/key")
+            .with_status(200)
+            .with_body("hello")
+            .expect(1)
+            .create_async()
+            .await;
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("{}/key", server.url()));
+
+        let response = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect("the request is sent");
+        match response.body {
+            ResponseBody::Buffered(bytes) => assert_eq!(bytes, bytes::Bytes::from("hello")),
+            ResponseBody::Stream(_) => panic!("the body was streamed"),
+        }
+        route.assert();
+    }
+
+    /// A streamed request returns the body as a stream.
+    #[tokio::test]
+    async fn send_streams_a_body_when_asked() {
+        let mut server = mockito::Server::new_async().await;
+        let route = server
+            .mock("GET", "/key")
+            .with_status(200)
+            .with_body("hello")
+            .expect(1)
+            .create_async()
+            .await;
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("{}/key", server.url()));
+
+        let response = transport
+            .send(&mut request, &streamed_options())
+            .await
+            .expect("the request is sent");
+        assert!(matches!(response.body, ResponseBody::Stream(_)));
+        route.assert();
+    }
+
+    /// An error response and a 203 response are buffered whatever the request
+    /// asked for.
+    #[tokio::test]
+    async fn send_buffers_a_body_that_is_not_the_resource() {
+        for status in [500usize, 203] {
+            let mut server = mockito::Server::new_async().await;
+            let route = server
+                .mock("GET", "/key")
+                .with_status(status)
+                .with_body("payload")
+                .expect(1)
+                .create_async()
+                .await;
+
+            let transport = ReqwestHttpTransport::from_config(&Default::default())
+                .expect("transport from the default config");
+            let mut request =
+                RequestMessage::new(http::Method::GET, format!("{}/key", server.url()));
+
+            let response = transport
+                .send(&mut request, &streamed_options())
+                .await
+                .expect("the request is sent");
+            match response.body {
+                ResponseBody::Buffered(bytes) => assert_eq!(bytes, bytes::Bytes::from("payload")),
+                ResponseBody::Stream(_) => panic!("the {status} body was streamed"),
+            }
+            route.assert();
+        }
+    }
+
     /// A HEAD response body is completed by the transport, not streamed.
     #[tokio::test]
     async fn send_completes_a_head_response_without_a_body() {
@@ -478,13 +572,13 @@ mod tests {
                 .expect("transport from the default config");
             let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
             let mut response = transport
-                .send(&mut request, &RequestOptions::default())
+                .send(&mut request, &streamed_options())
                 .await
                 .expect("the request is sent");
 
             let mut body = response
                 .into_body_stream()
-                .expect("a success body is streamed");
+                .expect("a streamed success body is handed out");
             let chunk = body
                 .next()
                 .await
@@ -498,6 +592,66 @@ mod tests {
 
             server.join().expect("the server sees the release");
         }
+    }
+
+    /// A body that fails to decode releases the connection; the error is
+    /// returned instead of a response.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_body_read_closes_the_connection() {
+        use std::io::{ErrorKind, Read, Write};
+        use std::net::TcpListener;
+        use std::time::Duration;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        let addr = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accepted connection");
+            // Read the request head to its end.
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                socket
+                    .read_exact(&mut byte)
+                    .expect("the end of the request head");
+                head.push(byte[0]);
+            }
+            // A chunk size that is not hexadecimal ends the body in error.
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n\
+                      nothex\r\n",
+                )
+                .expect("the response head");
+            socket.flush().ok();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("a read timeout");
+            let mut probe = [0u8; 8];
+            match socket.read(&mut probe) {
+                Ok(0) => {}
+                Ok(n) => panic!("{n} bytes were read after the failed body"),
+                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
+                    panic!("the connection stayed open after the failed body");
+                }
+                // A reset counts as a release too.
+                Err(_) => {}
+            }
+        });
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+
+        let err = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect_err("the body fails to decode");
+        assert!(
+            err.to_string().contains("error decoding response body"),
+            "unexpected error: {err}"
+        );
+
+        server.join().expect("the server sees the release");
     }
 
     /// A buffer goes out whole, with a length this code never set.

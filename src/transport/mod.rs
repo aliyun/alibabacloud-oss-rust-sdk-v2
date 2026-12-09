@@ -15,6 +15,9 @@ pub struct RequestOptions {
     /// Read/write timeout for this send alone, overriding the timeout the
     /// transport was built with.
     pub read_write_timeout: Option<Duration>,
+    /// Hand the body to the caller as a stream instead of reading it here. Off
+    /// by default: a response then leaves the transport with a buffered body.
+    pub stream_response: bool,
 }
 
 /// Sends requests on an HTTP stack. The default implementation is
@@ -24,8 +27,13 @@ pub struct RequestOptions {
 #[allow(clippy::double_must_use)]
 #[async_trait]
 pub trait HttpTransport: Send + Sync {
-    /// Sends one request attempt and returns the response. Retryable
-    /// transport failures are reported as errors so the retryer can act.
+    /// Sends one request attempt and returns the response. Retryable transport
+    /// failures are reported as errors so the retryer can act.
+    ///
+    /// The body is a [`ResponseBody::Stream`] only when
+    /// [`RequestOptions::stream_response`] is set and the response is a success
+    /// other than 203; every other body is buffered. An error response body is
+    /// always buffered.
     async fn send(
         &self,
         request: &mut RequestMessage,

@@ -520,6 +520,34 @@ mod tests {
         route.assert();
     }
 
+    /// Reads once, waiting up to `timeout` for the peer to release the
+    /// connection. `Ok(0)` is a clean close, `Ok(n)` is leftover data, and
+    /// `Err(TimedOut)` means the connection stayed open.
+    fn probe_release(
+        mut socket: &std::net::TcpStream,
+        timeout: Duration,
+    ) -> std::io::Result<usize> {
+        use std::io::{ErrorKind, Read};
+        use std::time::Instant;
+
+        let deadline = Instant::now() + timeout;
+        let mut probe = [0u8; 8];
+        loop {
+            match socket.read(&mut probe) {
+                Ok(n) => return Ok(n),
+                Err(error)
+                    if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::Interrupted) =>
+                {
+                    if Instant::now() >= deadline {
+                        return Err(ErrorKind::TimedOut.into());
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
     /// Releasing a partially read body — by `close` or by drop — closes the
     /// connection instead of returning it to the pool.
     #[tokio::test(flavor = "multi_thread")]
@@ -554,13 +582,12 @@ mod tests {
                 // More body than a socket buffer holds.
                 socket.write_all(&vec![b'x'; 2 * 1024 * 1024]).ok();
                 socket
-                    .set_read_timeout(Some(Duration::from_secs(5)))
-                    .expect("a read timeout");
-                let mut probe = [0u8; 8];
-                match socket.read(&mut probe) {
+                    .set_nonblocking(true)
+                    .expect("nonblocking probe mode");
+                match probe_release(&socket, Duration::from_secs(5)) {
                     Ok(0) => {}
                     Ok(n) => panic!("{label} left {n} bytes to read on the connection"),
-                    Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
+                    Err(e) if e.kind() == ErrorKind::TimedOut => {
                         panic!("the connection stayed open after the {label}");
                     }
                     // A reset counts as a release too.
@@ -625,13 +652,12 @@ mod tests {
             // More body than a socket buffer holds.
             socket.write_all(&vec![b'x'; 2 * 1024 * 1024]).ok();
             socket
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .expect("a read timeout");
-            let mut probe = [0u8; 8];
-            match socket.read(&mut probe) {
+                .set_nonblocking(true)
+                .expect("nonblocking probe mode");
+            match probe_release(&socket, Duration::from_secs(5)) {
                 Ok(0) => {}
                 Ok(n) => panic!("the unread body left {n} bytes to read"),
-                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
+                Err(e) if e.kind() == ErrorKind::TimedOut => {
                     panic!("the connection stayed open after the unread body");
                 }
                 // A reset counts as a release too.
@@ -691,13 +717,12 @@ mod tests {
                 .expect("the response head");
             socket.flush().ok();
             socket
-                .set_read_timeout(Some(Duration::from_secs(5)))
-                .expect("a read timeout");
-            let mut probe = [0u8; 8];
-            match socket.read(&mut probe) {
+                .set_nonblocking(true)
+                .expect("nonblocking probe mode");
+            match probe_release(&socket, Duration::from_secs(5)) {
                 Ok(0) => {}
                 Ok(n) => panic!("{n} bytes were read after the failed body"),
-                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
+                Err(e) if e.kind() == ErrorKind::TimedOut => {
                     panic!("the connection stayed open after the failed body");
                 }
                 // A reset counts as a release too.

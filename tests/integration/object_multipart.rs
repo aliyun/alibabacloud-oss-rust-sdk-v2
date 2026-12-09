@@ -256,8 +256,8 @@ async fn test_abort_multipart_upload() {
         .await
         .expect_err("list_parts after abort should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 404);
-    assert_eq!(e.code, "NoSuchUpload");
+    assert_eq!(e.status_code(), 404);
+    assert_eq!(e.error_code(), "NoSuchUpload");
 
     delete_bucket(&client, &bucket).await;
 }
@@ -281,8 +281,8 @@ async fn test_abort_nonexistent_upload() {
         .await
         .expect_err("abort of nonexistent upload should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 404);
-    assert_eq!(e.code, "NoSuchUpload");
+    assert_eq!(e.status_code(), 404);
+    assert_eq!(e.error_code(), "NoSuchUpload");
 
     delete_bucket(&client, &bucket).await;
 }

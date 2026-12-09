@@ -60,7 +60,7 @@ async fn test_get_object_meta_nonexistent() {
         .await
         .expect_err("get_object_meta for missing key should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 404);
+    assert_eq!(e.status_code(), 404);
 
     delete_bucket(&client, &bucket).await;
 }

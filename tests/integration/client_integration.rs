@@ -115,8 +115,8 @@ async fn test_object_lifecycle_normal() {
         .await
         .expect_err("get_object after delete should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 404);
-    assert_eq!(e.code, "NoSuchKey");
+    assert_eq!(e.status_code(), 404);
+    assert_eq!(e.error_code(), "NoSuchKey");
 
     delete_bucket(&client, &bucket).await;
 }
@@ -188,10 +188,10 @@ async fn test_resource_not_exist() {
         .await
         .expect_err("get_object for missing key should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 404);
-    assert_eq!(e.code, "NoSuchKey");
-    assert!(!e.message.is_empty());
-    assert!(!e.request_id.is_empty());
+    assert_eq!(e.status_code(), 404);
+    assert_eq!(e.error_code(), "NoSuchKey");
+    assert!(!e.error_message().is_empty());
+    assert!(!e.request_id().is_empty());
 
     // HEAD has no response body; the status code must still surface.
     let err = client
@@ -203,7 +203,7 @@ async fn test_resource_not_exist() {
         .await
         .expect_err("head_object for missing key should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 404);
+    assert_eq!(e.status_code(), 404);
 
     delete_bucket(&client, &bucket).await;
 }
@@ -229,9 +229,9 @@ async fn test_invalid_credentials() {
         .await
         .expect_err("request with invalid credentials should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 403);
-    assert_eq!(e.code, "InvalidAccessKeyId");
-    assert!(!e.request_id.is_empty());
+    assert_eq!(e.status_code(), 403);
+    assert_eq!(e.error_code(), "InvalidAccessKeyId");
+    assert!(!e.request_id().is_empty());
 
     delete_bucket(&good_client, &bucket).await;
 }

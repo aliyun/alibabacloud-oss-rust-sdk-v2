@@ -379,11 +379,11 @@ async fn test_get_object_invalid_version_id() {
         .downcast_ref::<ServiceError>()
         .expect("expected ServiceError");
     assert!(
-        e.status_code == 400 || e.status_code == 404,
+        e.status_code() == 400 || e.status_code() == 404,
         "unexpected status: {}",
-        e.status_code
+        e.status_code()
     );
-    assert!(!e.code.is_empty());
+    assert!(!e.error_code().is_empty());
 
     client
         .delete_object(&DeleteObjectRequest {
@@ -459,7 +459,7 @@ async fn test_delete_multiple_objects() {
             .await
             .expect_err("head after batch delete should fail");
         let e = service_error(err.as_ref());
-        assert_eq!(e.status_code, 404);
+        assert_eq!(e.status_code(), 404);
     }
 
     // Quiet mode: no per-object entries in the response.
@@ -489,7 +489,7 @@ async fn test_delete_multiple_objects() {
         })
         .await
         .expect_err("head after quiet delete should fail");
-    assert_eq!(service_error(err.as_ref()).status_code, 404);
+    assert_eq!(service_error(err.as_ref()).status_code(), 404);
 
     delete_bucket(&client, &bucket).await;
 }

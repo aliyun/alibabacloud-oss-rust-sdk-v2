@@ -63,8 +63,8 @@ async fn test_put_get_object_acl() {
         }
         Err(err) => {
             let e = service_error(err.as_ref());
-            assert_eq!(e.status_code, 403);
-            assert_eq!(e.code, "AccessDenied");
+            assert_eq!(e.status_code(), 403);
+            assert_eq!(e.error_code(), "AccessDenied");
         }
     }
 
@@ -117,8 +117,8 @@ async fn test_get_object_acl_nonexistent() {
         .await
         .expect_err("get_object_acl for missing key should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 404);
-    assert_eq!(e.code, "NoSuchKey");
+    assert_eq!(e.status_code(), 404);
+    assert_eq!(e.error_code(), "NoSuchKey");
 
     delete_bucket(&client, &bucket).await;
 }
@@ -144,8 +144,8 @@ async fn test_put_object_acl_invalid_value() {
         .await
         .expect_err("invalid acl should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 400);
-    assert!(!e.code.is_empty());
+    assert_eq!(e.status_code(), 400);
+    assert!(!e.error_code().is_empty());
 
     client
         .delete_object(&DeleteObjectRequest {

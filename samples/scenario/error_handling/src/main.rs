@@ -78,12 +78,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(service_error) =
                 e.downcast_ref::<alibabacloud_oss_sdk_rust_v2::ServiceError>()
             {
-                println!("   HTTP status: {}", service_error.status_code);
-                println!("   Error code: {}", service_error.code);
-                println!("   Error message: {}", service_error.message);
-                println!("   Request ID: {}", service_error.request_id);
+                println!("   HTTP status: {}", service_error.status_code());
+                println!("   Error code: {}", service_error.error_code());
+                println!("   Error message: {}", service_error.error_message());
+                println!("   Request ID: {}", service_error.request_id());
 
-                if service_error.status_code == 404 || service_error.code == "NoSuchKey" {
+                if service_error.status_code() == 404 || service_error.error_code() == "NoSuchKey" {
                     println!("   This is a 404 error - object does not exist");
 
                     // Convert to custom error type

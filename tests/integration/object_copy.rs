@@ -143,8 +143,8 @@ async fn test_copy_object_forbid_overwrite() {
         .await
         .expect_err("forbid-overwrite copy should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 409);
-    assert_eq!(e.code, "FileAlreadyExists");
+    assert_eq!(e.status_code(), 409);
+    assert_eq!(e.error_code(), "FileAlreadyExists");
 
     // The destination must be untouched.
     assert_eq!(
@@ -185,8 +185,8 @@ async fn test_copy_object_nonexistent_source() {
         .await
         .expect_err("copy from missing source should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 404);
-    assert_eq!(e.code, "NoSuchKey");
+    assert_eq!(e.status_code(), 404);
+    assert_eq!(e.error_code(), "NoSuchKey");
 
     delete_bucket(&client, &bucket).await;
 }

@@ -115,12 +115,14 @@ match client.get_object(&request).await {
     Ok(_) => { /* 使用结果 */ }
     Err(e) => {
         if let Some(se) = e.downcast_ref::<alibabacloud_oss_sdk_rust_v2::ServiceError>() {
-            eprintln!("Status: {}", se.status_code);
-            eprintln!("Code: {}", se.code);
-            eprintln!("Message: {}", se.message);
-            eprintln!("EC: {}", se.ec);
-            eprintln!("Request ID: {}", se.request_id);
-            eprintln!("Request Target: {}", se.request_target);
+            eprintln!("Status: {}", se.status_code());
+            eprintln!("Code: {}", se.error_code());
+            eprintln!("Message: {}", se.error_message());
+            eprintln!("EC: {}", se.ec());
+            eprintln!("Request ID: {}", se.request_id());
+            eprintln!("Request Target: {}", se.request_target());
+            // XML body 的第一层子节点按名称收集。
+            eprintln!("HostId: {:?}", se.field("HostId"));
         } else {
             eprintln!("Client-side error: {}", e);
         }

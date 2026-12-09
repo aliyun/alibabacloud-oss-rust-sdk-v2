@@ -65,8 +65,8 @@ async fn test_put_get_bucket_acl() {
         }
         Err(err) => {
             let e = service_error(err.as_ref());
-            assert_eq!(e.status_code, 403);
-            assert_eq!(e.code, "AccessDenied");
+            assert_eq!(e.status_code(), 403);
+            assert_eq!(e.error_code(), "AccessDenied");
         }
     }
 
@@ -91,8 +91,8 @@ async fn test_put_bucket_acl_invalid_value() {
         .await
         .expect_err("invalid acl should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 400);
-    assert!(!e.code.is_empty());
+    assert_eq!(e.status_code(), 400);
+    assert!(!e.error_code().is_empty());
 
     delete_bucket(&client, &bucket).await;
 }

@@ -78,7 +78,12 @@ pub fn print_error(operation: &str, err: &SampleError) {
     if let Some(e) = err.downcast_ref::<ServiceError>() {
         eprintln!(
             "{} fail, status: {}, code: {}, message: {}, ec: {}, requestId: {}",
-            operation, e.status_code, e.code, e.message, e.ec, e.request_id
+            operation,
+            e.status_code(),
+            e.error_code(),
+            e.error_message(),
+            e.ec(),
+            e.request_id()
         );
     } else {
         eprintln!("{} fail, error: {}", operation, err);

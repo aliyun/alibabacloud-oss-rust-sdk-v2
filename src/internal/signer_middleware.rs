@@ -43,20 +43,19 @@ impl ExecuteMiddleware for SignerExecuteMiddleware {
     ) -> Result<ResponseMessage, Box<dyn std::error::Error + Send + Sync>> {
         if let Some(provider) = &self.credentials_provider {
             if provider.as_ref().type_id() != TypeId::of::<AnonymousCredentialsProvider>() {
-                let credentials = provider
-                    .get_credentials()
-                    .await
-                    .map_err(|err| ClientError {
-                        code: "CredentialsFetchException".to_string(),
-                        message: "fetch credentials failed".to_string(),
+                let credentials = provider.get_credentials().await.map_err(|err| {
+                    ClientError::with_source(
+                        "CredentialsFetchException",
+                        "fetch credentials failed",
                         err,
-                    })?;
+                    )
+                })?;
                 if !credentials.has_keys() {
-                    return Err(Box::new(ClientError {
-                        code: "CredentialsException".to_string(),
-                        message: "credentials is empty".to_string(),
-                        err: "credentials access key id or secret is empty".into(),
-                    }));
+                    return Err(Box::new(ClientError::with_source(
+                        "CredentialsException",
+                        "credentials is empty",
+                        "credentials access key id or secret is empty",
+                    )));
                 }
 
                 context.signing_context.credentials = Some(credentials);

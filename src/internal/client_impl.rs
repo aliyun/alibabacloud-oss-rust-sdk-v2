@@ -244,14 +244,13 @@ impl ClientImpl {
         // Anonymous credentials yield an unsigned URL.
         let signed = provider.as_ref().type_id() != TypeId::of::<AnonymousCredentialsProvider>();
         if signed {
-            let credentials = provider
-                .get_credentials()
-                .await
-                .map_err(|err| ClientError {
-                    code: "CredentialsFetchException".to_string(),
-                    message: "fetch credentials failed".to_string(),
+            let credentials = provider.get_credentials().await.map_err(|err| {
+                ClientError::with_source(
+                    "CredentialsFetchException",
+                    "fetch credentials failed",
                     err,
-                })?;
+                )
+            })?;
             if !credentials.has_keys() {
                 return Err(Box::new(ClientError::new(
                     "CredentialsException",
@@ -939,13 +938,13 @@ mod tests {
         let client_error = err
             .downcast_ref::<ClientError>()
             .expect("expected ClientError");
-        assert_eq!(client_error.code, "IllegalArgument");
+        assert_eq!(client_error.code(), "IllegalArgument");
         assert!(
             client_error
-                .message
+                .message()
                 .starts_with("EndpointProvider returns error, detail is ")
         );
-        assert!(client_error.message.contains("account id is null"));
+        assert!(client_error.message().contains("account id is null"));
     }
 
     #[test]
@@ -959,8 +958,8 @@ mod tests {
         let client_error = err
             .downcast_ref::<ClientError>()
             .expect("expected ClientError");
-        assert_eq!(client_error.code, "InvalidConfiguration");
-        assert_eq!(client_error.message, "endpoint is not set");
+        assert_eq!(client_error.code(), "InvalidConfiguration");
+        assert_eq!(client_error.message(), "endpoint is not set");
     }
 
     #[test]
@@ -975,7 +974,7 @@ mod tests {
         let client_error = err
             .downcast_ref::<ClientError>()
             .expect("expected ClientError");
-        assert_eq!(client_error.code, "InvalidParameter");
+        assert_eq!(client_error.code(), "InvalidParameter");
     }
 
     #[test]
@@ -1130,8 +1129,8 @@ mod tests {
         let client_error = err
             .downcast_ref::<ClientError>()
             .expect("expected ClientError");
-        assert_eq!(client_error.code, "InvalidConfiguration");
-        assert!(client_error.message.contains("invalid proxy host"));
+        assert_eq!(client_error.code(), "InvalidConfiguration");
+        assert!(client_error.message().contains("invalid proxy host"));
     }
 
     #[test]
@@ -1284,8 +1283,8 @@ mod tests {
                 let service_error = err
                     .downcast_ref::<crate::ServiceError>()
                     .expect("expected ServiceError");
-                assert_eq!(service_error.status_code, 403);
-                assert!(!service_error.code.is_empty());
+                assert_eq!(service_error.status_code(), 403);
+                assert!(!service_error.error_code().is_empty());
             }
         }
     }

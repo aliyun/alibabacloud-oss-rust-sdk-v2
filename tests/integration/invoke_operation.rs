@@ -95,8 +95,8 @@ async fn test_invoke_operation_service_error() {
         .await
         .expect_err("invoke GetObject for missing key should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 404);
-    assert_eq!(e.code, "NoSuchKey");
+    assert_eq!(e.status_code(), 404);
+    assert_eq!(e.error_code(), "NoSuchKey");
 
     delete_bucket(&client, &bucket).await;
 }

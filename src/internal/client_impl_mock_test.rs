@@ -211,29 +211,29 @@ async fn invoke_operation_fail() {
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, 403);
-    assert_eq!(service_error.code, "InvalidAccessKeyId");
+    assert_eq!(service_error.status_code(), 403);
+    assert_eq!(service_error.error_code(), "InvalidAccessKeyId");
     assert_eq!(
-        service_error.message,
+        service_error.error_message(),
         "The OSS Access Key Id you provided does not exist in our records."
     );
     // The request id comes from the XML body, not the response header.
-    assert_eq!(service_error.request_id, "id-1234");
-    assert_eq!(service_error.ec, "0002-00000902");
+    assert_eq!(service_error.request_id(), "id-1234");
+    assert_eq!(service_error.ec(), "0002-00000902");
     assert_eq!(
-        service_error.request_target,
+        service_error.request_target(),
         "PUT https://bucket.oss-cn-hangzhou.aliyuncs.com/?acl"
     );
     assert_eq!(
-        service_error.headers.get("x-oss-request-id"),
+        service_error.headers().get("x-oss-request-id"),
         Some("id-12345")
     );
     // Same case-insensitive lookup as the result models.
     assert_eq!(
-        service_error.headers.get("x-oss-request-id"),
+        service_error.headers().get("x-oss-request-id"),
         Some("id-12345")
     );
-    assert!(String::from_utf8_lossy(&service_error.snapshot).starts_with("<Error>"));
+    assert!(String::from_utf8_lossy(service_error.snapshot()).starts_with("<Error>"));
 }
 
 /// No region and no endpoint means verification fails before any send.
@@ -251,8 +251,8 @@ async fn verify_execute_args_invalid_endpoint() {
 
     assert_eq!(mock.request_count(), 0);
     let client_error = err.downcast_ref::<ClientError>().unwrap();
-    assert_eq!(client_error.code, "InvalidConfiguration");
-    assert_eq!(client_error.message, "endpoint is not set");
+    assert_eq!(client_error.code(), "InvalidConfiguration");
+    assert_eq!(client_error.message(), "endpoint is not set");
 }
 
 #[tokio::test]
@@ -270,8 +270,8 @@ async fn verify_execute_args_invalid_method() {
 
     assert_eq!(mock.request_count(), 0);
     let client_error = err.downcast_ref::<ClientError>().unwrap();
-    assert_eq!(client_error.code, "InvalidParameter");
-    assert!(client_error.message.contains("input.method"));
+    assert_eq!(client_error.code(), "InvalidParameter");
+    assert!(client_error.message().contains("input.method"));
 }
 
 #[tokio::test]
@@ -289,8 +289,8 @@ async fn verify_execute_args_invalid_bucket_name() {
 
     assert_eq!(mock.request_count(), 0);
     let client_error = err.downcast_ref::<ClientError>().unwrap();
-    assert_eq!(client_error.code, "InvalidParameter");
-    assert!(client_error.message.contains("input.bucket"));
+    assert_eq!(client_error.code(), "InvalidParameter");
+    assert!(client_error.message().contains("input.bucket"));
 }
 
 /// An empty key is rejected.
@@ -311,8 +311,8 @@ async fn verify_execute_args_invalid_object_name() {
 
     assert_eq!(mock.request_count(), 0);
     let client_error = err.downcast_ref::<ClientError>().unwrap();
-    assert_eq!(client_error.code, "InvalidParameter");
-    assert!(client_error.message.contains("input.key"));
+    assert_eq!(client_error.code(), "InvalidParameter");
+    assert!(client_error.message().contains("input.key"));
 }
 
 /// Default 3 attempts, then 4 from the configuration.
@@ -332,8 +332,8 @@ async fn config_retry_max_attempts_from_client_options() {
 
     assert_eq!(mock.request_count(), 3);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, 500);
-    assert_eq!(service_error.request_id, "id-3");
+    assert_eq!(service_error.status_code(), 500);
+    assert_eq!(service_error.request_id(), "id-3");
 
     // Max attempts is 4 from the configuration.
     let mock = Arc::new(MockTransport::new());
@@ -349,7 +349,7 @@ async fn config_retry_max_attempts_from_client_options() {
 
     assert_eq!(mock.request_count(), 4);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.request_id, "id-4");
+    assert_eq!(service_error.request_id(), "id-4");
 }
 
 #[tokio::test]
@@ -368,7 +368,7 @@ async fn config_retry_max_attempts_from_operation_options() {
 
     assert_eq!(mock.request_count(), 2);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.request_id, "id-2");
+    assert_eq!(service_error.request_id(), "id-2");
 }
 
 #[tokio::test]
@@ -389,7 +389,7 @@ async fn config_retry_max_attempts_nop_retryer() {
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.request_id, "id-1");
+    assert_eq!(service_error.request_id(), "id-1");
 }
 
 /// A 404 is not retryable.
@@ -409,8 +409,8 @@ async fn config_no_retry_error() {
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, 404);
-    assert_eq!(service_error.request_id, "id-1");
+    assert_eq!(service_error.status_code(), 404);
+    assert_eq!(service_error.request_id(), "id-1");
 }
 
 /// A replayable body is retried.
@@ -435,7 +435,7 @@ async fn config_seekable_stream() {
     let requests = mock.requests.lock().unwrap();
     assert_eq!(requests.last().unwrap().body_len, Some(11));
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.request_id, "id-3");
+    assert_eq!(service_error.request_id(), "id-3");
 }
 
 /// A one-shot stream body blocks retrying.
@@ -463,7 +463,7 @@ async fn config_no_seekable_stream() {
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.request_id, "id-1");
+    assert_eq!(service_error.request_id(), "id-1");
 }
 
 /// With a 100ms fixed delay, two retries sleep at least 200ms in total.
@@ -487,7 +487,7 @@ async fn check_backoff_sleep_time() {
 
     assert_eq!(mock.request_count(), 3);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.request_id, "id-3");
+    assert_eq!(service_error.request_id(), "id-3");
     assert!(elapsed >= Duration::from_millis(200));
     assert!(elapsed < Duration::from_secs(2));
 }
@@ -594,8 +594,8 @@ async fn returns_empty_credentials() {
 
     assert_eq!(mock.request_count(), 0);
     let client_error = err.downcast_ref::<ClientError>().unwrap();
-    assert_eq!(client_error.code, "CredentialsException");
-    assert_eq!(client_error.message, "credentials is empty");
+    assert_eq!(client_error.code(), "CredentialsException");
+    assert_eq!(client_error.message(), "credentials is empty");
 }
 
 /// A credentials fetch failure surfaces as a credentials error before any
@@ -616,8 +616,8 @@ async fn returns_credentials_with_error() {
 
     assert_eq!(mock.request_count(), 0);
     let client_error = err.downcast_ref::<ClientError>().unwrap();
-    assert_eq!(client_error.code, "CredentialsFetchException");
-    assert_eq!(client_error.message, "fetch credentials failed");
+    assert_eq!(client_error.code(), "CredentialsFetchException");
+    assert_eq!(client_error.message(), "fetch credentials failed");
 }
 
 /// Runs one addressing case and asserts the sent URL.
@@ -1054,16 +1054,16 @@ async fn presign_misc() {
     let inner = mock_client(config, Arc::new(MockTransport::new()));
     let err = inner.presign(presign_input(), None).await.unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();
-    assert_eq!(client_error.code, "CredentialsException");
-    assert_eq!(client_error.message, "credentials is empty");
+    assert_eq!(client_error.code(), "CredentialsException");
+    assert_eq!(client_error.message(), "credentials is empty");
 
     // No credentials provider at all.
     let config = Config::default().with_region("cn-hangzhou");
     let inner = mock_client(config, Arc::new(MockTransport::new()));
     let err = inner.presign(presign_input(), None).await.unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();
-    assert_eq!(client_error.code, "IllegalArgument");
-    assert_eq!(client_error.message, "Credentials provider is null.");
+    assert_eq!(client_error.code(), "IllegalArgument");
+    assert_eq!(client_error.message(), "Credentials provider is null.");
 }
 
 /// V4 presigned URLs are valid for at most 7 days; a past expiration is
@@ -1080,9 +1080,9 @@ async fn presign_v4_expiration_out_of_range() {
         .await
         .unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();
-    assert_eq!(client_error.code, "InvalidParameter");
+    assert_eq!(client_error.code(), "InvalidParameter");
     assert_eq!(
-        client_error.message,
+        client_error.message(),
         "expiration exceeds the maximum of 7 days for V4 signature"
     );
 
@@ -1091,9 +1091,9 @@ async fn presign_v4_expiration_out_of_range() {
         .await
         .unwrap_err();
     let client_error = err.downcast_ref::<ClientError>().unwrap();
-    assert_eq!(client_error.code, "InvalidParameter");
+    assert_eq!(client_error.code(), "InvalidParameter");
     assert_eq!(
-        client_error.message,
+        client_error.message(),
         "expiration is before the current time"
     );
 }
@@ -1142,15 +1142,15 @@ async fn returns_service_exception_normal() {
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, 404);
-    assert_eq!(service_error.request_id, "5C3D9175B6FC201293AD****");
-    assert_eq!(service_error.code, "NoSuchBucket");
+    assert_eq!(service_error.status_code(), 404);
+    assert_eq!(service_error.request_id(), "5C3D9175B6FC201293AD****");
+    assert_eq!(service_error.error_code(), "NoSuchBucket");
     assert_eq!(
-        service_error.message,
+        service_error.error_message(),
         "The specified bucket does not exist."
     );
-    assert_eq!(service_error.ec, "0015-00000101");
-    assert_eq!(service_error.snapshot, NO_SUCH_BUCKET_XML.as_bytes());
+    assert_eq!(service_error.ec(), "0015-00000101");
+    assert_eq!(service_error.snapshot(), NO_SUCH_BUCKET_XML.as_bytes());
 }
 
 /// An empty body falls back to the base64-encoded x-oss-err header.
@@ -1189,15 +1189,15 @@ async fn returns_service_exception_in_header() {
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, 404);
-    assert_eq!(service_error.request_id, "5C3D9175B6FC201293AD****");
-    assert_eq!(service_error.code, "NoSuchBucket");
+    assert_eq!(service_error.status_code(), 404);
+    assert_eq!(service_error.request_id(), "5C3D9175B6FC201293AD****");
+    assert_eq!(service_error.error_code(), "NoSuchBucket");
     assert_eq!(
-        service_error.message,
+        service_error.error_message(),
         "The specified bucket does not exist."
     );
-    assert_eq!(service_error.ec, "0015-00000101");
-    assert_eq!(service_error.snapshot, NO_SUCH_BUCKET_XML.as_bytes());
+    assert_eq!(service_error.ec(), "0015-00000101");
+    assert_eq!(service_error.snapshot(), NO_SUCH_BUCKET_XML.as_bytes());
 }
 
 /// BadErrorResponse / "Empty body", request id from the response header.
@@ -1214,12 +1214,12 @@ async fn returns_service_exception_empty_body() {
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, 404);
-    assert_eq!(service_error.request_id, "id-12345");
-    assert_eq!(service_error.code, "BadErrorResponse");
-    assert_eq!(service_error.message, "Empty body");
-    assert!(service_error.ec.is_empty());
-    assert!(service_error.snapshot.is_empty());
+    assert_eq!(service_error.status_code(), 404);
+    assert_eq!(service_error.request_id(), "id-12345");
+    assert_eq!(service_error.error_code(), "BadErrorResponse");
+    assert_eq!(service_error.error_message(), "Empty body");
+    assert!(service_error.ec().is_empty());
+    assert!(service_error.snapshot().is_empty());
 }
 
 /// A root node other than Error is a ParseXMLError.
@@ -1239,16 +1239,16 @@ async fn returns_service_exception_not_error_format() {
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, 404);
-    assert_eq!(service_error.request_id, "id-12345");
-    assert_eq!(service_error.code, "ParseXMLError");
+    assert_eq!(service_error.status_code(), 404);
+    assert_eq!(service_error.request_id(), "id-12345");
+    assert_eq!(service_error.error_code(), "ParseXMLError");
     assert!(
         service_error
-            .message
+            .error_message()
             .starts_with("Xml format invalid, root node name is not Error. the content")
     );
-    assert!(service_error.ec.is_empty());
-    assert!(String::from_utf8_lossy(&service_error.snapshot).starts_with("<NotError>"));
+    assert!(service_error.ec().is_empty());
+    assert!(String::from_utf8_lossy(service_error.snapshot()).starts_with("<NotError>"));
 }
 
 /// Leading garbage before the root node is still a ParseXMLError.
@@ -1271,13 +1271,13 @@ async fn returns_service_exception_not_xml_format() {
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.code, "ParseXMLError");
+    assert_eq!(service_error.error_code(), "ParseXMLError");
     assert!(
         service_error
-            .message
+            .error_message()
             .starts_with("Xml format invalid, root node name is not Error. the content")
     );
-    assert!(String::from_utf8_lossy(&service_error.snapshot).starts_with("NotError \n"));
+    assert!(String::from_utf8_lossy(service_error.snapshot()).starts_with("NotError \n"));
 }
 
 /// An InnerError subtree is ignored; the known fields still parse.
@@ -1298,15 +1298,15 @@ async fn returns_service_exception_complex_error_format() {
 
     assert_eq!(mock.request_count(), 1);
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, 404);
-    assert_eq!(service_error.request_id, "5C3D9175B6FC201293AD****");
-    assert_eq!(service_error.code, "NoSuchBucket");
+    assert_eq!(service_error.status_code(), 404);
+    assert_eq!(service_error.request_id(), "5C3D9175B6FC201293AD****");
+    assert_eq!(service_error.error_code(), "NoSuchBucket");
     assert_eq!(
-        service_error.message,
+        service_error.error_message(),
         "The specified bucket does not exist."
     );
-    assert_eq!(service_error.ec, "0015-00000101");
-    assert_eq!(service_error.snapshot, body.as_bytes());
+    assert_eq!(service_error.ec(), "0015-00000101");
+    assert_eq!(service_error.snapshot(), body.as_bytes());
 }
 
 // ---------------------------------------------------------------------------
@@ -1334,10 +1334,10 @@ async fn pre_post_service_error_error_still_parsed() {
         .unwrap_err();
 
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, 403);
-    assert_eq!(service_error.code, "InvalidAccessKeyId");
+    assert_eq!(service_error.status_code(), 403);
+    assert_eq!(service_error.error_code(), "InvalidAccessKeyId");
     assert_eq!(
-        service_error.message,
+        service_error.error_message(),
         "The OSS Access Key Id you provided does not exist in our records."
     );
 }
@@ -1368,7 +1368,7 @@ async fn pre_post_service_error_success_handlers_blocked_on_error() {
 
     assert!(!called.load(Ordering::SeqCst));
     let service_error = err.downcast_ref::<ServiceError>().unwrap();
-    assert_eq!(service_error.status_code, 403);
+    assert_eq!(service_error.status_code(), 403);
 }
 
 /// User response handlers run for successful responses.

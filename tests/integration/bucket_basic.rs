@@ -45,8 +45,8 @@ async fn test_create_and_delete_bucket() {
         .await
         .expect_err("get_bucket_info after delete should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 404);
-    assert_eq!(e.code, "NoSuchBucket");
+    assert_eq!(e.status_code(), 404);
+    assert_eq!(e.error_code(), "NoSuchBucket");
 }
 
 #[tokio::test]
@@ -94,9 +94,9 @@ async fn test_delete_nonexistent_bucket() {
         .await
         .expect_err("delete of nonexistent bucket should fail");
     let e = service_error(err.as_ref());
-    assert_eq!(e.status_code, 404);
-    assert_eq!(e.code, "NoSuchBucket");
-    assert!(!e.request_id.is_empty());
+    assert_eq!(e.status_code(), 404);
+    assert_eq!(e.error_code(), "NoSuchBucket");
+    assert!(!e.request_id().is_empty());
 }
 
 #[tokio::test]

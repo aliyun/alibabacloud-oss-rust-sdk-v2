@@ -100,7 +100,7 @@ impl ErrorRetryable for HTTPStatusCodeRetryable {
         }
         // Service errors carry the HTTP status code of the error response.
         if let Some(service_error) = err.downcast_ref::<crate::ServiceError>() {
-            return is_retryable_status(service_error.status_code);
+            return is_retryable_status(service_error.status_code());
         }
         false
     }
@@ -133,30 +133,24 @@ mod tests_http_status_code_retryable {
         assert!(!retryable.is_error_retryable(&err));
     }
 
+    /// Builds a service error with the given HTTP status code.
+    fn service_error(status_code: i32) -> crate::ServiceError {
+        crate::ServiceError::new(
+            status_code,
+            String::new(),
+            std::collections::HashMap::new(),
+            crate::Headers::new(),
+            bytes::Bytes::new(),
+        )
+    }
+
     #[test]
     fn test_is_error_retryable_with_service_error() {
         let retryable = HTTPStatusCodeRetryable;
-        let mut service_error = crate::ServiceError {
-            code: "Throttling".to_string(),
-            message: String::new(),
-            request_id: String::new(),
-            ec: String::new(),
-            status_code: 429,
-            snapshot: Vec::new(),
-            timestamp: None,
-            request_target: String::new(),
-            headers: crate::Headers::new(),
-        };
-        assert!(retryable.is_error_retryable(&service_error));
-
-        service_error.status_code = 500;
-        assert!(retryable.is_error_retryable(&service_error));
-
-        service_error.status_code = 503;
-        assert!(retryable.is_error_retryable(&service_error));
-
-        service_error.status_code = 404;
-        assert!(!retryable.is_error_retryable(&service_error));
+        assert!(retryable.is_error_retryable(&service_error(429)));
+        assert!(retryable.is_error_retryable(&service_error(500)));
+        assert!(retryable.is_error_retryable(&service_error(503)));
+        assert!(!retryable.is_error_retryable(&service_error(404)));
     }
 }
 
@@ -170,6 +164,11 @@ static RETRY_SERVICE_ERROR_CODES: &[&str] = &[
 
 impl ErrorRetryable for ServiceErrorCodeRetryable {
     fn is_error_retryable(&self, err: &(dyn std::error::Error + 'static)) -> bool {
+        // A service error exposes its code directly, so compare it instead of
+        // scanning the display text.
+        if let Some(service_error) = err.downcast_ref::<crate::ServiceError>() {
+            return RETRY_SERVICE_ERROR_CODES.contains(&service_error.error_code());
+        }
         let err_code = err.to_string();
         RETRY_SERVICE_ERROR_CODES
             .iter()
@@ -180,6 +179,33 @@ impl ErrorRetryable for ServiceErrorCodeRetryable {
 #[cfg(test)]
 mod tests_service_error_code_retryable {
     use super::*;
+
+    /// Builds a service error whose body carries the given fields.
+    fn service_error(fields: &[(&str, &str)]) -> crate::ServiceError {
+        crate::ServiceError::new(
+            403,
+            String::new(),
+            fields
+                .iter()
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect(),
+            crate::Headers::new(),
+            bytes::Bytes::new(),
+        )
+    }
+
+    #[test]
+    fn test_is_error_retryable_service_error_matches_the_code_field() {
+        let retryable = ServiceErrorCodeRetryable;
+
+        // A retryable code in the message text alone is not enough.
+        assert!(!retryable.is_error_retryable(&service_error(&[
+            ("Code", "NoSuchKey"),
+            ("Message", "RequestTimeTooSkewed"),
+        ])));
+
+        assert!(retryable.is_error_retryable(&service_error(&[("Code", "RequestTimeTooSkewed")])));
+    }
 
     #[test]
     fn test_is_error_retryable_with_retryable_error_code() {

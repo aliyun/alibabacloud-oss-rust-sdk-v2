@@ -2,8 +2,8 @@
 
 use super::{
     encode_copy_source, fill_common, merge_common, merge_metadata, params, require_non_empty,
+    take_body_bytes,
 };
-use crate::BodyDataReader;
 use crate::models::ToWire;
 use crate::models::{
     CopyObjectRequest, CopyObjectResult, CopyObjectResultXml, DeleteMultipleObjectsRequest,
@@ -187,7 +187,7 @@ pub(crate) fn to_get_object(
     mut output: OperationOutput,
 ) -> Result<GetObjectResult, Box<dyn std::error::Error + Send + Sync>> {
     let mut result = GetObjectResult {
-        body: output.body.take(),
+        body: std::mem::take(&mut output.body).into_body_stream(),
         ..Default::default()
     };
     fill_common(&mut result.status, &mut result.headers, &mut output);
@@ -356,7 +356,7 @@ pub(crate) async fn to_copy_object(
 
     // Parse the XML response body if it exists; the getters prefer the XML
     // values and fall back to the response headers.
-    let body_bytes = output.get_all_data().await?;
+    let body_bytes = take_body_bytes(&mut output).await?;
     let body_data = String::from_utf8_lossy(&body_bytes);
     if !body_data.trim().is_empty() {
         result.xml_body = quick_xml::de::from_str::<CopyObjectResultXml>(&body_data).ok();
@@ -408,7 +408,7 @@ pub(crate) fn from_delete_multiple_objects(
 pub(crate) async fn to_delete_multiple_objects(
     mut output: OperationOutput,
 ) -> Result<DeleteMultipleObjectsResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_data = output.get_all_data().await?;
+    let body_data = take_body_bytes(&mut output).await?;
     let data_str = String::from_utf8_lossy(&body_data);
     // In quiet mode the service returns an empty body.
     let mut result = if data_str.trim().is_empty() {
@@ -472,6 +472,7 @@ pub(crate) fn to_get_object_meta(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::BodyDataReader;
     use crate::models::{Delete, ObjectIdentifier};
     use bytes::Bytes;
     use chrono::DateTime;
@@ -489,9 +490,7 @@ mod tests {
     fn output_with_body(body: &'static str) -> OperationOutput {
         OperationOutput {
             status: 200,
-            body: Some(crate::BodyStream::new(futures_util::stream::once(
-                async move { Ok(Bytes::from(body)) },
-            ))),
+            body: crate::ResponseBody::Buffered(Bytes::from(body)),
             ..Default::default()
         }
     }
@@ -833,9 +832,7 @@ mod tests {
             ("x-oss-delete-marker", "true"),
             ("x-oss-version-id", "version-1"),
         ]);
-        output.body = Some(crate::BodyStream::new(futures_util::stream::once(async {
-            Ok(Bytes::from_static(b"hello"))
-        })));
+        output.body = crate::ResponseBody::Buffered(Bytes::from_static(b"hello"));
 
         let mut result = to_get_object(output).unwrap();
         assert_eq!(result.content_length(), 1024);
@@ -1095,11 +1092,7 @@ mod tests {
             ("x-oss-copy-source-version-id", "source-version-1"),
             ("x-oss-hash-crc64ecma", "1234567890"),
         ]);
-        output.body = Some(crate::BodyStream::new(futures_util::stream::once(async {
-            Ok(Bytes::from_static(
-                b"<CopyObjectResult><ETag>\"xml-etag\"</ETag><LastModified>2024-01-02T03:04:05.000Z</LastModified></CopyObjectResult>",
-            ))
-        })));
+        output.body = crate::ResponseBody::Buffered(Bytes::from_static(b"<CopyObjectResult><ETag>\"xml-etag\"</ETag><LastModified>2024-01-02T03:04:05.000Z</LastModified></CopyObjectResult>"));
 
         let result = to_copy_object(output).await.unwrap();
         assert_eq!(result.etag(), "\"xml-etag\"");

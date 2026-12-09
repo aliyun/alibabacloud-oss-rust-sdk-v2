@@ -594,6 +594,73 @@ mod tests {
         }
     }
 
+    /// Clearing the body of an operation output that was never read releases
+    /// the connection, and the rest of the output stays usable.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn dropping_an_unread_output_body_releases_the_connection() {
+        use std::io::{ErrorKind, Read, Write};
+        use std::net::TcpListener;
+        use std::time::Duration;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        let addr = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accepted connection");
+            // Read the request head to its end.
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                socket
+                    .read_exact(&mut byte)
+                    .expect("the end of the request head");
+                head.push(byte[0]);
+            }
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\
+                      content-length: 2097152\r\n\r\n",
+                )
+                .expect("the response head");
+            socket.flush().ok();
+            // More body than a socket buffer holds.
+            socket.write_all(&vec![b'x'; 2 * 1024 * 1024]).ok();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .expect("a read timeout");
+            let mut probe = [0u8; 8];
+            match socket.read(&mut probe) {
+                Ok(0) => {}
+                Ok(n) => panic!("the unread body left {n} bytes to read"),
+                Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
+                    panic!("the connection stayed open after the unread body");
+                }
+                // A reset counts as a release too.
+                Err(_) => {}
+            }
+        });
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let response = transport
+            .send(&mut request, &streamed_options())
+            .await
+            .expect("the request is sent");
+        assert!(matches!(response.body, ResponseBody::Stream(_)));
+
+        let mut output = crate::OperationOutput {
+            status: i32::from(response.status.as_u16()),
+            body: response.body,
+            ..Default::default()
+        };
+        assert!(output.body.is_stream());
+        output.body = ResponseBody::default();
+
+        // The output itself is still in scope and readable.
+        assert_eq!(output.status, 200);
+        server.join().expect("the server sees the release");
+    }
+
     /// A body that fails to decode releases the connection; the error is
     /// returned instead of a response.
     #[tokio::test(flavor = "multi_thread")]

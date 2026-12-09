@@ -176,15 +176,14 @@ impl ClientImpl {
         self.apply_operation_options(&mut context, &input, &opts);
         let mut request = self.apply_operation_input(&mut context, input)?;
 
-        let mut response = self
+        let response = self
             .execute_stack
             .execute(&mut request, &mut context)
             .await?;
-        let body = response.into_body_stream();
         Ok(OperationOutput {
             status: i32::from(response.status.as_u16()),
             headers: Headers::from_header_map(&response.headers),
-            body,
+            body: response.body,
             op_metadata: OperationMetadata::default(),
         })
     }

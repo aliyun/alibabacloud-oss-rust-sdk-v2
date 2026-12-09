@@ -62,7 +62,7 @@ fn test_operation_output_default() {
     // 0 means "no response".
     assert_eq!(output.status, 0);
     assert!(output.headers.is_empty());
-    assert!(output.body.is_none());
+    assert!(output.body.into_body_stream().is_none());
 }
 
 #[test]

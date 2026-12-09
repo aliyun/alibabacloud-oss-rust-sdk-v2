@@ -178,8 +178,8 @@ async fn invoke_operation_success() {
     assert_eq!(mock.request_count(), 1);
     assert_eq!(output.status, 200);
     assert_eq!(output.headers.get("x-oss-request-id"), Some("id-1234"));
-    // An empty buffered body becomes no stream.
-    assert!(output.body.is_none());
+    // An empty body leaves the transport's buffered form in place.
+    assert!(!output.body.is_stream());
 
     let requests = mock.requests.lock().unwrap();
     assert_eq!(requests[0].method, Method::PUT);

@@ -1,7 +1,6 @@
 //! Serde for service operations.
 
-use super::{fill_common, merge_common, params};
-use crate::BodyDataReader;
+use super::{fill_common, merge_common, params, take_body_bytes};
 use crate::Headers;
 use crate::models::{ListBucketsRequest, ListBucketsResult, ListBucketsResultXml, ToWire};
 use crate::utils::{EMPTY_CONTENT_MD5, url_decode};
@@ -49,7 +48,7 @@ pub(crate) fn from_list_buckets(
 pub(crate) async fn to_list_buckets(
     mut output: OperationOutput,
 ) -> Result<ListBucketsResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_bytes = output.get_all_data().await?;
+    let body_bytes = take_body_bytes(&mut output).await?;
     let body_data = String::from_utf8_lossy(&body_bytes);
     let xml: ListBucketsResultXml = quick_xml::de::from_str(&body_data)?;
     let mut result = ListBucketsResult {
@@ -171,11 +170,7 @@ mod tests {
     async fn to_list_buckets_parses_xml_and_decodes_prefix() {
         let output = OperationOutput {
             status: 200,
-            body: Some(crate::BodyStream::new(futures_util::stream::once(async {
-                Ok(Bytes::from_static(
-                    b"<ListAllMyBucketsResult><Prefix>p%2F</Prefix><Marker>marker</Marker><MaxKeys>100</MaxKeys><IsTruncated>false</IsTruncated><Buckets><Bucket><Name>b1</Name><Location>oss-cn-hangzhou</Location><CreationDate>2024-01-01T00:00:00Z</CreationDate></Bucket></Buckets></ListAllMyBucketsResult>",
-                ))
-            }))),
+            body: crate::ResponseBody::Buffered(Bytes::from_static(b"<ListAllMyBucketsResult><Prefix>p%2F</Prefix><Marker>marker</Marker><MaxKeys>100</MaxKeys><IsTruncated>false</IsTruncated><Buckets><Bucket><Name>b1</Name><Location>oss-cn-hangzhou</Location><CreationDate>2024-01-01T00:00:00Z</CreationDate></Bucket></Buckets></ListAllMyBucketsResult>")),
             ..Default::default()
         };
 

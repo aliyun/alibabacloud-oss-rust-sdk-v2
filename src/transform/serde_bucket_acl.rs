@@ -1,7 +1,6 @@
 //! Serde for bucket acl operations.
 
-use super::{fill_common, merge_common, params, require_non_empty};
-use crate::BodyDataReader;
+use super::{fill_common, merge_common, params, require_non_empty, take_body_bytes};
 use crate::Headers;
 use crate::models::{
     AccessControlPolicy, GetBucketAclRequest, GetBucketAclResult, PutBucketAclRequest,
@@ -35,7 +34,7 @@ pub(crate) async fn to_get_bucket_acl(
     mut output: OperationOutput,
 ) -> Result<GetBucketAclResult, Box<dyn std::error::Error + Send + Sync>> {
     let mut result = GetBucketAclResult::default();
-    let body_data = output.get_all_data().await?;
+    let body_data = take_body_bytes(&mut output).await?;
     if !body_data.is_empty() {
         let data_str = String::from_utf8_lossy(&body_data);
         result.access_control_policy =
@@ -110,11 +109,7 @@ mod tests {
     async fn to_get_bucket_acl_parses_xml() {
         let output = OperationOutput {
             status: 200,
-            body: Some(crate::BodyStream::new(futures_util::stream::once(async {
-                Ok(Bytes::from_static(
-                    b"<AccessControlPolicy><AccessControlList><Grant>public-read</Grant></AccessControlList><Owner><ID>owner-id</ID></Owner></AccessControlPolicy>",
-                ))
-            }))),
+            body: crate::ResponseBody::Buffered(Bytes::from_static(b"<AccessControlPolicy><AccessControlList><Grant>public-read</Grant></AccessControlList><Owner><ID>owner-id</ID></Owner></AccessControlPolicy>")),
             ..Default::default()
         };
 
@@ -139,11 +134,7 @@ mod tests {
     async fn get_bucket_acl_policy_round_trips() {
         let output = OperationOutput {
             status: 200,
-            body: Some(crate::BodyStream::new(futures_util::stream::once(async {
-                Ok(Bytes::from_static(
-                    b"<AccessControlPolicy><AccessControlList><Grant>private</Grant></AccessControlList></AccessControlPolicy>",
-                ))
-            }))),
+            body: crate::ResponseBody::Buffered(Bytes::from_static(b"<AccessControlPolicy><AccessControlList><Grant>private</Grant></AccessControlList></AccessControlPolicy>")),
             ..Default::default()
         };
 

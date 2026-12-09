@@ -6,7 +6,7 @@ use std::time::Duration;
 use crate::utils::{is_valid_bucket_name, is_valid_method, is_valid_object_name};
 use crate::{ByteContent, ClientError, Headers};
 
-use super::{BodyDataReader, BodyStream};
+use super::{BodyDataReader, BodyStream, ResponseBody};
 
 #[derive(Default, Debug, Clone)]
 pub struct OperationMetadata {
@@ -67,7 +67,10 @@ pub struct OperationOutput {
     /// received.
     pub status: i32,
     pub headers: Headers,
-    pub body: Option<BodyStream>,
+    /// The body as the transport returned it: streamed for an operation marked
+    /// with [`OPM_STREAM_RESPONSE`](crate::OPM_STREAM_RESPONSE), buffered
+    /// otherwise.
+    pub body: ResponseBody,
     pub op_metadata: OperationMetadata,
 }
 
@@ -76,19 +79,27 @@ impl std::fmt::Debug for OperationOutput {
         f.debug_struct("OperationOutput")
             .field("status", &self.status)
             .field("headers", &self.headers)
-            .field("body", &"<stream>") // Don't print the stream itself
+            .field("body", &self.body)
             .field("op_metadata", &self.op_metadata)
             .finish()
     }
 }
 
 impl BodyDataReader for OperationOutput {
+    /// A buffered body is read from memory, without a stream wrapper.
+    async fn get_all_data(&mut self) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
+        std::mem::take(&mut self.body)
+            .into_bytes()
+            .await
+            .map(|bytes| bytes.to_vec())
+    }
+
     fn take_body(&mut self) -> Option<BodyStream> {
-        self.body.take()
+        std::mem::take(&mut self.body).into_body_stream()
     }
 
     fn set_body(&mut self, body: Option<BodyStream>) {
-        self.body = body;
+        self.body = body.map_or(ResponseBody::default(), ResponseBody::Stream);
     }
 }
 
@@ -98,7 +109,8 @@ impl Clone for OperationOutput {
         OperationOutput {
             status: self.status,
             headers: self.headers.clone(),
-            body: None, // Streams cannot be cloned.
+            // A clone carries no body.
+            body: ResponseBody::default(),
             op_metadata: self.op_metadata.clone(),
         }
     }

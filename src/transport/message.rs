@@ -4,7 +4,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use http::{HeaderMap, Method, StatusCode};
 
-use crate::{BodyStream, ByteContent};
+use crate::{BodyStream, ByteContent, ResponseBody};
 
 /// The largest body length reserved up front when draining a streamed body.
 const RESERVE_LIMIT: usize = 8 * 1024 * 1024;
@@ -73,15 +73,6 @@ impl fmt::Debug for RequestMessage {
     }
 }
 
-/// The response body, either streamed or buffered in memory.
-///
-/// Error responses (non-2xx) and 203 responses are buffered by the transport
-/// middleware.
-pub enum ResponseBody {
-    Stream(BodyStream),
-    Buffered(Bytes),
-}
-
 /// The HTTP response message returned by the executor stack.
 pub struct ResponseMessage {
     pub status: StatusCode,
@@ -105,41 +96,18 @@ impl ResponseMessage {
     /// necessary. The buffered content is kept for subsequent calls. A read
     /// error discards the unread remainder.
     pub async fn body_bytes(&mut self) -> Result<Bytes, Box<dyn std::error::Error + Send + Sync>> {
-        if matches!(self.body, ResponseBody::Stream(_)) {
-            let stream =
-                match std::mem::replace(&mut self.body, ResponseBody::Buffered(Bytes::new())) {
-                    ResponseBody::Stream(stream) => stream,
-                    ResponseBody::Buffered(_) => unreachable!(),
-                };
-            // The stated length sizes the buffer once, up to the reserve limit.
-            let reserve = self
-                .header("content-length")
-                .and_then(|value| value.parse::<usize>().ok())
-                .unwrap_or(0)
-                .min(RESERVE_LIMIT);
-            let bytes = stream.drain(reserve).await?;
-            self.body = ResponseBody::Buffered(bytes.clone());
-        }
-        match &self.body {
-            ResponseBody::Buffered(bytes) => Ok(bytes.clone()),
-            ResponseBody::Stream(_) => unreachable!(),
-        }
+        // The stated length sizes the buffer once, up to the reserve limit.
+        let reserve = self
+            .header("content-length")
+            .and_then(|value| value.parse::<usize>().ok())
+            .unwrap_or(0)
+            .min(RESERVE_LIMIT);
+        self.body.bytes_with_reserve(reserve).await
     }
 
     /// Converts the body into a stream for streaming consumption.
     pub fn into_body_stream(&mut self) -> Option<BodyStream> {
-        match std::mem::replace(&mut self.body, ResponseBody::Buffered(Bytes::new())) {
-            ResponseBody::Stream(stream) => Some(stream),
-            ResponseBody::Buffered(bytes) => {
-                if bytes.is_empty() {
-                    None
-                } else {
-                    Some(BodyStream::new(futures_util::stream::once(async {
-                        Ok(bytes)
-                    })))
-                }
-            }
-        }
+        std::mem::take(&mut self.body).into_body_stream()
     }
 }
 

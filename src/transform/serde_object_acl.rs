@@ -1,7 +1,6 @@
 //! Serde for object acl operations.
 
-use super::{fill_common, merge_common, params, require_non_empty};
-use crate::BodyDataReader;
+use super::{fill_common, merge_common, params, require_non_empty, take_body_bytes};
 use crate::Headers;
 use crate::models::{
     AccessControlPolicy, GetObjectAclRequest, GetObjectAclResult, PutObjectAclRequest,
@@ -42,7 +41,7 @@ pub(crate) async fn to_get_object_acl(
     mut output: OperationOutput,
 ) -> Result<GetObjectAclResult, Box<dyn std::error::Error + Send + Sync>> {
     let mut result = GetObjectAclResult::default();
-    let body_data = output.get_all_data().await?;
+    let body_data = take_body_bytes(&mut output).await?;
     if !body_data.is_empty() {
         let data_str = String::from_utf8_lossy(&body_data);
         result.access_control_policy =
@@ -101,9 +100,7 @@ mod tests {
     fn output_with_body(body: &'static str) -> OperationOutput {
         OperationOutput {
             status: 200,
-            body: Some(crate::BodyStream::new(futures_util::stream::once(
-                async move { Ok(Bytes::from(body)) },
-            ))),
+            body: crate::ResponseBody::Buffered(Bytes::from(body)),
             ..Default::default()
         }
     }

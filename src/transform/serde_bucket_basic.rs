@@ -1,7 +1,6 @@
 //! Serde for bucket basic operations.
 
-use super::{fill_common, merge_common, params, require_non_empty};
-use crate::BodyDataReader;
+use super::{fill_common, merge_common, params, require_non_empty, take_body_bytes};
 use crate::Headers;
 use crate::models::{
     DeleteBucketRequest, DeleteBucketResult, GetBucketInfoRequest, GetBucketInfoResult,
@@ -106,7 +105,7 @@ pub(crate) fn from_get_bucket_info(
 pub(crate) async fn to_get_bucket_info(
     mut output: OperationOutput,
 ) -> Result<GetBucketInfoResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_bytes = output.get_all_data().await?;
+    let body_bytes = take_body_bytes(&mut output).await?;
     let mut result = if body_bytes.is_empty() {
         GetBucketInfoResult::default()
     } else {
@@ -184,7 +183,7 @@ pub(crate) fn from_list_objects_v2(
 pub(crate) async fn to_list_objects_v2(
     mut output: OperationOutput,
 ) -> Result<ListObjectsV2Result, Box<dyn std::error::Error + Send + Sync>> {
-    let body_data = output.get_all_data().await?;
+    let body_data = take_body_bytes(&mut output).await?;
     let data_str = String::from_utf8_lossy(&body_data);
     let xml: ListObjectsV2ResultXml = quick_xml::de::from_str(&data_str)?;
     let mut result = ListObjectsV2Result {
@@ -231,9 +230,7 @@ mod tests {
     fn output_with_body(body: &'static str) -> OperationOutput {
         OperationOutput {
             status: 200,
-            body: Some(crate::BodyStream::new(futures_util::stream::once(
-                async move { Ok(Bytes::from(body)) },
-            ))),
+            body: crate::ResponseBody::Buffered(Bytes::from(body)),
             ..Default::default()
         }
     }

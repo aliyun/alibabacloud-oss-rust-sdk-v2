@@ -7,6 +7,8 @@
 
 use std::collections::HashMap;
 
+use bytes::Bytes;
+
 use crate::models::RequestCommon;
 use crate::utils::url_encode;
 use crate::{
@@ -33,6 +35,14 @@ pub(crate) fn merge_common(input: &mut OperationInput, common: &RequestCommon) {
 pub(crate) fn fill_common(status: &mut i32, headers: &mut Headers, output: &mut OperationOutput) {
     *status = output.status;
     *headers = std::mem::take(&mut output.headers);
+}
+
+/// Takes the response body bytes, reading a streamed body into memory.
+#[inline]
+pub(crate) async fn take_body_bytes(
+    output: &mut OperationOutput,
+) -> Result<Bytes, Box<dyn std::error::Error + Send + Sync>> {
+    std::mem::take(&mut output.body).into_bytes().await
 }
 
 /// Requires a string-valued property to be present and non-empty.

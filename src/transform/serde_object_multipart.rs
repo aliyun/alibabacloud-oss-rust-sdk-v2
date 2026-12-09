@@ -2,9 +2,8 @@
 
 use super::{
     encode_copy_source, fill_common, merge_common, merge_metadata, params, require_non_empty,
-    require_positive,
+    require_positive, take_body_bytes,
 };
-use crate::BodyDataReader;
 use crate::Headers;
 use crate::models::{
     AbortMultipartUploadRequest, AbortMultipartUploadResult, CompleteMultipartUploadRequest,
@@ -81,7 +80,7 @@ pub(crate) fn from_initiate_multipart_upload(
 pub(crate) async fn to_initiate_multipart_upload(
     mut output: OperationOutput,
 ) -> Result<InitiateMultipartUploadResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_data = output.get_all_data().await?;
+    let body_data = take_body_bytes(&mut output).await?;
     let data_str = String::from_utf8_lossy(&body_data);
     let xml: InitiateMultipartUploadResultXml = quick_xml::de::from_str(&data_str)?;
     let mut result = InitiateMultipartUploadResult {
@@ -205,7 +204,7 @@ pub(crate) fn from_upload_part_copy(
 pub(crate) async fn to_upload_part_copy(
     mut output: OperationOutput,
 ) -> Result<UploadPartCopyResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_bytes = output.get_all_data().await?;
+    let body_bytes = take_body_bytes(&mut output).await?;
     let body_data = String::from_utf8_lossy(&body_bytes);
     let xml: UploadPartCopyResultXml = quick_xml::de::from_str(&body_data)?;
     let mut result = UploadPartCopyResult {
@@ -265,7 +264,7 @@ pub(crate) fn from_list_parts(
 pub(crate) async fn to_list_parts(
     mut output: OperationOutput,
 ) -> Result<ListPartsResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_data = output.get_all_data().await?;
+    let body_data = take_body_bytes(&mut output).await?;
     let data_str = String::from_utf8_lossy(&body_data);
     let xml: ListPartsResultXml = quick_xml::de::from_str(&data_str)?;
     let mut result = ListPartsResult {
@@ -347,7 +346,7 @@ pub(crate) fn from_complete_multipart_upload(
 pub(crate) async fn to_complete_multipart_upload(
     mut output: OperationOutput,
 ) -> Result<CompleteMultipartUploadResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_data = output.get_all_data().await?;
+    let body_data = take_body_bytes(&mut output).await?;
     let data_str = String::from_utf8_lossy(&body_data);
     let xml: CompleteMultipartUploadResultXml = quick_xml::de::from_str(&data_str)?;
     let mut result = CompleteMultipartUploadResult {
@@ -445,7 +444,7 @@ pub(crate) fn from_list_multipart_uploads(
 pub(crate) async fn to_list_multipart_uploads(
     mut output: OperationOutput,
 ) -> Result<ListMultipartUploadsResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_data = output.get_all_data().await?;
+    let body_data = take_body_bytes(&mut output).await?;
     let data_str = String::from_utf8_lossy(&body_data);
     let xml: ListMultipartUploadsResultXml = quick_xml::de::from_str(&data_str)?;
     let mut result = ListMultipartUploadsResult {
@@ -494,9 +493,7 @@ mod tests {
     fn output_with_body(body: &'static str) -> OperationOutput {
         OperationOutput {
             status: 200,
-            body: Some(crate::BodyStream::new(futures_util::stream::once(
-                async move { Ok(Bytes::from(body)) },
-            ))),
+            body: crate::ResponseBody::Buffered(Bytes::from(body)),
             ..Default::default()
         }
     }

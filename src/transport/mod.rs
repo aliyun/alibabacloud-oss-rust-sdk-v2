@@ -7,6 +7,8 @@ use async_trait::async_trait;
 
 pub use self::message::*;
 pub use self::reqwest_http::*;
+// The body type lives in the public types layer and is named here as well.
+pub use crate::ResponseBody;
 
 /// Per-send transport knobs: overrides that apply to a single request
 /// attempt.

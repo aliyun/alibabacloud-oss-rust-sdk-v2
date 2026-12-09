@@ -134,9 +134,8 @@ mod tests {
 
     use super::*;
 
-    /// The temporary-credentials output the process provider documents, and the
-    /// shape the Go SDK describes in its own process provider: the keys are
-    /// spelled as the service family names them, and `Expiration` is RFC3339.
+    /// The temporary-credentials output the process provider documents: the keys
+    /// are spelled as the service family names them, and `Expiration` is RFC3339.
     const DOCUMENTED_TEMPORARY: &str = r#"{"AccessKeyId":"ak","AccessKeySecret":"sk","SecurityToken":"token","Expiration":"2023-12-29T07:45:02Z"}"#;
 
     /// Long-term credentials, which the documented format carries without an

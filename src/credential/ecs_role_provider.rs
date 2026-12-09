@@ -370,9 +370,8 @@ mod tests {
 
     /// The body the ECS metadata service returns for
     /// `ram/security-credentials/[role-name]`, copied from the instance
-    /// metadata documentation (and matching the payload the Go SDK mocks).
-    /// Both timestamps are UTC with second precision: no fractional part and no
-    /// numeric offset, so they must parse as written.
+    /// metadata documentation. Both timestamps are UTC with second precision:
+    /// no fractional part and no numeric offset, so they must parse as written.
     const DOCUMENTED_CREDENTIALS: &str = r#"{
         "AccessKeyId": "STS.exampleAccessKeyId",
         "AccessKeySecret": "exampleAccessKeySecret",

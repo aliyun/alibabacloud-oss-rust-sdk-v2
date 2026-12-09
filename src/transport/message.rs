@@ -4,8 +4,10 @@ use std::sync::Arc;
 use bytes::Bytes;
 use http::{HeaderMap, Method, StatusCode};
 
-use crate::ByteContent;
-use crate::types::operation::BodyStream;
+use crate::{BodyStream, ByteContent};
+
+/// The largest body length reserved up front when draining a streamed body.
+const RESERVE_LIMIT: usize = 8 * 1024 * 1024;
 
 /// The HTTP request message passed through the executor stack.
 ///
@@ -100,16 +102,23 @@ impl ResponseMessage {
     }
 
     /// Returns the buffered body bytes, reading the stream into memory if
-    /// necessary. The buffered content is kept for subsequent calls.
+    /// necessary. The buffered content is kept for subsequent calls. A read
+    /// error discards the unread remainder.
     pub async fn body_bytes(&mut self) -> Result<Bytes, Box<dyn std::error::Error + Send + Sync>> {
-        use futures_util::StreamExt;
-
-        if let ResponseBody::Stream(stream) = &mut self.body {
-            let mut data = Vec::new();
-            while let Some(chunk) = stream.next().await {
-                data.extend_from_slice(&chunk?);
-            }
-            self.body = ResponseBody::Buffered(Bytes::from(data));
+        if matches!(self.body, ResponseBody::Stream(_)) {
+            let stream =
+                match std::mem::replace(&mut self.body, ResponseBody::Buffered(Bytes::new())) {
+                    ResponseBody::Stream(stream) => stream,
+                    ResponseBody::Buffered(_) => unreachable!(),
+                };
+            // The stated length sizes the buffer once, up to the reserve limit.
+            let reserve = self
+                .header("content-length")
+                .and_then(|value| value.parse::<usize>().ok())
+                .unwrap_or(0)
+                .min(RESERVE_LIMIT);
+            let bytes = stream.drain(reserve).await?;
+            self.body = ResponseBody::Buffered(bytes.clone());
         }
         match &self.body {
             ResponseBody::Buffered(bytes) => Ok(bytes.clone()),
@@ -125,7 +134,9 @@ impl ResponseMessage {
                 if bytes.is_empty() {
                     None
                 } else {
-                    Some(Box::pin(futures_util::stream::once(async { Ok(bytes) })))
+                    Some(BodyStream::new(futures_util::stream::once(async {
+                        Ok(bytes)
+                    })))
                 }
             }
         }
@@ -179,7 +190,7 @@ mod tests {
         assert!(request.is_body_replayable());
 
         // One-shot streams are not replayable.
-        let stream = crate::client::ByteStream::new(futures_util::stream::empty());
+        let stream = crate::ByteStream::new(futures_util::stream::empty());
         request.body = Some(crate::RequestBody::from_stream(stream, None));
         assert!(!request.is_body_replayable());
     }
@@ -203,7 +214,7 @@ mod tests {
         let mut response = ResponseMessage {
             status: StatusCode::OK,
             headers: HeaderMap::new(),
-            body: ResponseBody::Stream(Box::pin(stream)),
+            body: ResponseBody::Stream(BodyStream::new(stream)),
             request_target: "GET https://example.com".to_string(),
         };
 

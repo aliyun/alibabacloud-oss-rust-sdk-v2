@@ -4,8 +4,8 @@ use super::{
     encode_copy_source, fill_common, merge_common, merge_metadata, params, require_non_empty,
     require_positive,
 };
+use crate::BodyDataReader;
 use crate::Headers;
-use crate::client::BodyDataReader;
 use crate::models::{
     AbortMultipartUploadRequest, AbortMultipartUploadResult, CompleteMultipartUploadRequest,
     CompleteMultipartUploadResult, CompleteMultipartUploadResultXml,
@@ -494,9 +494,9 @@ mod tests {
     fn output_with_body(body: &'static str) -> OperationOutput {
         OperationOutput {
             status: 200,
-            body: Some(Box::pin(futures_util::stream::once(async move {
-                Ok(Bytes::from(body))
-            }))),
+            body: Some(crate::BodyStream::new(futures_util::stream::once(
+                async move { Ok(Bytes::from(body)) },
+            ))),
             ..Default::default()
         }
     }

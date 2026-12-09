@@ -6,7 +6,7 @@ use std::time::Duration;
 use crate::utils::{is_valid_bucket_name, is_valid_method, is_valid_object_name};
 use crate::{ByteContent, ClientError, Headers};
 
-pub use crate::client::BodyStream;
+use super::{BodyDataReader, BodyStream};
 
 #[derive(Default, Debug, Clone)]
 pub struct OperationMetadata {
@@ -82,12 +82,12 @@ impl std::fmt::Debug for OperationOutput {
     }
 }
 
-impl crate::client::BodyDataReader for OperationOutput {
-    fn take_body(&mut self) -> Option<crate::client::BodyStream> {
+impl BodyDataReader for OperationOutput {
+    fn take_body(&mut self) -> Option<BodyStream> {
         self.body.take()
     }
 
-    fn set_body(&mut self, body: Option<crate::client::BodyStream>) {
+    fn set_body(&mut self, body: Option<BodyStream>) {
         self.body = body;
     }
 }

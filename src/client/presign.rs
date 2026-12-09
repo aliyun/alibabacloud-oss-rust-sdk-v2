@@ -33,7 +33,7 @@ pub struct PresignResult {
     pub signed_headers: Headers,
 }
 
-/// Per-request options of [`Client::presign`].
+/// Per-request options of [`Client::presign`](crate::client::Client::presign).
 ///
 /// Unset fields fall back to the defaults documented on each field.
 #[derive(Debug, Clone, Default)]
@@ -75,7 +75,7 @@ impl PresignOptions {
     }
 }
 
-/// A request that [`Client::presign`] turns into a URL.
+/// A request that [`Client::presign`](crate::client::Client::presign) turns into a URL.
 ///
 /// The trait is sealed, so the supported set is the list of implementors below
 /// and cannot be extended outside the crate.

@@ -70,7 +70,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(mut result) => {
             println!("   Download successful!");
             // Use BodyDataReader trait to read stream data
-            use alibabacloud_oss_sdk_rust_v2::client::BodyDataReader;
+            use alibabacloud_oss_sdk_rust_v2::BodyDataReader;
 
             match result.get_all_data().await {
                 Ok(data) => {

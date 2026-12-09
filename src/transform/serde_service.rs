@@ -1,8 +1,8 @@
 //! Serde for service operations.
 
 use super::{fill_common, merge_common, params};
+use crate::BodyDataReader;
 use crate::Headers;
-use crate::client::BodyDataReader;
 use crate::models::{ListBucketsRequest, ListBucketsResult, ListBucketsResultXml, ToWire};
 use crate::utils::{EMPTY_CONTENT_MD5, url_decode};
 use crate::{OperationInput, OperationOutput};
@@ -171,7 +171,7 @@ mod tests {
     async fn to_list_buckets_parses_xml_and_decodes_prefix() {
         let output = OperationOutput {
             status: 200,
-            body: Some(Box::pin(futures_util::stream::once(async {
+            body: Some(crate::BodyStream::new(futures_util::stream::once(async {
                 Ok(Bytes::from_static(
                     b"<ListAllMyBucketsResult><Prefix>p%2F</Prefix><Marker>marker</Marker><MaxKeys>100</MaxKeys><IsTruncated>false</IsTruncated><Buckets><Bucket><Name>b1</Name><Location>oss-cn-hangzhou</Location><CreationDate>2024-01-01T00:00:00Z</CreationDate></Bucket></Buckets></ListAllMyBucketsResult>",
                 ))

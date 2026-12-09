@@ -94,7 +94,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client::BodyStream;
+    use crate::BodyStream;
     use bytes::Bytes;
     use http::{HeaderMap, HeaderValue, StatusCode};
 
@@ -105,7 +105,7 @@ mod tests {
             .iter()
             .map(|chunk| Bytes::from(chunk.to_string()))
             .collect();
-        let stream: BodyStream = Box::pin(futures_util::stream::iter(
+        let stream: BodyStream = BodyStream::new(futures_util::stream::iter(
             chunks.into_iter().map(Ok::<_, BoxError>),
         ));
         let mut headers = HeaderMap::new();

@@ -1,7 +1,7 @@
 //! Request body content: [`ByteContent`] is the replayable content descriptor
-//! and [`ByteStream`](crate::client::ByteStream) is the single-pass read
-//! cursor. The transport calls [`ByteContent::span_source`] once per HTTP
-//! attempt; retries re-read the data from the beginning.
+//! and [`ByteStream`] is the single-pass read cursor. The transport calls
+//! [`ByteContent::span_source`] once per HTTP attempt; retries re-read the data
+//! from the beginning.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use futures_util::StreamExt;
 
-use crate::client::ByteStream;
+use super::ByteStream;
 
 /// Abstract base for request body content.
 ///
@@ -125,6 +125,9 @@ impl FileContent {
     }
 }
 
+/// Bytes per upload chunk.
+const FILE_CHUNK_SIZE: usize = 64 * 1024;
+
 impl ByteContent for FileContent {
     fn content_length(&self) -> Option<u64> {
         self.length
@@ -177,7 +180,11 @@ impl ByteContent for FileContent {
                                 }
                             }
                             state = State::Read {
-                                framed: FramedRead::new(file, BytesCodec::new()),
+                                framed: FramedRead::with_capacity(
+                                    file,
+                                    BytesCodec::new(),
+                                    FILE_CHUNK_SIZE,
+                                ),
                                 remaining,
                             };
                         }
@@ -379,6 +386,30 @@ mod tests {
         // Missing file: unknown length, offset reset.
         let missing = FileContent::new(dir.join("missing.bin"), 5, None);
         assert_eq!(missing.content_length(), None);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn file_content_reads_in_large_chunks() {
+        let dir = std::env::temp_dir().join("oss_chunk_size_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("chunks.bin");
+        std::fs::write(&path, vec![b'a'; 512 * 1024]).unwrap();
+
+        let mut stream = FileContent::from_path(&path).span_source();
+        let mut chunks = 0;
+        let mut total = 0;
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.unwrap();
+            if chunks == 0 {
+                assert_eq!(chunk.len(), 64 * 1024);
+            }
+            total += chunk.len();
+            chunks += 1;
+        }
+        assert_eq!(total, 512 * 1024);
+        assert_eq!(chunks, 8);
 
         std::fs::remove_dir_all(&dir).ok();
     }

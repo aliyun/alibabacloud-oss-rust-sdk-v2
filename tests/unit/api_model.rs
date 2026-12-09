@@ -120,7 +120,7 @@ fn test_request_body_one_shot_stream() {
 
     let stream = futures_util::stream::iter(vec![Ok(bytes::Bytes::from("data"))]);
     let content = RequestBody::from_stream(
-        alibabacloud_oss_sdk_rust_v2::client::ByteStream::new(stream),
+        alibabacloud_oss_sdk_rust_v2::ByteStream::new(stream),
         Some(4),
     );
     assert!(content.is_one_shot());

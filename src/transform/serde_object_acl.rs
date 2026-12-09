@@ -1,8 +1,8 @@
 //! Serde for object acl operations.
 
 use super::{fill_common, merge_common, params, require_non_empty};
+use crate::BodyDataReader;
 use crate::Headers;
-use crate::client::BodyDataReader;
 use crate::models::{
     AccessControlPolicy, GetObjectAclRequest, GetObjectAclResult, PutObjectAclRequest,
     PutObjectAclResult,
@@ -101,9 +101,9 @@ mod tests {
     fn output_with_body(body: &'static str) -> OperationOutput {
         OperationOutput {
             status: 200,
-            body: Some(Box::pin(futures_util::stream::once(async move {
-                Ok(Bytes::from(body))
-            }))),
+            body: Some(crate::BodyStream::new(futures_util::stream::once(
+                async move { Ok(Bytes::from(body)) },
+            ))),
             ..Default::default()
         }
     }

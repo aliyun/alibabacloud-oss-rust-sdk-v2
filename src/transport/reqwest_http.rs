@@ -235,15 +235,13 @@ impl HttpTransport for ReqwestHttpTransport {
         let headers = response.headers().clone();
         let request_target = request.request_target();
 
-        // Whether a response can carry content is decided here because it is
-        // library-specific: a HEAD response states an entity length while
-        // sending no body, and reading one stalls until the request timeout.
+        // A HEAD response carries no content: its body is completed here.
         let body = if request.method == http::Method::HEAD {
             ResponseBody::Buffered(bytes::Bytes::new())
         } else if !status.is_success() || status == StatusCode::NON_AUTHORITATIVE_INFORMATION {
             ResponseBody::Buffered(response.bytes().await?)
         } else {
-            ResponseBody::Stream(Box::pin(
+            ResponseBody::Stream(crate::BodyStream::new(
                 response
                     .bytes_stream()
                     .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>),
@@ -369,10 +367,8 @@ mod tests {
 
     #[test]
     fn resolve_content_length_unknown_body_stays_chunked() {
-        let body = RequestBody::from_stream(
-            crate::client::ByteStream::new(futures_util::stream::empty()),
-            None,
-        );
+        let body =
+            RequestBody::from_stream(crate::ByteStream::new(futures_util::stream::empty()), None);
         let mut headers = http::HeaderMap::new();
         resolve_content_length(&mut headers, body.as_ref());
         assert!(headers.get(http::header::CONTENT_LENGTH).is_none());
@@ -402,8 +398,7 @@ mod tests {
         route.assert();
     }
 
-    /// A HEAD response states an entity length while sending no content, so the
-    /// transport completes its body instead of streaming it.
+    /// A HEAD response body is completed by the transport, not streamed.
     #[tokio::test]
     async fn send_completes_a_head_response_without_a_body() {
         let mut server = mockito::Server::new_async().await;
@@ -429,6 +424,80 @@ mod tests {
             ResponseBody::Stream(_) => panic!("a HEAD body was streamed"),
         }
         route.assert();
+    }
+
+    /// Releasing a partially read body — by `close` or by drop — closes the
+    /// connection instead of returning it to the pool.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn releasing_a_partial_body_closes_the_connection() {
+        use futures_util::StreamExt;
+        use std::io::{ErrorKind, Read, Write};
+        use std::net::TcpListener;
+        use std::time::Duration;
+
+        for close_first in [true, false] {
+            let label = if close_first { "close" } else { "drop" };
+            let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+            let addr = listener.local_addr().expect("listener address");
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().expect("accepted connection");
+                // Read the request head to its end.
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    socket
+                        .read_exact(&mut byte)
+                        .expect("the end of the request head");
+                    head.push(byte[0]);
+                }
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\
+                          content-length: 2097152\r\n\r\n",
+                    )
+                    .expect("the response head");
+                socket.flush().ok();
+                // More body than a socket buffer holds.
+                socket.write_all(&vec![b'x'; 2 * 1024 * 1024]).ok();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .expect("a read timeout");
+                let mut probe = [0u8; 8];
+                match socket.read(&mut probe) {
+                    Ok(0) => {}
+                    Ok(n) => panic!("{label} left {n} bytes to read on the connection"),
+                    Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock) => {
+                        panic!("the connection stayed open after the {label}");
+                    }
+                    // A reset counts as a release too.
+                    Err(_) => {}
+                }
+            });
+
+            let transport = ReqwestHttpTransport::from_config(&Default::default())
+                .expect("transport from the default config");
+            let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+            let mut response = transport
+                .send(&mut request, &RequestOptions::default())
+                .await
+                .expect("the request is sent");
+
+            let mut body = response
+                .into_body_stream()
+                .expect("a success body is streamed");
+            let chunk = body
+                .next()
+                .await
+                .expect("the first chunk")
+                .expect("the first chunk reads");
+            assert!(!chunk.is_empty(), "{label} read no body");
+            if close_first {
+                body.close();
+            }
+            drop(body);
+
+            server.join().expect("the server sees the release");
+        }
     }
 
     /// A buffer goes out whole, with a length this code never set.
@@ -500,7 +569,7 @@ mod tests {
             .expect("transport from the default config");
         let mut request = RequestMessage::new(http::Method::PUT, format!("{}/key", server.url()));
         request.body = Some(RequestBody::from_stream(
-            crate::client::ByteStream::new(futures_util::stream::iter([
+            crate::ByteStream::new(futures_util::stream::iter([
                 Ok::<_, Box<dyn std::error::Error + Send + Sync>>(bytes::Bytes::from_static(
                     b"abc",
                 )),
@@ -535,7 +604,7 @@ mod tests {
             .expect("transport from the default config");
         let mut request = RequestMessage::new(http::Method::PUT, format!("{}/key", server.url()));
         request.body = Some(RequestBody::from_stream(
-            crate::client::ByteStream::new(futures_util::stream::iter([
+            crate::ByteStream::new(futures_util::stream::iter([
                 Ok::<_, Box<dyn std::error::Error + Send + Sync>>(bytes::Bytes::from_static(
                     b"abc",
                 )),

@@ -3,7 +3,7 @@
 use super::RequestCommon;
 use crate::models::Owner;
 use crate::utils::option_time_rfc3339_serde;
-use crate::{BodyStream, ByteContent, Headers};
+use crate::{BodyDataReader, BodyStream, ByteContent, Headers};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -555,12 +555,12 @@ impl std::fmt::Debug for GetObjectResult {
     }
 }
 
-impl crate::client::BodyDataReader for GetObjectResult {
-    fn take_body(&mut self) -> Option<crate::client::BodyStream> {
+impl BodyDataReader for GetObjectResult {
+    fn take_body(&mut self) -> Option<BodyStream> {
         self.body.take()
     }
 
-    fn set_body(&mut self, body: Option<crate::client::BodyStream>) {
+    fn set_body(&mut self, body: Option<BodyStream>) {
         self.body = body;
     }
 }

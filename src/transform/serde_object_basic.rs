@@ -3,7 +3,7 @@
 use super::{
     encode_copy_source, fill_common, merge_common, merge_metadata, params, require_non_empty,
 };
-use crate::client::BodyDataReader;
+use crate::BodyDataReader;
 use crate::models::ToWire;
 use crate::models::{
     CopyObjectRequest, CopyObjectResult, CopyObjectResultXml, DeleteMultipleObjectsRequest,
@@ -489,9 +489,9 @@ mod tests {
     fn output_with_body(body: &'static str) -> OperationOutput {
         OperationOutput {
             status: 200,
-            body: Some(Box::pin(futures_util::stream::once(async move {
-                Ok(Bytes::from(body))
-            }))),
+            body: Some(crate::BodyStream::new(futures_util::stream::once(
+                async move { Ok(Bytes::from(body)) },
+            ))),
             ..Default::default()
         }
     }
@@ -833,7 +833,7 @@ mod tests {
             ("x-oss-delete-marker", "true"),
             ("x-oss-version-id", "version-1"),
         ]);
-        output.body = Some(Box::pin(futures_util::stream::once(async {
+        output.body = Some(crate::BodyStream::new(futures_util::stream::once(async {
             Ok(Bytes::from_static(b"hello"))
         })));
 
@@ -1095,7 +1095,7 @@ mod tests {
             ("x-oss-copy-source-version-id", "source-version-1"),
             ("x-oss-hash-crc64ecma", "1234567890"),
         ]);
-        output.body = Some(Box::pin(futures_util::stream::once(async {
+        output.body = Some(crate::BodyStream::new(futures_util::stream::once(async {
             Ok(Bytes::from_static(
                 b"<CopyObjectResult><ETag>\"xml-etag\"</ETag><LastModified>2024-01-02T03:04:05.000Z</LastModified></CopyObjectResult>",
             ))

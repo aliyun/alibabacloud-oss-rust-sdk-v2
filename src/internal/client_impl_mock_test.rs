@@ -14,8 +14,8 @@ use chrono::Utc;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 
 use super::ClientImpl;
-use crate::client::BodyDataReader;
-use crate::client::ByteStream;
+use crate::BodyDataReader;
+use crate::ByteStream;
 use crate::config::Config;
 use crate::credential::{
     AnonymousCredentialsProvider, Credentials, CredentialsProvider, StaticCredentialsProvider,
@@ -1408,7 +1408,7 @@ fn streamed_response(body: &str, content_length: Option<&str>) -> ResponseMessag
     ResponseMessage {
         status: StatusCode::OK,
         headers,
-        body: ResponseBody::Stream(Box::pin(futures_util::stream::iter(vec![
+        body: ResponseBody::Stream(crate::BodyStream::new(futures_util::stream::iter(vec![
             Ok::<_, BoxError>(Bytes::from(body.to_string())),
         ]))),
         request_target: String::new(),

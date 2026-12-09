@@ -1,8 +1,8 @@
 //! Serde for bucket acl operations.
 
 use super::{fill_common, merge_common, params, require_non_empty};
+use crate::BodyDataReader;
 use crate::Headers;
-use crate::client::BodyDataReader;
 use crate::models::{
     AccessControlPolicy, GetBucketAclRequest, GetBucketAclResult, PutBucketAclRequest,
     PutBucketAclResult,
@@ -110,7 +110,7 @@ mod tests {
     async fn to_get_bucket_acl_parses_xml() {
         let output = OperationOutput {
             status: 200,
-            body: Some(Box::pin(futures_util::stream::once(async {
+            body: Some(crate::BodyStream::new(futures_util::stream::once(async {
                 Ok(Bytes::from_static(
                     b"<AccessControlPolicy><AccessControlList><Grant>public-read</Grant></AccessControlList><Owner><ID>owner-id</ID></Owner></AccessControlPolicy>",
                 ))
@@ -139,7 +139,7 @@ mod tests {
     async fn get_bucket_acl_policy_round_trips() {
         let output = OperationOutput {
             status: 200,
-            body: Some(Box::pin(futures_util::stream::once(async {
+            body: Some(crate::BodyStream::new(futures_util::stream::once(async {
                 Ok(Bytes::from_static(
                     b"<AccessControlPolicy><AccessControlList><Grant>private</Grant></AccessControlList></AccessControlPolicy>",
                 ))

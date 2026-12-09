@@ -10,11 +10,9 @@ mod object_multipart;
 mod options;
 mod presign;
 mod service;
-mod stream;
 
 pub use self::options::*;
 pub use self::presign::{PresignOptions, PresignResult, Presignable};
-pub use self::stream::*;
 use crate::config::Config;
 use crate::internal;
 use std::sync::Arc;

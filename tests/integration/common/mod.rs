@@ -8,14 +8,14 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use alibabacloud_oss_sdk_rust_v2::client::{BodyDataReader, Client};
+use alibabacloud_oss_sdk_rust_v2::client::Client;
 use alibabacloud_oss_sdk_rust_v2::config::Config;
 use alibabacloud_oss_sdk_rust_v2::credential::StaticCredentialsProvider;
 use alibabacloud_oss_sdk_rust_v2::models::{
     CreateBucketConfiguration, DeleteBucketRequest, PutBucketRequest,
 };
 use alibabacloud_oss_sdk_rust_v2::models::{GetObjectRequest, PutObjectRequest, PutObjectResult};
-use alibabacloud_oss_sdk_rust_v2::{RequestBody, ServiceError, SignatureVersion};
+use alibabacloud_oss_sdk_rust_v2::{BodyDataReader, RequestBody, ServiceError, SignatureVersion};
 
 pub type TestError = Box<dyn std::error::Error + Send + Sync>;
 

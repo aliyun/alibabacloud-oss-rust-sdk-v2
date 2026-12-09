@@ -39,7 +39,7 @@ mod tests {
     use http::{Method, StatusCode};
 
     use super::*;
-    use crate::client::BodyStream;
+    use crate::BodyStream;
     use crate::transport::ResponseBody;
     use crate::{ResponseHandlerFuture, sync_response_handler};
 
@@ -72,9 +72,10 @@ mod tests {
             request: &mut RequestMessage,
             _context: &mut ExecuteContext,
         ) -> Result<ResponseMessage, Box<dyn std::error::Error + Send + Sync>> {
-            let stream: BodyStream = Box::pin(futures_util::stream::iter(vec![Ok::<_, BoxError>(
-                bytes::Bytes::from_static(b"hello"),
-            )]));
+            let stream: BodyStream =
+                BodyStream::new(futures_util::stream::iter(vec![Ok::<_, BoxError>(
+                    bytes::Bytes::from_static(b"hello"),
+                )]));
             Ok(ResponseMessage {
                 status: StatusCode::OK,
                 headers: Default::default(),

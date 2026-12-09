@@ -5,12 +5,11 @@
 use crate::common::*;
 use crate::env_config_or_skip;
 
-use alibabacloud_oss_sdk_rust_v2::client::{BodyDataReader, ByteStream};
 use alibabacloud_oss_sdk_rust_v2::models::{
     Delete, DeleteMultipleObjectsRequest, DeleteObjectRequest, GetObjectRequest, HeadObjectRequest,
     ObjectIdentifier, PutObjectRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::{RequestBody, ServiceError};
+use alibabacloud_oss_sdk_rust_v2::{BodyDataReader, ByteStream, RequestBody, ServiceError};
 use bytes::Bytes;
 
 #[tokio::test]

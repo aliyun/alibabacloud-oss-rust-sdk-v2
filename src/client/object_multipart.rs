@@ -56,7 +56,8 @@ impl super::Client {
         &self,
         request: &InitiateMultipartUploadRequest,
     ) -> Result<InitiateMultipartUploadResult, Box<dyn std::error::Error + Send + Sync>> {
-        let input = transform::from_initiate_multipart_upload(request)?;
+        let mut input = transform::from_initiate_multipart_upload(request)?;
+        self.inner.detect_mime_type(&mut input);
         let output = self
             .inner
             .invoke_operation(input, OperationOptions::default())

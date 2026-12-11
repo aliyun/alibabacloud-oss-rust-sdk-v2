@@ -54,7 +54,8 @@ impl super::Client {
         &self,
         request: &PutObjectRequest,
     ) -> Result<PutObjectResult, Box<dyn std::error::Error + Send + Sync>> {
-        let input = transform::from_put_object(request)?;
+        let mut input = transform::from_put_object(request)?;
+        self.inner.detect_mime_type(&mut input);
         let output = self
             .inner
             .invoke_operation(input, OperationOptions::default())

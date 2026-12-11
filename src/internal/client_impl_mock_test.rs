@@ -1832,3 +1832,40 @@ async fn uses_a_near_offset_without_storing_it() {
     assert!((signed_time(&requests[1]) - (now + 30)).abs() < 10);
     assert_eq!(inner.inner_options.clock_offset(), 0);
 }
+
+// ---------------------------------------------------------------------------
+// Content-Type auto-detection
+// ---------------------------------------------------------------------------
+
+fn mime_input(key: Option<&str>) -> OperationInput {
+    OperationInput {
+        op_name: "PutObject".to_string(),
+        method: Method::PUT,
+        bucket: Some("bucket".to_string()),
+        key: key.map(str::to_string),
+        ..Default::default()
+    }
+}
+
+/// Detecting a Content-Type needs an object name to read an extension from.
+#[test]
+fn detect_mime_type_needs_a_key() {
+    let inner = mock_client(signed_config(), Arc::new(MockTransport::new()));
+    let mut input = mime_input(None);
+
+    inner.detect_mime_type(&mut input);
+
+    assert_eq!(input.headers.get("Content-Type"), None);
+}
+
+/// A Content-Type that is already set keeps its value.
+#[test]
+fn detect_mime_type_keeps_the_present_content_type() {
+    let inner = mock_client(signed_config(), Arc::new(MockTransport::new()));
+    let mut input = mime_input(Some("a.pdf"));
+    input.headers.insert("content-Type", "text/plain");
+
+    inner.detect_mime_type(&mut input);
+
+    assert_eq!(input.headers.get("Content-Type"), Some("text/plain"));
+}

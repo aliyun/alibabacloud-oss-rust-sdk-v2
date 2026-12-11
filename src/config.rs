@@ -34,6 +34,8 @@ pub struct Config {
     pub disable_download_crc64_check: Option<bool>,
     /// Disables the automatic clock skew correction of the signing time.
     pub disable_clock_skew_correction: Option<bool>,
+    /// Disables adding a Content-Type detected from the object name.
+    pub disable_auto_detect_mime_type: Option<bool>,
     pub additional_headers: Vec<String>,
     pub user_agent: Option<String>,
 }
@@ -181,6 +183,14 @@ impl Config {
         self
     }
 
+    pub fn with_disable_auto_detect_mime_type(
+        mut self,
+        disable_auto_detect_mime_type: bool,
+    ) -> Self {
+        self.disable_auto_detect_mime_type = Some(disable_auto_detect_mime_type);
+        self
+    }
+
     pub fn with_additional_headers(mut self, additional_headers: Vec<String>) -> Self {
         self.additional_headers = additional_headers;
         self
@@ -223,6 +233,7 @@ mod tests {
         assert!(config.disable_upload_crc64_check.is_none());
         assert!(config.disable_download_crc64_check.is_none());
         assert!(config.disable_clock_skew_correction.is_none());
+        assert!(config.disable_auto_detect_mime_type.is_none());
         assert!(config.additional_headers.is_empty());
         assert!(config.user_agent.is_none());
     }
@@ -386,6 +397,12 @@ mod tests {
     fn test_with_disable_clock_skew_correction() {
         let config = Config::new().with_disable_clock_skew_correction(true);
         assert_eq!(config.disable_clock_skew_correction, Some(true));
+    }
+
+    #[test]
+    fn test_with_disable_auto_detect_mime_type() {
+        let config = Config::new().with_disable_auto_detect_mime_type(true);
+        assert_eq!(config.disable_auto_detect_mime_type, Some(true));
     }
 
     #[test]

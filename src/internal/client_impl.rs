@@ -16,7 +16,7 @@ use crate::signer::{Signer, SignerV1, SignerV4};
 use crate::transport::{HttpTransport, RequestMessage, ReqwestHttpTransport, TransportConfig};
 use crate::utils::{
     EndpointKind, add_endpoint_scheme, default_user_agent, endpoint_from_region, is_valid_endpoint,
-    is_valid_region, url_encode, url_encode_path,
+    is_valid_region, lookup_mime_type, url_encode, url_encode_path,
 };
 use crate::{
     ClientError, FeatureFlags, Headers, OPM_STREAM_RESPONSE, OperationInput, OperationMetadata,
@@ -436,6 +436,26 @@ impl ClientImpl {
             .contains(FeatureFlags::CORRECT_CLOCK_SKEW)
     }
 
+    /// Sets the Content-Type of `input` from its object name, when the feature is
+    /// enabled and no Content-Type is set. An unrecognizable name yields
+    /// `application/octet-stream`.
+    pub(crate) fn detect_mime_type(&self, input: &mut OperationInput) {
+        if !self
+            .options
+            .feature_flags
+            .contains(FeatureFlags::AUTO_DETECT_MIME_TYPE)
+        {
+            return;
+        }
+        if input.headers.contains_key("Content-Type") {
+            return;
+        }
+        let Some(key) = input.key.as_deref() else {
+            return;
+        };
+        input.headers.insert("Content-Type", lookup_mime_type(key));
+    }
+
     /// Stores the clock offset measured during the operation, when one was and
     /// it differs from the stored one by more than the update threshold.
     fn sync_clock_offset(&self, context: &ExecuteContext) {
@@ -738,6 +758,9 @@ fn resolve_feature_flags(config: &Config) -> FeatureFlags {
     }
     if config.disable_upload_crc64_check.unwrap_or(false) {
         feature_flags &= !FeatureFlags::ENABLE_CRC64_CHECK_UPLOAD;
+    }
+    if config.disable_auto_detect_mime_type.unwrap_or(false) {
+        feature_flags &= !FeatureFlags::AUTO_DETECT_MIME_TYPE;
     }
     feature_flags
 }

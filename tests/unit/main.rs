@@ -4,5 +4,6 @@ mod api_model;
 mod credential_providers;
 mod errors;
 mod logging;
+mod mime_detect;
 mod retry;
 mod signer;

@@ -197,6 +197,48 @@ async fn test_put_object_custom_headers() {
 
 #[tokio::test]
 #[serial_test::serial]
+async fn test_put_object_detected_content_type() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("detect");
+
+    create_bucket(&client, &bucket).await;
+
+    // No Content-Type is set, so the object name decides it.
+    client
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            body: Some(RequestBody::from_string("detected".to_string())),
+            ..Default::default()
+        })
+        .await
+        .expect("put_object failed");
+
+    let head = client
+        .head_object(&HeadObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect("head_object failed");
+    assert_eq!(head.content_type(), "text/plain");
+
+    client
+        .delete_object(&DeleteObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key),
+            ..Default::default()
+        })
+        .await
+        .expect("delete_object failed");
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
 async fn test_get_object_range() {
     let cfg = env_config_or_skip!();
     let client = default_client(&cfg);

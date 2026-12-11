@@ -8,3 +8,4 @@ mod logging;
 mod mime_detect;
 mod retry;
 mod signer;
+mod upload_callback;

@@ -2,7 +2,7 @@
 
 use super::{
     encode_copy_source, fill_common, merge_common, merge_metadata, params, require_non_empty,
-    require_positive, take_body_bytes,
+    require_positive, take_body_bytes, take_buffered_body,
 };
 use crate::Headers;
 use crate::models::{
@@ -318,6 +318,12 @@ pub(crate) fn from_complete_multipart_upload(
     if let Some(v) = &request.object_acl {
         input.headers.insert("x-oss-object-acl", v);
     }
+    if let Some(v) = &request.callback {
+        input.headers.insert("x-oss-callback", v);
+    }
+    if let Some(v) = &request.callback_var {
+        input.headers.insert("x-oss-callback-var", v);
+    }
     if let Some(v) = &request.encoding_type {
         input
             .parameters
@@ -343,16 +349,22 @@ pub(crate) fn from_complete_multipart_upload(
     Ok(input)
 }
 
-pub(crate) async fn to_complete_multipart_upload(
+pub(crate) fn to_complete_multipart_upload(
     mut output: OperationOutput,
+    has_callback: bool,
 ) -> Result<CompleteMultipartUploadResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_data = take_body_bytes(&mut output).await?;
+    let body_data = take_buffered_body(&mut output);
     let data_str = String::from_utf8_lossy(&body_data);
-    let xml: CompleteMultipartUploadResultXml = quick_xml::de::from_str(&data_str)?;
-    let mut result = CompleteMultipartUploadResult {
-        xml_body: Some(xml),
-        ..Default::default()
-    };
+    let mut result = CompleteMultipartUploadResult::default();
+    if has_callback {
+        if !data_str.is_empty() {
+            result.callback_result = Some(data_str.into_owned());
+        }
+    } else {
+        result.xml_body = Some(quick_xml::de::from_str::<CompleteMultipartUploadResultXml>(
+            &data_str,
+        )?);
+    }
 
     fill_common(&mut result.status, &mut result.headers, &mut output);
 
@@ -871,6 +883,8 @@ mod tests {
             forbid_overwrite: Some("true".to_string()),
             complete_all: Some("yes".to_string()),
             object_acl: Some("private".to_string()),
+            callback: Some("callback-json".to_string()),
+            callback_var: Some("callback-var-json".to_string()),
             complete_multipart_upload: Some(CompleteMultipartUpload {
                 parts: vec![Part {
                     part_number: Some(1),
@@ -895,6 +909,11 @@ mod tests {
         assert_eq!(input.headers.get("x-oss-forbid-overwrite"), Some("true"));
         assert_eq!(input.headers.get("x-oss-complete-all"), Some("yes"));
         assert_eq!(input.headers.get("x-oss-object-acl"), Some("private"));
+        assert_eq!(input.headers.get("x-oss-callback"), Some("callback-json"));
+        assert_eq!(
+            input.headers.get("x-oss-callback-var"),
+            Some("callback-var-json")
+        );
 
         let expected_xml = "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>etag-value</ETag></Part></CompleteMultipartUpload>";
         assert_eq!(drain_input_body(&input).await, expected_xml.as_bytes());
@@ -904,19 +923,44 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn to_complete_multipart_upload_parses_xml_and_headers() {
+    #[test]
+    fn to_complete_multipart_upload_parses_xml_and_headers() {
         let mut output = output_with_body(
             "<CompleteMultipartUploadResult><Location>http://bucket.oss.example.com/key</Location><Bucket>bucket</Bucket><Key>key</Key><ETag>\"etag\"</ETag></CompleteMultipartUploadResult>",
         );
         output.headers.insert("x-oss-version-id", "version-1");
 
-        let result = to_complete_multipart_upload(output).await.unwrap();
+        let result = to_complete_multipart_upload(output, false).unwrap();
         assert_eq!(result.location(), "http://bucket.oss.example.com/key");
         assert_eq!(result.bucket(), "bucket");
         assert_eq!(result.key(), "key");
         assert_eq!(result.etag(), "\"etag\"");
         assert_eq!(result.version_id(), "version-1");
+        assert_eq!(result.callback_result(), None);
+    }
+
+    /// A callback is answered with the callback server's JSON instead of the XML
+    /// result.
+    #[test]
+    fn to_complete_multipart_upload_keeps_a_callback_body() {
+        let output = output_with_body("{\"Status\":\"OK\",\"RequestId\":\"6\"}");
+
+        let result = to_complete_multipart_upload(output, true).unwrap();
+        assert_eq!(
+            result.callback_result(),
+            Some("{\"Status\":\"OK\",\"RequestId\":\"6\"}")
+        );
+        assert!(result.xml_body.is_none());
+        assert_eq!(result.location(), "");
+    }
+
+    #[test]
+    fn to_complete_multipart_upload_keeps_nothing_for_an_empty_callback_body() {
+        let output = OperationOutput::default();
+
+        let result = to_complete_multipart_upload(output, true).unwrap();
+        assert_eq!(result.callback_result(), None);
+        assert!(result.xml_body.is_none());
     }
 
     // ===== abort_multipart_upload =====

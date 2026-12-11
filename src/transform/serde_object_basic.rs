@@ -2,7 +2,7 @@
 
 use super::{
     encode_copy_source, fill_common, merge_common, merge_metadata, params, require_non_empty,
-    take_body_bytes,
+    take_body_bytes, take_buffered_body,
 };
 use crate::models::ToWire;
 use crate::models::{
@@ -93,7 +93,15 @@ pub(crate) fn from_put_object(
 pub(crate) fn to_put_object(
     mut output: OperationOutput,
 ) -> Result<PutObjectResult, Box<dyn std::error::Error + Send + Sync>> {
-    let mut result = PutObjectResult::default();
+    let body = take_buffered_body(&mut output);
+    let mut result = PutObjectResult {
+        callback_result: if body.is_empty() {
+            None
+        } else {
+            Some(String::from_utf8_lossy(&body).into_owned())
+        },
+        ..Default::default()
+    };
     fill_common(&mut result.status, &mut result.headers, &mut output);
     Ok(result)
 }
@@ -694,6 +702,17 @@ mod tests {
         assert_eq!(result.version_id(), "version-1");
         assert_eq!(result.status, 200);
         assert_eq!(result.headers.get("ETag"), Some("\"etag\""));
+        assert_eq!(result.callback_result(), None);
+    }
+
+    #[test]
+    fn to_put_object_keeps_a_callback_body() {
+        let mut output = output_with_headers([("ETag", "\"etag\"")]);
+        output.body = crate::ResponseBody::Buffered(Bytes::from_static(b"{\"Status\":\"OK\"}"));
+
+        let result = to_put_object(output).unwrap();
+        assert_eq!(result.callback_result(), Some("{\"Status\":\"OK\"}"));
+        assert_eq!(result.etag(), "\"etag\"");
     }
 
     // ===== get_object =====

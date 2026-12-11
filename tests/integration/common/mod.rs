@@ -8,6 +8,9 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use base64::Engine;
+use base64::engine::general_purpose;
+
 use alibabacloud_oss_sdk_rust_v2::client::Client;
 use alibabacloud_oss_sdk_rust_v2::config::Config;
 use alibabacloud_oss_sdk_rust_v2::credential::StaticCredentialsProvider;
@@ -180,4 +183,19 @@ pub async fn get_data(client: &Client, bucket: &str, key: &str) -> Vec<u8> {
         .await
         .expect("get_object failed");
     result.get_all_data().await.expect("read body failed")
+}
+
+/// An address that never answers an HTTP request, so a callback to it fails.
+pub const UNREACHABLE_CALLBACK_URL: &str = "http://223.5.5.5";
+
+/// Base64s a callback parameter that posts `callback_body` to `callback_url`.
+pub fn callback_param(callback_url: &str, callback_body: &str) -> String {
+    general_purpose::STANDARD.encode(format!(
+        "{{\"callbackUrl\":\"{callback_url}\",\"callbackBody\":\"{callback_body}\",\"callbackBodyType\":\"application/x-www-form-urlencoded\"}}"
+    ))
+}
+
+/// Base64s a callback variable parameter carrying the `x:name` variable.
+pub fn callback_var_param(name: &str, value: &str) -> String {
+    general_purpose::STANDARD.encode(format!("{{\"x:{name}\":\"{value}\"}}"))
 }

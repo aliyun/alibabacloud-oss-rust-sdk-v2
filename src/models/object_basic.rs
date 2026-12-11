@@ -168,7 +168,7 @@ impl PutObjectRequest {
 
 #[derive(Default)]
 pub struct PutObjectResult {
-    pub(crate) callback_result: HashMap<String, Box<dyn std::any::Any>>,
+    pub(crate) callback_result: Option<String>,
     pub(crate) status: i32,
     pub(crate) headers: Headers,
 }
@@ -220,10 +220,11 @@ impl PutObjectResult {
         self.headers.get("x-oss-version-id").unwrap_or("")
     }
 
-    /// Callback result.
+    /// The body the callback server returned, or `None` when the request set no
+    /// callback or the callback produced no body.
     #[inline]
-    pub fn callback_result(&self) -> &HashMap<String, Box<dyn std::any::Any>> {
-        &self.callback_result
+    pub fn callback_result(&self) -> Option<&str> {
+        self.callback_result.as_deref()
     }
 }
 

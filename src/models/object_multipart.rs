@@ -724,6 +724,11 @@ pub struct CompleteMultipartUploadRequest {
     pub complete_all: Option<String>,
     /// The access control list (ACL) of the object.
     pub object_acl: Option<String>,
+    /// A callback parameter is a Base64-encoded string that contains multiple
+    /// fields in the JSON format.
+    pub callback: Option<String>,
+    /// Configure custom parameters by using the callback-var parameter.
+    pub callback_var: Option<String>,
     /// The encoding type of the object names in the response.
     pub encoding_type: Option<String>,
     /// The upload ID of the multipart upload.
@@ -797,12 +802,14 @@ pub struct CompleteMultipartUploadResultXml {
 /// The result for the CompleteMultipartUpload operation.
 ///
 /// Values are evaluated lazily: the body getters read the parsed XML body,
-/// `version_id` reads the response headers. Every getter returns a default
-/// when the value is absent.
+/// `version_id` reads the response headers. Every getter but `callback_result`
+/// returns a default when the value is absent.
 pub struct CompleteMultipartUploadResult {
-    /// The parsed `<CompleteMultipartUploadResult>` XML body, or `None` when
-    /// the response carries no body.
+    /// The parsed `<CompleteMultipartUploadResult>` XML body, or `None` when the
+    /// request carried a callback and the body is the callback JSON instead.
     pub(crate) xml_body: Option<CompleteMultipartUploadResultXml>,
+
+    pub(crate) callback_result: Option<String>,
 
     pub(crate) status: i32,
 
@@ -884,6 +891,13 @@ impl CompleteMultipartUploadResult {
     #[inline]
     pub fn version_id(&self) -> &str {
         self.headers.get("x-oss-version-id").unwrap_or("")
+    }
+
+    /// The body the callback server returned, or `None` when the request set no
+    /// callback or the callback produced no body.
+    #[inline]
+    pub fn callback_result(&self) -> Option<&str> {
+        self.callback_result.as_deref()
     }
 }
 

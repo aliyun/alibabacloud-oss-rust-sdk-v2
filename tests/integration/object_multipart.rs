@@ -328,3 +328,64 @@ async fn test_list_multipart_uploads() {
         .expect("abort_multipart_upload failed");
     delete_bucket(&client, &bucket).await;
 }
+
+/// A callback to an address that never answers leaves the object assembled and is
+/// reported through the callback body instead of the XML result.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_complete_multipart_upload_with_callback() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("multipart-callback");
+    let part = vec![b'a'; 100 * 1024];
+
+    create_bucket(&client, &bucket).await;
+
+    let upload_id = initiate(&client, &bucket, &key).await;
+    let etag = upload_part(&client, &bucket, &key, &upload_id, 1, part.clone()).await;
+
+    let result = client
+        .complete_multipart_upload(&CompleteMultipartUploadRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            upload_id: Some(upload_id),
+            callback: Some(callback_param(
+                UNREACHABLE_CALLBACK_URL,
+                "bucket=${bucket}&object=${object}",
+            )),
+            complete_multipart_upload: Some(CompleteMultipartUpload {
+                parts: vec![Part {
+                    part_number: Some(1),
+                    etag: Some(etag),
+                    ..Default::default()
+                }],
+            }),
+            ..Default::default()
+        })
+        .await
+        .expect("complete_multipart_upload failed");
+    assert_eq!(result.status(), 203);
+    assert!(
+        result
+            .callback_result()
+            .unwrap_or_default()
+            .contains("CallbackFailed"),
+        "callback body: {:?}",
+        result.callback_result()
+    );
+    // The callback body replaces the XML result, so none of it is read.
+    assert_eq!(result.bucket(), "");
+    assert_eq!(result.etag(), "");
+    assert_eq!(get_data(&client, &bucket, &key).await, part);
+
+    client
+        .delete_object(&DeleteObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key),
+            ..Default::default()
+        })
+        .await
+        .expect("delete_object failed");
+    delete_bucket(&client, &bucket).await;
+}

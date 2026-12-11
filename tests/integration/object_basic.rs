@@ -1,6 +1,6 @@
 // Integration tests for basic object operations:
-// PutObject (text/bytes/empty/stream/custom headers/CRC64/progress), GetObject
-// (full/range/streaming read), HeadObject (conditions), DeleteObject.
+// PutObject (text/bytes/empty/stream/custom headers/CRC64/progress/callback),
+// GetObject (full/range/streaming read), HeadObject (conditions), DeleteObject.
 
 use std::sync::{Arc, Mutex};
 
@@ -638,6 +638,58 @@ async fn test_put_object_reports_progress() {
         );
         assert!(seen.iter().all(|(_, _, total)| *total == len as i64));
     }
+
+    client
+        .delete_object(&DeleteObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key),
+            ..Default::default()
+        })
+        .await
+        .expect("delete_object failed");
+    delete_bucket(&client, &bucket).await;
+}
+
+/// A callback to an address that never answers leaves the object stored and is
+/// reported through the callback body of a 203 response.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_put_object_with_callback() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("callback");
+    let content = "hello callback";
+
+    create_bucket(&client, &bucket).await;
+
+    let plain = put_text(&client, &bucket, &key, "hello world").await;
+    assert_eq!(plain.callback_result(), None);
+
+    let result = client
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            body: Some(RequestBody::from_string(content.to_string())),
+            callback: Some(callback_param(
+                UNREACHABLE_CALLBACK_URL,
+                "bucket=${bucket}&object=${object}&uid=${x:uid}",
+            )),
+            callback_var: Some(callback_var_param("uid", "12345")),
+            ..Default::default()
+        })
+        .await
+        .expect("put_object failed");
+    assert_eq!(result.status(), 203);
+    assert!(
+        result
+            .callback_result()
+            .unwrap_or_default()
+            .contains("CallbackFailed"),
+        "callback body: {:?}",
+        result.callback_result()
+    );
+    assert_eq!(get_data(&client, &bucket, &key).await, content.as_bytes());
 
     client
         .delete_object(&DeleteObjectRequest {

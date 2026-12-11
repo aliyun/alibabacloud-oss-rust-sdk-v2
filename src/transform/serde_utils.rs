@@ -12,7 +12,8 @@ use bytes::Bytes;
 use crate::models::RequestCommon;
 use crate::utils::url_encode;
 use crate::{
-    Headers, OperationInput, OperationOutput, new_err_param_invalid, new_err_param_required,
+    Headers, OperationInput, OperationOutput, ResponseBody, new_err_param_invalid,
+    new_err_param_required,
 };
 
 /// Merges the request's common extension bag onto the operation defaults.
@@ -43,6 +44,18 @@ pub(crate) async fn take_body_bytes(
     output: &mut OperationOutput,
 ) -> Result<Bytes, Box<dyn std::error::Error + Send + Sync>> {
     std::mem::take(&mut output.body).into_bytes().await
+}
+
+/// Takes the body bytes of a response the transport completed, which is every
+/// response but a streamed one.
+#[inline]
+pub(crate) fn take_buffered_body(output: &mut OperationOutput) -> Bytes {
+    let body = std::mem::take(&mut output.body);
+    debug_assert!(!body.is_stream(), "the response was left streamed");
+    match body {
+        ResponseBody::Buffered(bytes) => bytes,
+        ResponseBody::Stream(_) => Bytes::new(),
+    }
 }
 
 /// Requires a string-valued property to be present and non-empty.

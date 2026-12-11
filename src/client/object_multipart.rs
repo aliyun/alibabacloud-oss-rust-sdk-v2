@@ -314,11 +314,12 @@ impl super::Client {
         request: &CompleteMultipartUploadRequest,
     ) -> Result<CompleteMultipartUploadResult, Box<dyn std::error::Error + Send + Sync>> {
         let input = transform::from_complete_multipart_upload(request)?;
+        let has_callback = input.headers.get("x-oss-callback").is_some();
         let output = self
             .inner
             .invoke_operation(input, OperationOptions::default())
             .await?;
-        transform::to_complete_multipart_upload(output).await
+        transform::to_complete_multipart_upload(output, has_callback)
     }
 }
 

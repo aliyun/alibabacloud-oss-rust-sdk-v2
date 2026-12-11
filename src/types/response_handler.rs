@@ -27,6 +27,10 @@ pub type ResponseHandler =
 /// GetObject.
 pub const OPM_STREAM_RESPONSE: &str = "opm-stream-response";
 
+/// The [`crate::OperationInput`] metadata key carrying the per-operation
+/// handlers as an `Arc<Vec<ResponseHandler>>`, appended after the engine's own.
+pub const OPM_RESPONSE_HANDLER: &str = "opm-response-handler";
+
 /// A [`ResponseHandler`] that reads a streamed body into memory before the
 /// response leaves the executor stack.
 ///
@@ -94,10 +98,43 @@ where
     })
 }
 
+/// Appends `handler` to the list the executor mounts from
+/// [`OPM_RESPONSE_HANDLER`].
+pub(crate) fn add_response_handler(input: &mut crate::OperationInput, handler: ResponseHandler) {
+    let mut handlers = input
+        .op_metadata
+        .get(OPM_RESPONSE_HANDLER)
+        .and_then(|value| value.downcast_ref::<Vec<ResponseHandler>>())
+        .cloned()
+        .unwrap_or_default();
+    handlers.push(handler);
+    input
+        .op_metadata
+        .set(OPM_RESPONSE_HANDLER, Arc::new(handlers));
+}
+
+/// Fails the operation when the response states a `x-oss-hash-crc64ecma` that
+/// the bytes sent do not add up to. A response that states none is accepted.
+pub(crate) fn crc64_response_checker(observer: Arc<crate::Crc64Observer>) -> ResponseHandler {
+    sync_response_handler(move |response| {
+        let server = response.header("x-oss-hash-crc64ecma").unwrap_or("");
+        if server.is_empty() {
+            return Ok(());
+        }
+        let client = observer.crc().to_string();
+        if client == server {
+            return Ok(());
+        }
+        let message = format!("crc is inconsistent, client {client}, server {server}");
+        Err(crate::ClientError::new("CRCInconsistent", &message).into())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::BodyStream;
+    use crate::StreamObserver;
     use bytes::Bytes;
     use http::{HeaderMap, HeaderValue, StatusCode};
 
@@ -192,5 +229,69 @@ mod tests {
         assert!(!input.op_metadata.has(OPM_STREAM_RESPONSE));
         input.op_metadata.set(OPM_STREAM_RESPONSE, Arc::new(true));
         assert!(input.op_metadata.has(OPM_STREAM_RESPONSE));
+    }
+
+    fn response_with_crc(value: Option<&str>) -> ResponseMessage {
+        let mut headers = HeaderMap::new();
+        if let Some(value) = value {
+            headers.insert(
+                "x-oss-hash-crc64ecma",
+                HeaderValue::from_str(value).unwrap(),
+            );
+        }
+        ResponseMessage {
+            status: StatusCode::OK,
+            headers,
+            body: ResponseBody::Buffered(Bytes::new()),
+            request_target: String::new(),
+        }
+    }
+
+    #[test]
+    fn add_response_handler_appends_to_the_mounted_list() {
+        let mut input = crate::OperationInput::default();
+        let handler = sync_response_handler(|_| Ok(()));
+        add_response_handler(&mut input, handler.clone());
+        add_response_handler(&mut input, handler);
+
+        // The executor reads the key back as exactly this type.
+        let mounted = input
+            .op_metadata
+            .get(OPM_RESPONSE_HANDLER)
+            .and_then(|value| value.downcast_ref::<Vec<ResponseHandler>>())
+            .unwrap();
+        assert_eq!(mounted.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn crc64_checker_accepts_a_response_that_states_no_crc() {
+        let observer = Arc::new(crate::Crc64Observer::new(0));
+        observer.on_data(b"hello");
+        let checker = crc64_response_checker(observer);
+
+        checker(&mut response_with_crc(None)).await.unwrap();
+        checker(&mut response_with_crc(Some(""))).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn crc64_checker_compares_the_stated_crc() {
+        let observer = Arc::new(crate::Crc64Observer::new(0));
+        observer.on_data(b"hello");
+        let client = crate::utils::calc_crc64(0, b"hello").to_string();
+        let checker = crc64_response_checker(observer);
+
+        checker(&mut response_with_crc(Some(&client)))
+            .await
+            .unwrap();
+
+        let err = checker(&mut response_with_crc(Some("1")))
+            .await
+            .unwrap_err();
+        let error = err.downcast_ref::<crate::ClientError>().unwrap();
+        assert_eq!(error.code(), "CRCInconsistent");
+        assert_eq!(
+            error.message(),
+            format!("crc is inconsistent, client {client}, server 1")
+        );
     }
 }

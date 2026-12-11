@@ -118,7 +118,9 @@ impl super::Client {
         &self,
         request: &UploadPartRequest,
     ) -> Result<UploadPartResult, Box<dyn std::error::Error + Send + Sync>> {
-        let input = transform::from_upload_part(request)?;
+        let mut input = transform::from_upload_part(request)?;
+        self.inner
+            .observe_upload(&mut input, request.progress.clone());
         let output = self
             .inner
             .invoke_operation(input, OperationOptions::default())

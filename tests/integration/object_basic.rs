@@ -1,6 +1,8 @@
 // Integration tests for basic object operations:
-// PutObject (text/bytes/empty/stream/custom headers), GetObject (full/range/
-// streaming read), HeadObject (conditions), DeleteObject.
+// PutObject (text/bytes/empty/stream/custom headers/CRC64/progress), GetObject
+// (full/range/streaming read), HeadObject (conditions), DeleteObject.
+
+use std::sync::{Arc, Mutex};
 
 use crate::common::*;
 use crate::env_config_or_skip;
@@ -9,6 +11,7 @@ use alibabacloud_oss_sdk_rust_v2::models::{
     Delete, DeleteMultipleObjectsRequest, DeleteObjectRequest, GetObjectRequest, HeadObjectRequest,
     ObjectIdentifier, PutObjectRequest,
 };
+use alibabacloud_oss_sdk_rust_v2::utils::calc_crc64;
 use alibabacloud_oss_sdk_rust_v2::{BodyDataReader, ByteStream, RequestBody, ServiceError};
 use bytes::Bytes;
 
@@ -533,5 +536,116 @@ async fn test_delete_multiple_objects() {
         .expect_err("head after quiet delete should fail");
     assert_eq!(service_error(err.as_ref()).status_code(), 404);
 
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_put_object_crc64_matches_the_body() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("crc64");
+    let payload: Vec<u8> = (0..1024 * 1024).map(|i| (i % 251) as u8).collect();
+    let crc = calc_crc64(0, &payload).to_string();
+
+    create_bucket(&client, &bucket).await;
+
+    let result = client
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            body: Some(RequestBody::from_bytes(Bytes::from(payload.clone()))),
+            ..Default::default()
+        })
+        .await
+        .expect("put_object failed");
+    assert_eq!(result.hash_crc64(), crc);
+
+    let head = client
+        .head_object(&HeadObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect("head_object failed");
+    assert_eq!(head.hash_crc64(), crc);
+
+    // A body below one chunk is checked the same way.
+    let text = "the quick brown fox jumps over the lazy dog";
+    let text_key = unique_key("crc64-text");
+    let result = put_text(&client, &bucket, &text_key, text).await;
+    assert_eq!(
+        result.hash_crc64(),
+        calc_crc64(0, text.as_bytes()).to_string()
+    );
+
+    for key in [key, text_key] {
+        client
+            .delete_object(&DeleteObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(key),
+                ..Default::default()
+            })
+            .await
+            .expect("delete_object failed");
+    }
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_put_object_reports_progress() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("progress");
+    let payload: Vec<u8> = (0..128 * 1024 + 5).map(|i| (i % 251) as u8).collect();
+    let seen: Arc<Mutex<Vec<(u64, u64, i64)>>> = Arc::new(Mutex::new(Vec::new()));
+    let reported = seen.clone();
+
+    create_bucket(&client, &bucket).await;
+
+    let result = client
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            body: Some(RequestBody::from_bytes(Bytes::from(payload.clone()))),
+            progress: Some(Arc::new(move |increment, transferred, total| {
+                reported
+                    .lock()
+                    .unwrap()
+                    .push((increment, transferred, total));
+            })),
+            ..Default::default()
+        })
+        .await
+        .expect("put_object failed");
+    assert_eq!(result.status(), 200);
+
+    {
+        let seen = seen.lock().unwrap();
+        let len = payload.len() as u64;
+        assert_eq!(seen.last().copied(), Some((5, len, len as i64)));
+        assert_eq!(
+            seen.iter().map(|(increment, ..)| *increment).sum::<u64>(),
+            len
+        );
+        assert!(
+            seen.windows(2).all(|pair| pair[0].1 < pair[1].1),
+            "transferred advances: {seen:?}"
+        );
+        assert!(seen.iter().all(|(_, _, total)| *total == len as i64));
+    }
+
+    client
+        .delete_object(&DeleteObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key),
+            ..Default::default()
+        })
+        .await
+        .expect("delete_object failed");
     delete_bucket(&client, &bucket).await;
 }

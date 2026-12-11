@@ -19,8 +19,10 @@ use crate::utils::{
     is_valid_region, lookup_mime_type, url_encode, url_encode_path,
 };
 use crate::{
-    ClientError, FeatureFlags, Headers, OPM_STREAM_RESPONSE, OperationInput, OperationMetadata,
-    OperationOptions, OperationOutput, ResponseHandler, SignatureVersion, UrlStyle,
+    ClientError, Crc64Observer, FeatureFlags, Headers, OPM_STREAM_RESPONSE, OperationInput,
+    OperationMetadata, OperationOptions, OperationOutput, ProgressCallback, ProgressObserver,
+    ResponseHandler, SignatureVersion, StreamObserver, TeeContent, UrlStyle, add_response_handler,
+    crc64_response_checker,
 };
 
 use super::{
@@ -456,6 +458,48 @@ impl ClientImpl {
         input.headers.insert("Content-Type", lookup_mime_type(key));
     }
 
+    /// Whether an uploaded body is checked against the CRC64 the server states.
+    pub(crate) fn checks_crc64_upload(&self) -> bool {
+        self.options
+            .feature_flags
+            .contains(FeatureFlags::ENABLE_CRC64_CHECK_UPLOAD)
+    }
+
+    /// Observes the body of `input` as the transport takes it: the CRC64 of what
+    /// was sent is compared against the response, and `progress` sees the same
+    /// chunks. Does nothing when the body is absent, the feature is off and no
+    /// callback was given.
+    pub(crate) fn observe_upload(
+        &self,
+        input: &mut OperationInput,
+        progress: Option<ProgressCallback>,
+    ) {
+        let checked = self.checks_crc64_upload();
+        if !checked && progress.is_none() {
+            return;
+        }
+        let Some(body) = input.body.take() else {
+            return;
+        };
+
+        let crc = checked.then(|| Arc::new(Crc64Observer::new(0)));
+        let mut observers: Vec<Arc<dyn StreamObserver>> = Vec::new();
+        if let Some(observer) = &crc {
+            observers.push(observer.clone());
+        }
+        if let Some(callback) = progress {
+            observers.push(Arc::new(ProgressObserver::new(
+                callback,
+                body.content_length(),
+            )));
+        }
+        input.body = Some(Arc::new(TeeContent::new(body, observers)));
+
+        if let Some(observer) = crc {
+            add_response_handler(input, crc64_response_checker(observer));
+        }
+    }
+
     /// Stores the clock offset measured during the operation, when one was and
     /// it differs from the stored one by more than the update threshold.
     fn sync_clock_offset(&self, context: &ExecuteContext) {
@@ -743,11 +787,7 @@ fn resolve_url_style(config: &Config, endpoint: Option<&str>) -> UrlStyle {
 }
 
 /// Resolves the feature flags from the configuration, starting from the
-/// defaults. The flags control various features of the client, such as clock
-/// skew correction and CRC64 check for uploads and downloads.
-///
-/// Note: the CRC64 check flags are resolved here, but enforcement is not yet
-/// implemented in the executor stack.
+/// defaults. A `disable_*` configuration field clears the flag it names.
 fn resolve_feature_flags(config: &Config) -> FeatureFlags {
     let mut feature_flags = FeatureFlags::DEFAULT;
     if config.disable_clock_skew_correction.unwrap_or(false) {

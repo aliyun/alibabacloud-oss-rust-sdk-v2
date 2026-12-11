@@ -56,6 +56,8 @@ impl super::Client {
     ) -> Result<PutObjectResult, Box<dyn std::error::Error + Send + Sync>> {
         let mut input = transform::from_put_object(request)?;
         self.inner.detect_mime_type(&mut input);
+        self.inner
+            .observe_upload(&mut input, request.progress.clone());
         let output = self
             .inner
             .invoke_operation(input, OperationOptions::default())

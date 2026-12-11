@@ -2,7 +2,7 @@
 
 use super::RequestCommon;
 use crate::utils::option_time_rfc3339_serde;
-use crate::{ByteContent, Headers};
+use crate::{ByteContent, Headers, ProgressCallback};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -196,6 +196,8 @@ pub struct UploadPartRequest {
     pub key: Option<String>,
     /// The data to upload as a part.
     pub body: Option<Arc<dyn ByteContent>>,
+    /// Reports the byte-level progress of the upload. Not sent to the service.
+    pub progress: Option<ProgressCallback>,
     /// The part number of the part to upload.
     /// Each part has an identifier number (partNumber).
     /// Range: 1~10000

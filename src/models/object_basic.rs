@@ -3,7 +3,7 @@
 use super::RequestCommon;
 use crate::models::Owner;
 use crate::utils::option_time_rfc3339_serde;
-use crate::{BodyDataReader, BodyStream, ByteContent, Headers};
+use crate::{BodyDataReader, BodyStream, ByteContent, Headers, ProgressCallback};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -78,6 +78,8 @@ pub struct PutObjectRequest {
     pub key: Option<String>,
     /// Object data.
     pub body: Option<Arc<dyn ByteContent>>,
+    /// Reports the byte-level progress of the upload. Not sent to the service.
+    pub progress: Option<ProgressCallback>,
     /// The caching behavior of the web page when the object is downloaded.
     pub cache_control: Option<String>,
     /// The method that is used to access the object.

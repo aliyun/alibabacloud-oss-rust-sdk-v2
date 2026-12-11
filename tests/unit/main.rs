@@ -1,6 +1,7 @@
 //! Offline unit tests, one module per area.
 
 mod api_model;
+mod crc64_check;
 mod credential_providers;
 mod errors;
 mod logging;

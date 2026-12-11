@@ -14,7 +14,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 /// A body chunk read error.
-type BoxError = Box<dyn std::error::Error + Send + Sync>;
+pub(crate) type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 /// The boxed stream behind [`BodyStream`] and [`ByteStream`].
 struct Chunks(Pin<Box<dyn Stream<Item = Result<Bytes, BoxError>> + Send>>);

@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
 use futures_util::StreamExt;
+use futures_util::stream::BoxStream;
 
-use super::ByteStream;
+use super::{BoxError, ByteStream, StreamObserver};
 
 /// Abstract base for request body content.
 ///
@@ -125,8 +126,8 @@ impl FileContent {
     }
 }
 
-/// Bytes per upload chunk.
-const FILE_CHUNK_SIZE: usize = 64 * 1024;
+/// Bytes per chunk handed to the transport.
+pub(crate) const BODY_CHUNK_SIZE: usize = 64 * 1024;
 
 impl ByteContent for FileContent {
     fn content_length(&self) -> Option<u64> {
@@ -183,7 +184,7 @@ impl ByteContent for FileContent {
                                 framed: FramedRead::with_capacity(
                                     file,
                                     BytesCodec::new(),
-                                    FILE_CHUNK_SIZE,
+                                    BODY_CHUNK_SIZE,
                                 ),
                                 remaining,
                             };
@@ -316,8 +317,77 @@ impl RequestBody {
     }
 }
 
+/// Content that passes every chunk to `observers`.
+///
+/// In-memory content is replayed as [`BODY_CHUNK_SIZE`] windows, which
+/// [`Bytes::slice`] takes without copying, so the transport pulls the body
+/// instead of receiving it whole. That is what makes an observer's byte counts
+/// track the transfer, and it is why [`as_shared_bytes`](ByteContent::as_shared_bytes)
+/// reports `None` here: the buffer fast path would bypass the observers.
+pub(crate) struct TeeContent {
+    inner: Arc<dyn ByteContent>,
+    observers: Vec<Arc<dyn StreamObserver>>,
+}
+
+impl TeeContent {
+    pub(crate) fn new(
+        inner: Arc<dyn ByteContent>,
+        observers: Vec<Arc<dyn StreamObserver>>,
+    ) -> Self {
+        Self { inner, observers }
+    }
+}
+
+impl ByteContent for TeeContent {
+    fn content_length(&self) -> Option<u64> {
+        self.inner.content_length()
+    }
+
+    fn is_one_shot(&self) -> bool {
+        self.inner.is_one_shot()
+    }
+
+    fn span_source(&self) -> ByteStream {
+        for observer in &self.observers {
+            observer.on_reset();
+        }
+
+        let source: BoxStream<'static, Result<Bytes, BoxError>> = match self.inner.as_shared_bytes()
+        {
+            Some(data) => Box::pin(futures_util::stream::iter(
+                (0..data.len().div_ceil(BODY_CHUNK_SIZE)).map(move |index| {
+                    let start = index * BODY_CHUNK_SIZE;
+                    Ok(data.slice(start..(start + BODY_CHUNK_SIZE).min(data.len())))
+                }),
+            )),
+            None => Box::pin(self.inner.span_source()),
+        };
+
+        let observers = self.observers.clone();
+        ByteStream::new(source.inspect(move |item| {
+            if let Ok(data) = item {
+                for observer in &observers {
+                    observer.on_data(data);
+                }
+            }
+        }))
+    }
+
+    fn as_shared_bytes(&self) -> Option<Bytes> {
+        None
+    }
+
+    /// The path of the wrapped content does not describe this stream: sending it
+    /// directly would skip the observers.
+    fn path(&self) -> Option<&Path> {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::Ordering;
+
     use super::*;
 
     async fn drain(mut stream: ByteStream) -> Vec<u8> {
@@ -454,5 +524,96 @@ mod tests {
         let body = RequestBody::from_stream(stream, None);
         assert!(body.is_one_shot());
         assert_eq!(body.content_length(), None);
+    }
+
+    /// Records the chunk sizes and the number of resets it is given.
+    #[derive(Default)]
+    struct Recorder {
+        sizes: Mutex<Vec<usize>>,
+        resets: std::sync::atomic::AtomicUsize,
+    }
+
+    impl StreamObserver for Recorder {
+        fn on_data(&self, data: &[u8]) {
+            self.sizes
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .push(data.len());
+        }
+
+        fn on_reset(&self) {
+            self.resets.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    #[tokio::test]
+    async fn tee_content_windows_in_memory_content() {
+        let whole = Bytes::from(vec![b'x'; 2 * BODY_CHUNK_SIZE + 5]);
+        let recorder = Arc::new(Recorder::default());
+        let content = TeeContent::new(
+            Arc::new(BytesContent::new(whole.clone())),
+            vec![recorder.clone()],
+        );
+
+        assert_eq!(content.content_length(), Some(whole.len() as u64));
+        assert!(!content.is_one_shot());
+        // The buffer fast path would skip the observers.
+        assert_eq!(content.as_shared_bytes(), None);
+        assert_eq!(content.path(), None);
+
+        assert_eq!(drain(content.span_source()).await, whole);
+        assert_eq!(
+            *recorder.sizes.lock().unwrap(),
+            [BODY_CHUNK_SIZE, BODY_CHUNK_SIZE, 5]
+        );
+        assert_eq!(recorder.resets.load(Ordering::Relaxed), 1);
+
+        // A retry re-reads from the beginning and resets the observers.
+        assert_eq!(drain(content.span_source()).await, whole);
+        assert_eq!(recorder.resets.load(Ordering::Relaxed), 2);
+        assert_eq!(recorder.sizes.lock().unwrap().len(), 6);
+    }
+
+    #[tokio::test]
+    async fn tee_content_keeps_the_chunks_of_a_stream() {
+        let recorder = Arc::new(Recorder::default());
+        let stream = StreamContent::new(
+            ByteStream::new(futures_util::stream::iter([
+                Ok::<_, BoxError>(Bytes::from_static(b"hello")),
+                Ok(Bytes::from_static(b"world")),
+            ])),
+            Some(10),
+        );
+        let content = TeeContent::new(Arc::new(stream), vec![recorder.clone()]);
+
+        assert!(content.is_one_shot());
+        assert_eq!(drain(content.span_source()).await, b"helloworld");
+        assert_eq!(*recorder.sizes.lock().unwrap(), [5, 5]);
+    }
+
+    #[tokio::test]
+    async fn tee_content_without_observers_passes_the_body_through() {
+        let whole = Bytes::from(vec![b'y'; BODY_CHUNK_SIZE + 3]);
+        let content = TeeContent::new(Arc::new(BytesContent::new(whole.clone())), Vec::new());
+
+        assert_eq!(content.content_length(), Some(whole.len() as u64));
+        assert_eq!(drain(content.span_source()).await, whole);
+    }
+
+    #[tokio::test]
+    async fn tee_content_feeds_every_observer() {
+        let first = Arc::new(Recorder::default());
+        let second = Arc::new(Recorder::default());
+        let whole = Bytes::from(vec![b'z'; BODY_CHUNK_SIZE + 3]);
+        let content = TeeContent::new(
+            Arc::new(BytesContent::new(whole.clone())),
+            vec![first.clone(), second.clone()],
+        );
+
+        assert_eq!(drain(content.span_source()).await, whole);
+        assert_eq!(*first.sizes.lock().unwrap(), [BODY_CHUNK_SIZE, 3]);
+        assert_eq!(*second.sizes.lock().unwrap(), *first.sizes.lock().unwrap());
+        assert_eq!(first.resets.load(Ordering::Relaxed), 1);
+        assert_eq!(second.resets.load(Ordering::Relaxed), 1);
     }
 }

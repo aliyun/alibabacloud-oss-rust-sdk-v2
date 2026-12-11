@@ -28,16 +28,15 @@ bitflags::bitflags! {
         /// will reject them. The feature to help to identify this case, and SDK will correct for
         /// clock skew.
         const CORRECT_CLOCK_SKEW = 1 << 0;
-        const ENABLE_MD5 = 1 << 1;
         /// Content-Type is automatically added based on the object name if not specified. This
         /// feature takes effect for PutObject, AppendObject and InitiateMultipartUpload
-        const AUTO_DETECT_MIME_TYPE = 1 << 2;
+        const AUTO_DETECT_MIME_TYPE = 1 << 1;
         /// Check data integrity of uploads via the crc64. This feature takes effect for PutObject,
         /// AppendObject, UploadPart, Uploader.UploadFrom and Uploader.UploadFile
-        const ENABLE_CRC64_CHECK_UPLOAD = 1 << 3;
+        const ENABLE_CRC64_CHECK_UPLOAD = 1 << 2;
         /// Check data integrity of downloads via the crc64. This feature takes effect for
         /// Downloader.DownloadFile
-        const ENABLE_CRC64_CHECK_DOWNLOAD = 1 << 4;
+        const ENABLE_CRC64_CHECK_DOWNLOAD = 1 << 3;
         const DEFAULT = Self::CORRECT_CLOCK_SKEW.bits() |
                         Self::AUTO_DETECT_MIME_TYPE.bits() |
                         Self::ENABLE_CRC64_CHECK_UPLOAD.bits() |
@@ -82,5 +81,14 @@ mod tests {
     fn test_signature_version_as_str() {
         assert_eq!(SignatureVersion::V1.as_str(), "OSS Signature Version 1");
         assert_eq!(SignatureVersion::V4.as_str(), "OSS Signature Version 4");
+    }
+
+    #[test]
+    fn test_feature_flags_default() {
+        assert_eq!(
+            FeatureFlags::DEFAULT.bits(),
+            (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3)
+        );
+        assert_eq!(FeatureFlags::default().bits(), FeatureFlags::DEFAULT.bits());
     }
 }

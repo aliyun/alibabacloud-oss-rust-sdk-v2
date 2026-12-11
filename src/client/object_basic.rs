@@ -1,5 +1,7 @@
 //! Client methods for object basic operations.
 
+use std::future::Future;
+
 use crate::OperationOptions;
 use crate::models::{
     CopyObjectRequest, CopyObjectResult, DeleteMultipleObjectsRequest, DeleteMultipleObjectsResult,
@@ -11,6 +13,10 @@ use crate::transform;
 
 impl super::Client {
     /// Uploads an object to the OSS bucket.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::put_object_with_options`] to override them
+    /// for a single request.
     ///
     /// # Arguments
     ///
@@ -50,18 +56,73 @@ impl super::Client {
     /// }
     /// # })
     /// ```
-    pub async fn put_object(
+    pub fn put_object<'a>(
+        &'a self,
+        request: &'a PutObjectRequest,
+    ) -> impl Future<Output = Result<PutObjectResult, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + 'a {
+        self.put_object_with_options(request, OperationOptions::default())
+    }
+
+    /// Uploads an object to the OSS bucket, overriding the per-operation
+    /// options.
+    ///
+    /// Behaves exactly like [`Self::put_object`], except that the fields set in
+    /// `options` take precedence over the client configuration for this single
+    /// request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `PutObjectRequest` containing the necessary
+    ///   information for the upload.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::RequestBody;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = PutObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-object".to_string()),
+    ///     body: Some(RequestBody::from_string("Content of the object")),
+    ///     object_acl: Some("default".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.put_object_with_options(&request, options).await {
+    ///     Ok(put_object_result) => {
+    ///         println!("Object uploaded successfully: {:?}", put_object_result.etag());
+    ///     }
+    ///     Err(error) => {
+    ///         eprintln!("Failed to upload object: {}", error);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn put_object_with_options(
         &self,
         request: &PutObjectRequest,
+        options: OperationOptions,
     ) -> Result<PutObjectResult, Box<dyn std::error::Error + Send + Sync>> {
         let mut input = transform::from_put_object(request)?;
         self.inner.detect_mime_type(&mut input);
         self.inner
             .observe_upload(&mut input, request.progress.clone());
-        let output = self
-            .inner
-            .invoke_operation(input, OperationOptions::default())
-            .await?;
+        let output = self.inner.invoke_operation(input, options).await?;
         transform::to_put_object(output)
     }
 }
@@ -73,6 +134,10 @@ impl super::Client {
     /// object. It takes an `GetObjectRequest` as input and returns a
     /// `Result` containing the `GetObjectResult` or an error implementing
     /// the `std::error::Error` trait.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::get_object_with_options`] to override them
+    /// for a single request.
     ///
     /// # Arguments
     ///
@@ -111,15 +176,69 @@ impl super::Client {
     /// }
     /// # })
     /// ```
-    pub async fn get_object(
+    pub fn get_object<'a>(
+        &'a self,
+        request: &'a GetObjectRequest,
+    ) -> impl Future<Output = Result<GetObjectResult, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + 'a {
+        self.get_object_with_options(request, OperationOptions::default())
+    }
+
+    /// Retrieves an object from the OSS bucket, overriding the per-operation
+    /// options.
+    ///
+    /// Behaves exactly like [`Self::get_object`], except that the fields set in
+    /// `options` take precedence over the client configuration for this single
+    /// request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `GetObjectRequest` specifying the bucket and key of
+    ///   the object to retrieve.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::{GetObjectRequest, GetObjectResult};
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = GetObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-object".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.get_object_with_options(&request, options).await {
+    ///     Ok(_result) => {
+    ///         // Object retrieved successfully
+    ///         println!("Object retrieved successfully");
+    ///     }
+    ///     Err(err) => {
+    ///         // Error occurred while retrieving the object
+    ///         eprintln!("Error: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn get_object_with_options(
         &self,
         request: &GetObjectRequest,
+        options: OperationOptions,
     ) -> Result<GetObjectResult, Box<dyn std::error::Error + Send + Sync>> {
         let input = transform::from_get_object(request)?;
-        let output = self
-            .inner
-            .invoke_operation(input, OperationOptions::default())
-            .await?;
+        let output = self.inner.invoke_operation(input, options).await?;
         transform::to_get_object(output)
     }
 }
@@ -131,6 +250,10 @@ impl super::Client {
     /// of the specified object. It takes a `HeadObjectRequest` as input and returns a
     /// `Result` containing the `HeadObjectResult` or an error implementing
     /// the `std::error::Error` trait.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::head_object_with_options`] to override them
+    /// for a single request.
     ///
     /// # Arguments
     ///
@@ -171,21 +294,80 @@ impl super::Client {
     /// }
     /// # })
     /// ```
-    pub async fn head_object(
+    pub fn head_object<'a>(
+        &'a self,
+        request: &'a HeadObjectRequest,
+    ) -> impl Future<Output = Result<HeadObjectResult, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + 'a {
+        self.head_object_with_options(request, OperationOptions::default())
+    }
+
+    /// Retrieves the metadata of an object in the OSS bucket without returning
+    /// the content, overriding the per-operation options.
+    ///
+    /// Behaves exactly like [`Self::head_object`], except that the fields set
+    /// in `options` take precedence over the client configuration for this
+    /// single request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `HeadObjectRequest` specifying the bucket and key of
+    ///   the object to retrieve metadata for.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::{HeadObjectRequest, HeadObjectResult};
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = HeadObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-object".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.head_object_with_options(&request, options).await {
+    ///     Ok(result) => {
+    ///         // Metadata retrieved successfully
+    ///         println!("Object content length: {:?}", result.content_length());
+    ///         println!("Object ETag: {:?}", result.etag());
+    ///     }
+    ///     Err(err) => {
+    ///         // Error occurred while retrieving the metadata
+    ///         eprintln!("Error: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn head_object_with_options(
         &self,
         request: &HeadObjectRequest,
+        options: OperationOptions,
     ) -> Result<HeadObjectResult, Box<dyn std::error::Error + Send + Sync>> {
         let input = transform::from_head_object(request)?;
-        let output = self
-            .inner
-            .invoke_operation(input, OperationOptions::default())
-            .await?;
+        let output = self.inner.invoke_operation(input, options).await?;
         transform::to_head_object(output)
     }
 }
 
 impl super::Client {
     /// Deletes an object from the OSS bucket.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::delete_object_with_options`] to override
+    /// them for a single request.
     ///
     /// # Arguments
     ///
@@ -223,21 +405,77 @@ impl super::Client {
     /// }
     /// # })
     /// ```
-    pub async fn delete_object(
+    pub fn delete_object<'a>(
+        &'a self,
+        request: &'a DeleteObjectRequest,
+    ) -> impl Future<Output = Result<DeleteObjectResult, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + 'a {
+        self.delete_object_with_options(request, OperationOptions::default())
+    }
+
+    /// Deletes an object from the OSS bucket, overriding the per-operation
+    /// options.
+    ///
+    /// Behaves exactly like [`Self::delete_object`], except that the fields set
+    /// in `options` take precedence over the client configuration for this
+    /// single request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `DeleteObjectRequest` containing the necessary
+    ///   information for the delete operation.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::DeleteObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = DeleteObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-object".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.delete_object_with_options(&request, options).await {
+    ///     Ok(delete_object_result) => {
+    ///         println!("Object deleted successfully: {:?}", delete_object_result);
+    ///     }
+    ///     Err(error) => {
+    ///         eprintln!("Failed to delete object: {}", error);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn delete_object_with_options(
         &self,
         request: &DeleteObjectRequest,
+        options: OperationOptions,
     ) -> Result<DeleteObjectResult, Box<dyn std::error::Error + Send + Sync>> {
         let input = transform::from_delete_object(request)?;
-        let output = self
-            .inner
-            .invoke_operation(input, OperationOptions::default())
-            .await?;
+        let output = self.inner.invoke_operation(input, options).await?;
         transform::to_delete_object(output)
     }
 }
 
 impl super::Client {
     /// Copies an object from one location to another within the same region.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::copy_object_with_options`] to override them
+    /// for a single request.
     ///
     /// # Arguments
     ///
@@ -276,21 +514,79 @@ impl super::Client {
     /// }
     /// # })
     /// ```
-    pub async fn copy_object(
+    pub fn copy_object<'a>(
+        &'a self,
+        request: &'a CopyObjectRequest,
+    ) -> impl Future<Output = Result<CopyObjectResult, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + 'a {
+        self.copy_object_with_options(request, OperationOptions::default())
+    }
+
+    /// Copies an object from one location to another within the same region,
+    /// overriding the per-operation options.
+    ///
+    /// Behaves exactly like [`Self::copy_object`], except that the fields set
+    /// in `options` take precedence over the client configuration for this
+    /// single request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `CopyObjectRequest` containing the necessary
+    ///   information for the copy operation.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::CopyObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = CopyObjectRequest {
+    ///     bucket: Some("target-bucket".to_string()),
+    ///     key: Some("target-object".to_string()),
+    ///     source_bucket: Some("source-bucket".to_string()),
+    ///     source_key: Some("source-object".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.copy_object_with_options(&request, options).await {
+    ///     Ok(copy_object_result) => {
+    ///         println!("Object copied successfully: {:?}", copy_object_result);
+    ///     }
+    ///     Err(error) => {
+    ///         eprintln!("Failed to copy object: {}", error);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn copy_object_with_options(
         &self,
         request: &CopyObjectRequest,
+        options: OperationOptions,
     ) -> Result<CopyObjectResult, Box<dyn std::error::Error + Send + Sync>> {
         let input = transform::from_copy_object(request)?;
-        let output = self
-            .inner
-            .invoke_operation(input, OperationOptions::default())
-            .await?;
+        let output = self.inner.invoke_operation(input, options).await?;
         transform::to_copy_object(output)
     }
 }
 
 impl super::Client {
     /// Deletes multiple objects from the OSS bucket.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::delete_multiple_objects_with_options`] to
+    /// override them for a single request.
     ///
     /// # Arguments
     ///
@@ -340,15 +636,81 @@ impl super::Client {
     /// }
     /// # })
     /// ```
-    pub async fn delete_multiple_objects(
+    pub fn delete_multiple_objects<'a>(
+        &'a self,
+        request: &'a DeleteMultipleObjectsRequest,
+    ) -> impl Future<
+        Output = Result<DeleteMultipleObjectsResult, Box<dyn std::error::Error + Send + Sync>>,
+    > + Send
+    + 'a {
+        self.delete_multiple_objects_with_options(request, OperationOptions::default())
+    }
+
+    /// Deletes multiple objects from the OSS bucket, overriding the per-
+    /// operation options.
+    ///
+    /// Behaves exactly like [`Self::delete_multiple_objects`], except that the
+    /// fields set in `options` take precedence over the client configuration
+    /// for this single request. Unset fields fall back to the client
+    /// configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `DeleteMultipleObjectsRequest` containing the bucket
+    ///   name and object keys to delete.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::{Delete, DeleteMultipleObjectsRequest, ObjectIdentifier};
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = DeleteMultipleObjectsRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     delete: Some(Delete {
+    ///         objects: vec![
+    ///             ObjectIdentifier {
+    ///                 key: "obj1".to_string(),
+    ///                 ..Default::default()
+    ///             },
+    ///             ObjectIdentifier {
+    ///                 key: "obj2".to_string(),
+    ///                 ..Default::default()
+    ///             },
+    ///         ],
+    ///         ..Default::default()
+    ///     }),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.delete_multiple_objects_with_options(&request, options).await {
+    ///     Ok(result) => {
+    ///         // handle result
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Error: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn delete_multiple_objects_with_options(
         &self,
         request: &DeleteMultipleObjectsRequest,
+        options: OperationOptions,
     ) -> Result<DeleteMultipleObjectsResult, Box<dyn std::error::Error + Send + Sync>> {
         let input = transform::from_delete_multiple_objects(request)?;
-        let output = self
-            .inner
-            .invoke_operation(input, OperationOptions::default())
-            .await?;
+        let output = self.inner.invoke_operation(input, options).await?;
         transform::to_delete_multiple_objects(output)
     }
 }
@@ -359,6 +721,10 @@ impl super::Client {
     /// This method sends a GET request to the OSS server to retrieve the metadata
     /// for the specified object. It returns a `GetObjectMetaResult` struct
     /// containing the metadata information.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::get_object_meta_with_options`] to override
+    /// them for a single request.
     ///
     /// # Arguments
     ///
@@ -396,15 +762,68 @@ impl super::Client {
     /// }
     /// # })
     /// ```
-    pub async fn get_object_meta(
+    pub fn get_object_meta<'a>(
+        &'a self,
+        request: &'a GetObjectMetaRequest,
+    ) -> impl Future<Output = Result<GetObjectMetaResult, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + 'a {
+        self.get_object_meta_with_options(request, OperationOptions::default())
+    }
+
+    /// Retrieves the metadata for an object in the OSS bucket, overriding the
+    /// per-operation options.
+    ///
+    /// Behaves exactly like [`Self::get_object_meta`], except that the fields
+    /// set in `options` take precedence over the client configuration for this
+    /// single request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - A `GetObjectMetaRequest` struct that
+    ///   specifies the bucket and key of the object.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::GetObjectMetaRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = GetObjectMetaRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-object".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.get_object_meta_with_options(&request, options).await {
+    ///     Ok(result) => {
+    ///         println!("Content Length: {:?}", result.content_length());
+    ///         println!("ETag: {:?}", result.etag());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Error: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn get_object_meta_with_options(
         &self,
         request: &GetObjectMetaRequest,
+        options: OperationOptions,
     ) -> Result<GetObjectMetaResult, Box<dyn std::error::Error + Send + Sync>> {
         let input = transform::from_get_object_meta(request)?;
-        let output = self
-            .inner
-            .invoke_operation(input, OperationOptions::default())
-            .await?;
+        let output = self.inner.invoke_operation(input, options).await?;
         transform::to_get_object_meta(output)
     }
 }

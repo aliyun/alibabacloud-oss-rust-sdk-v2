@@ -32,6 +32,8 @@ pub struct Config {
     pub use_internal_endpoint: Option<bool>,
     pub disable_upload_crc64_check: Option<bool>,
     pub disable_download_crc64_check: Option<bool>,
+    /// Disables the automatic clock skew correction of the signing time.
+    pub disable_clock_skew_correction: Option<bool>,
     pub additional_headers: Vec<String>,
     pub user_agent: Option<String>,
 }
@@ -171,6 +173,14 @@ impl Config {
         self
     }
 
+    pub fn with_disable_clock_skew_correction(
+        mut self,
+        disable_clock_skew_correction: bool,
+    ) -> Self {
+        self.disable_clock_skew_correction = Some(disable_clock_skew_correction);
+        self
+    }
+
     pub fn with_additional_headers(mut self, additional_headers: Vec<String>) -> Self {
         self.additional_headers = additional_headers;
         self
@@ -212,6 +222,7 @@ mod tests {
         assert!(config.use_internal_endpoint.is_none());
         assert!(config.disable_upload_crc64_check.is_none());
         assert!(config.disable_download_crc64_check.is_none());
+        assert!(config.disable_clock_skew_correction.is_none());
         assert!(config.additional_headers.is_empty());
         assert!(config.user_agent.is_none());
     }
@@ -369,6 +380,12 @@ mod tests {
     fn test_with_disable_download_crc64_check() {
         let config = Config::new().with_disable_download_crc64_check(true);
         assert_eq!(config.disable_download_crc64_check, Some(true));
+    }
+
+    #[test]
+    fn test_with_disable_clock_skew_correction() {
+        let config = Config::new().with_disable_clock_skew_correction(true);
+        assert_eq!(config.disable_clock_skew_correction, Some(true));
     }
 
     #[test]

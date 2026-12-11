@@ -1,6 +1,7 @@
 use std::any::TypeId;
 use std::net::IpAddr;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -20,19 +21,24 @@ use crate::utils::{
 use crate::{
     ClientError, FeatureFlags, Headers, OPM_STREAM_RESPONSE, OperationInput, OperationMetadata,
     OperationOptions, OperationOutput, ResponseHandler, SignatureVersion, UrlStyle,
-    sync_response_handler,
 };
 
 use super::{
-    ExecuteContext, ExecuteStack, ResponseCheckerExecuteMiddleware, RetryerExecuteMiddleware,
-    SignerExecuteMiddleware, TransportExecuteMiddleware, try_convert_service_error,
+    ExecuteContext, ExecuteStack, MeasuredClockOffset, ResponseCheckerExecuteMiddleware,
+    RetryerExecuteMiddleware, SignerExecuteMiddleware, TransportExecuteMiddleware,
+    service_error_handler,
 };
+
+/// The stored clock offset is replaced when a measured one differs from it by
+/// more than this many seconds.
+const CLOCK_SKEW_UPDATE_THRESHOLD: i64 = 60;
 
 /// The runtime state derived from the client options once, at the end of
 /// construction.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(crate) struct ClientInnerOptions {
-    pub(crate) clock_offset: Duration,
+    /// The signing clock offset in seconds, best effort across operations.
+    clock_offset: AtomicI64,
     /// The client logger, built from the configured log level and log printer.
     #[allow(dead_code)]
     pub(crate) logger: Option<Arc<dyn Logger>>,
@@ -40,6 +46,18 @@ pub(crate) struct ClientInnerOptions {
     /// The parsed [`ClientOptions::endpoint`], the base every request URL is
     /// built from.
     pub(crate) endpoint_url: Option<Url>,
+}
+
+impl ClientInnerOptions {
+    /// The signing clock offset in seconds.
+    pub(crate) fn clock_offset(&self) -> i64 {
+        self.clock_offset.load(Ordering::Relaxed)
+    }
+
+    /// Stores the signing clock offset in seconds.
+    pub(crate) fn set_clock_offset(&self, offset: i64) {
+        self.clock_offset.store(offset, Ordering::Relaxed);
+    }
 }
 
 /// The shared implementation core behind the public `Client` facade.
@@ -100,6 +118,7 @@ impl ClientImpl {
         // Build the internal runtime options after the client options are
         // finalized (resolved + fns applied).
         let inner_options = ClientInnerOptions {
+            clock_offset: AtomicI64::new(0),
             endpoint_url: parse_endpoint(options.endpoint.as_deref()),
             logger: Some(Arc::new(StandardLogger::new(
                 config
@@ -109,7 +128,6 @@ impl ClientImpl {
                 config.log_level.unwrap_or_default(),
             ))),
             user_agent: resolve_user_agent(config),
-            ..Default::default()
         };
 
         // Assemble the executor stack: Retryer -> Signer -> ResponseChecker -> Transport.
@@ -176,10 +194,10 @@ impl ClientImpl {
         self.apply_operation_options(&mut context, &input, &opts);
         let mut request = self.apply_operation_input(&mut context, input)?;
 
-        let response = self
-            .execute_stack
-            .execute(&mut request, &mut context)
-            .await?;
+        let response = self.execute_stack.execute(&mut request, &mut context).await;
+        self.sync_clock_offset(&context);
+        let response = response?;
+
         Ok(OperationOutput {
             status: i32::from(response.status.as_u16()),
             headers: Headers::from_header_map(&response.headers),
@@ -216,11 +234,12 @@ impl ClientImpl {
             }
         };
 
-        let now = Utc::now() + self.inner_options.clock_offset;
+        let now = Utc::now();
         let expiration = expiration.unwrap_or(now + Duration::from_secs(15 * 60));
 
         let mut context = ExecuteContext::default();
         self.apply_operation_options(&mut context, &input, &OperationOptions::default());
+        context.signing_context.clock_offset = 0;
         let mut request = self.apply_operation_input(&mut context, input)?;
 
         // V4 presigned URLs are valid for at most 7 days.
@@ -381,13 +400,17 @@ impl ClientImpl {
             .unwrap_or_else(|| self.options.retryer.max_attempts());
         context.read_write_timeout = opts.read_write_timeout;
 
+        // The slot is absent when a clock skew is not corrected.
+        let clock_offset = self
+            .corrects_clock_skew()
+            .then(|| Arc::new(MeasuredClockOffset::new()));
+        context.clock_offset = clock_offset.clone();
+
         // Response handlers: the service-error handler runs first, then the
         // per-operation operation-metadata handlers.
         context
             .on_response_message
-            .push(sync_response_handler(|response| {
-                try_convert_service_error(response)
-            }));
+            .push(service_error_handler(clock_offset));
         context.stream_response = input.op_metadata.has(OPM_STREAM_RESPONSE);
         if let Some(handlers_rc) = input.op_metadata.get("opm-response-handler") {
             if let Some(handlers_vec) = handlers_rc.downcast_ref::<Vec<ResponseHandler>>() {
@@ -402,8 +425,27 @@ impl ClientImpl {
         let signing = &mut context.signing_context;
         signing.product = Some(self.options.product.clone());
         signing.region = Some(self.options.region.clone());
-        signing.clock_offset = self.inner_options.clock_offset;
+        signing.clock_offset = self.inner_options.clock_offset();
         signing.additional_headers = self.options.additional_headers.clone();
+    }
+
+    /// Whether a clock skew is corrected.
+    fn corrects_clock_skew(&self) -> bool {
+        self.options
+            .feature_flags
+            .contains(FeatureFlags::CORRECT_CLOCK_SKEW)
+    }
+
+    /// Stores the clock offset measured during the operation, when one was and
+    /// it differs from the stored one by more than the update threshold.
+    fn sync_clock_offset(&self, context: &ExecuteContext) {
+        let Some(measured) = context.clock_offset.as_ref().and_then(|slot| slot.get()) else {
+            return;
+        };
+        let stored = self.inner_options.clock_offset();
+        if (measured - stored).abs() > CLOCK_SKEW_UPDATE_THRESHOLD {
+            self.inner_options.set_clock_offset(measured);
+        }
     }
 
     /// Builds the request message from the operation input and fills the
@@ -681,13 +723,16 @@ fn resolve_url_style(config: &Config, endpoint: Option<&str>) -> UrlStyle {
 }
 
 /// Resolves the feature flags from the configuration, starting from the
-/// defaults. The flags control various features of the client, such as CRC64
-/// check for uploads and downloads.
+/// defaults. The flags control various features of the client, such as clock
+/// skew correction and CRC64 check for uploads and downloads.
 ///
 /// Note: the CRC64 check flags are resolved here, but enforcement is not yet
 /// implemented in the executor stack.
 fn resolve_feature_flags(config: &Config) -> FeatureFlags {
     let mut feature_flags = FeatureFlags::DEFAULT;
+    if config.disable_clock_skew_correction.unwrap_or(false) {
+        feature_flags &= !FeatureFlags::CORRECT_CLOCK_SKEW;
+    }
     if config.disable_download_crc64_check.unwrap_or(false) {
         feature_flags &= !FeatureFlags::ENABLE_CRC64_CHECK_DOWNLOAD;
     }
@@ -1200,6 +1245,16 @@ mod tests {
 
         assert!(!feature_flags.contains(FeatureFlags::ENABLE_CRC64_CHECK_UPLOAD));
         assert!(feature_flags.contains(FeatureFlags::ENABLE_CRC64_CHECK_DOWNLOAD));
+    }
+
+    #[test]
+    fn test_resolve_feature_flags_with_disabled_clock_skew_correction() {
+        let config = Config::default().with_disable_clock_skew_correction(true);
+
+        let feature_flags = resolve_feature_flags(&config);
+
+        assert!(!feature_flags.contains(FeatureFlags::CORRECT_CLOCK_SKEW));
+        assert!(feature_flags.contains(FeatureFlags::AUTO_DETECT_MIME_TYPE));
     }
 
     #[test]

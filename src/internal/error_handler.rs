@@ -1,16 +1,18 @@
 use base64::{self, Engine};
 use bytes::Bytes;
+use chrono::{DateTime, Utc};
 use std::collections::HashMap;
+use std::sync::Arc;
 
+use super::MeasuredClockOffset;
 use crate::transport::{ResponseBody, ResponseMessage};
-use crate::{Headers, ServiceError};
+use crate::{Headers, ResponseHandler, ServiceError, sync_response_handler};
 
 /// Converts an error response into a `ServiceError` whose `fields` hold the
 /// first-level child elements of the XML `Error` body, falling back to the
 /// base64-encoded `x-oss-err` header when the body is empty.
 ///
-/// Successful responses pass through untouched. This function is registered
-/// as the first response handler in the execute context.
+/// Successful responses pass through untouched.
 pub(crate) fn try_convert_service_error(
     response: &ResponseMessage,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -166,12 +168,81 @@ fn root_element_name(content: &str) -> Option<Vec<u8>> {
     }
 }
 
+/// The message that marks a 400 response as a signing-date clock skew error.
+const CLOCK_SKEW_SIGN_DATE_MESSAGE: &str = "Invalid signing date in Authorization header.";
+
+/// A 400 signing-date error is a clock skew only when the skew is at least this
+/// many seconds.
+const CLOCK_SKEW_MIN_OFFSET: i64 = 900;
+
+/// Measures the signing clock offset of a clock skew error, stores it and states
+/// that a new attempt can succeed. Returns the offset, or `None` when the error
+/// is not a clock skew error or carries no usable server time.
+pub(crate) fn correct_clock_skew(
+    error: &mut (dyn std::error::Error + Send + Sync + 'static),
+    stored: &MeasuredClockOffset,
+) -> Option<i64> {
+    let service_error = error.downcast_mut::<ServiceError>()?;
+
+    let code = service_error.error_code();
+    let is_skew_error = match service_error.status_code() {
+        403 => code == "RequestTimeTooSkewed",
+        400 => {
+            code == "InvalidArgument"
+                && service_error.error_message() == CLOCK_SKEW_SIGN_DATE_MESSAGE
+        }
+        _ => false,
+    };
+    if !is_skew_error {
+        return None;
+    }
+
+    let server_time = service_error
+        .timestamp()
+        .or_else(|| parse_utc_time(service_error.field("ServerTime")?))?;
+    let offset = server_time.timestamp() - Utc::now().timestamp();
+
+    if service_error.status_code() == 400 && offset.abs() < CLOCK_SKEW_MIN_OFFSET {
+        return None;
+    }
+
+    stored.set(offset);
+    service_error.retryable = Some(true);
+
+    Some(offset)
+}
+
+/// The response handler that turns an error response into a `ServiceError`, and
+/// corrects a clock skew into `clock_offset` when one is given.
+pub(crate) fn service_error_handler(
+    clock_offset: Option<Arc<MeasuredClockOffset>>,
+) -> ResponseHandler {
+    sync_response_handler(move |response| {
+        let result = try_convert_service_error(response);
+        result.map_err(|mut err| {
+            if let Some(stored) = &clock_offset {
+                correct_clock_skew(err.as_mut(), stored);
+            }
+            err
+        })
+    })
+}
+
+/// Parses the ISO 8601 UTC time the service reports in `ServerTime`.
+fn parse_utc_time(value: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(value)
+        .ok()
+        .map(DateTime::<Utc>::from)
+}
+
 #[cfg(test)]
 mod tests {
     use bytes::Bytes;
+    use chrono::Duration as ChronoDuration;
     use http::{HeaderMap, HeaderValue, StatusCode};
 
     use super::*;
+    use crate::RetryableError;
 
     fn error_response(status: StatusCode, body: &str) -> ResponseMessage {
         let mut headers = HeaderMap::new();
@@ -409,5 +480,167 @@ mod tests {
         assert_eq!(service_error.error_code(), "ParseXMLError");
         assert!(!service_error.error_message().is_empty());
         assert_eq!(service_error.request_id(), "req-123");
+    }
+
+    /// Builds a response whose `Date` header is `offset` seconds away from the
+    /// local time; `offset` 0 removes the header.
+    fn skewed_response(status: StatusCode, body: &str, offset: i64) -> ResponseMessage {
+        let mut response = error_response(status, body);
+        if offset == 0 {
+            response.headers.remove("date");
+        } else {
+            let server_time = Utc::now() + ChronoDuration::seconds(offset);
+            response.headers.insert(
+                "date",
+                HeaderValue::from_str(&crate::utils::format_http_date(&server_time)).unwrap(),
+            );
+        }
+        response
+    }
+
+    /// Builds a service error from a skewed response.
+    fn skew_error(
+        status: StatusCode,
+        body: &str,
+        offset: i64,
+    ) -> Box<dyn std::error::Error + Send + Sync> {
+        try_convert_service_error(&skewed_response(status, body, offset)).unwrap_err()
+    }
+
+    /// The handler given a slot corrects the skew into it and states the
+    /// retryability on the error.
+    #[tokio::test]
+    async fn test_service_error_handler_corrects_a_clock_skew() {
+        let stored = Arc::new(MeasuredClockOffset::new());
+        let handler = service_error_handler(Some(stored.clone()));
+        let mut response = skewed_response(
+            StatusCode::FORBIDDEN,
+            "<Error><Code>RequestTimeTooSkewed</Code></Error>",
+            3600,
+        );
+
+        let err = handler(&mut response).await.unwrap_err();
+
+        assert!((stored.get().unwrap() - 3600).abs() <= 1);
+        assert_eq!(
+            err.downcast_ref::<ServiceError>().unwrap().retryability(),
+            Some(true)
+        );
+    }
+
+    /// Without a slot the handler only converts the error, and a successful
+    /// response passes through.
+    #[tokio::test]
+    async fn test_service_error_handler_without_a_slot() {
+        let handler = service_error_handler(None);
+        let mut response = skewed_response(
+            StatusCode::FORBIDDEN,
+            "<Error><Code>RequestTimeTooSkewed</Code></Error>",
+            3600,
+        );
+
+        let err = handler(&mut response).await.unwrap_err();
+        let service_error = err.downcast_ref::<ServiceError>().unwrap();
+        assert_eq!(service_error.error_code(), "RequestTimeTooSkewed");
+        assert_eq!(service_error.retryability(), None);
+
+        let mut response = error_response(StatusCode::OK, "");
+        assert!(handler(&mut response).await.is_ok());
+    }
+
+    #[test]
+    fn test_correct_clock_skew_of_too_skewed_request() {
+        let stored = MeasuredClockOffset::new();
+        let body = "<Error><Code>RequestTimeTooSkewed</Code></Error>";
+        let mut err = skew_error(StatusCode::FORBIDDEN, body, 3600);
+
+        let offset = correct_clock_skew(err.as_mut(), &stored).unwrap();
+        // The server time is one hour ahead of the local time.
+        assert!((offset - 3600).abs() <= 1);
+        assert!((stored.get().unwrap() - 3600).abs() <= 1);
+        assert_eq!(
+            err.downcast_ref::<ServiceError>().unwrap().retryability(),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn test_correct_clock_skew_reads_the_server_time_element() {
+        let stored = MeasuredClockOffset::new();
+        // Without a Date header the ServerTime element carries the server time.
+        let server_time = (Utc::now() + ChronoDuration::seconds(7200))
+            .format("%Y-%m-%dT%H:%M:%S.000Z")
+            .to_string();
+        let body = format!(
+            "<Error><Code>RequestTimeTooSkewed</Code><ServerTime>{server_time}</ServerTime></Error>"
+        );
+        let mut err = skew_error(StatusCode::FORBIDDEN, &body, 0);
+
+        let offset = correct_clock_skew(err.as_mut(), &stored).unwrap();
+        assert!((offset - 7200).abs() <= 1);
+    }
+
+    #[test]
+    fn test_correct_clock_skew_of_sign_date_error() {
+        let stored = MeasuredClockOffset::new();
+        let body = format!(
+            "<Error><Code>InvalidArgument</Code><Message>{CLOCK_SKEW_SIGN_DATE_MESSAGE}</Message></Error>"
+        );
+
+        // A skew inside the accepted signing window is not corrected.
+        let mut err = skew_error(StatusCode::BAD_REQUEST, &body, 300);
+        assert!(correct_clock_skew(err.as_mut(), &stored).is_none());
+        assert_eq!(stored.get(), None);
+
+        // A skew outside it is.
+        let mut err = skew_error(StatusCode::BAD_REQUEST, &body, 1000);
+        let offset = correct_clock_skew(err.as_mut(), &stored).unwrap();
+        assert!((offset - 1000).abs() <= 1);
+
+        // A 403 is corrected whatever the size of the skew.
+        let mut err = skew_error(
+            StatusCode::FORBIDDEN,
+            "<Error><Code>RequestTimeTooSkewed</Code></Error>",
+            300,
+        );
+        assert!(correct_clock_skew(err.as_mut(), &stored).is_some());
+    }
+
+    #[test]
+    fn test_correct_clock_skew_ignores_other_errors() {
+        let stored = MeasuredClockOffset::new();
+
+        // A service error that is not about the clock.
+        let mut err = skew_error(
+            StatusCode::FORBIDDEN,
+            "<Error><Code>AccessDenied</Code></Error>",
+            3600,
+        );
+        assert!(correct_clock_skew(err.as_mut(), &stored).is_none());
+
+        // The wrong code for a 400 response.
+        let mut err = skew_error(
+            StatusCode::BAD_REQUEST,
+            "<Error><Code>InvalidArgument</Code><Message>invalid</Message></Error>",
+            3600,
+        );
+        assert!(correct_clock_skew(err.as_mut(), &stored).is_none());
+
+        // A clock skew error without any server time.
+        let mut err = skew_error(
+            StatusCode::FORBIDDEN,
+            "<Error><Code>RequestTimeTooSkewed</Code></Error>",
+            0,
+        );
+        assert!(correct_clock_skew(err.as_mut(), &stored).is_none());
+        assert_eq!(
+            err.downcast_ref::<ServiceError>().unwrap().retryability(),
+            None
+        );
+
+        // An error that is not a service error.
+        let mut io_error = std::io::Error::other("connection reset");
+        assert!(correct_clock_skew(&mut io_error, &stored).is_none());
+        assert_eq!(stored.get(), None);
     }
 }

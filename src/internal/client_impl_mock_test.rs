@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use base64::Engine;
 use bytes::Bytes;
-use chrono::Utc;
+use chrono::{Duration as ChronoDuration, NaiveDateTime, Utc};
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 
 use super::ClientImpl;
@@ -820,7 +820,7 @@ async fn presign_inner_v4() {
 
     let url = result.url.as_str();
     assert!(url.contains("https://bucket.oss-cn-hangzhou.aliyuncs.com/key?"));
-    let date = expiration.format("%Y%m%d");
+    let date = Utc::now().format("%Y%m%d");
     assert!(url.contains(&format!(
         "x-oss-credential=ak%2F{}%2Fcn-hangzhou%2Foss%2Faliyun_v4_request",
         date
@@ -914,6 +914,28 @@ async fn presign_inner_v4_default_expiration() {
     assert!((expiration - expected).num_seconds().abs() < 10);
     let url = result.url.as_str();
     assert!(url.contains("x-oss-expires=900") || url.contains("x-oss-expires=899"));
+}
+
+/// Presign takes its signing time from the local clock, whatever clock offset the
+/// client holds, so the signing time and the expiration stay on one clock.
+#[tokio::test]
+async fn presign_inner_ignores_the_stored_clock_offset() {
+    let inner = mock_client(signed_config(), Arc::new(MockTransport::new()));
+    inner.inner_options.set_clock_offset(3600);
+    let before = Utc::now();
+
+    let result = inner.presign(presign_input(), None).await.unwrap();
+
+    let value = presign_query(result.url.as_str())
+        .into_iter()
+        .find_map(|pair| pair.strip_prefix("x-oss-date="))
+        .unwrap();
+    let signed = NaiveDateTime::parse_from_str(value, "%Y%m%dT%H%M%SZ").unwrap();
+    assert!((signed - before.naive_utc()).num_seconds().abs() < 10);
+    assert_eq!(
+        (result.expiration.unwrap().naive_utc() - signed).num_seconds(),
+        900
+    );
 }
 
 /// OSSAccessKeyId / Expires / Signature query parameters; additional headers
@@ -1500,4 +1522,313 @@ async fn mounted_buffered_handler_retries_a_truncated_body() {
 
     assert_eq!(mock.request_count(), 2);
     assert_eq!(output.get_all_data().await.unwrap(), b"hello world");
+}
+
+// ---------------------------------------------------------------------------
+// Clock skew correction
+// ---------------------------------------------------------------------------
+
+/// A client that signs: the anonymous provider leaves no `x-oss-date` behind.
+fn signed_config() -> Config {
+    Config::default()
+        .with_region("cn-hangzhou")
+        .with_credentials_provider(Arc::new(StaticCredentialsProvider::new("ak", "sk", &[])))
+}
+
+/// Pushes an error response. `date_offset` puts the `Date` header that many
+/// seconds from the local time, and 0 leaves the header out.
+fn push_error_response(
+    mock: &Arc<MockTransport>,
+    status: StatusCode,
+    body: &str,
+    date_offset: i64,
+) {
+    let mut headers = HeaderMap::new();
+    headers.insert("x-oss-request-id", HeaderValue::from_static("id-skew"));
+    if date_offset != 0 {
+        let server_time = Utc::now() + ChronoDuration::seconds(date_offset);
+        headers.insert(
+            "date",
+            HeaderValue::from_str(&crate::utils::format_http_date(&server_time)).unwrap(),
+        );
+    }
+    mock.push(ResponseMessage {
+        status,
+        headers,
+        body: ResponseBody::Buffered(Bytes::from(body.to_string())),
+        request_target: String::new(),
+    });
+}
+
+fn skew_body(code: &str, message: &str) -> String {
+    format!("<Error><Code>{code}</Code><Message>{message}</Message></Error>")
+}
+
+/// The signing time the sent request carries.
+fn signed_time(request: &RecordedRequest) -> i64 {
+    NaiveDateTime::parse_from_str(
+        request.headers.get("x-oss-date").unwrap().to_str().unwrap(),
+        "%Y%m%dT%H%M%SZ",
+    )
+    .unwrap()
+    .and_utc()
+    .timestamp()
+}
+
+/// A clock skew error is corrected and the attempt is retried with the
+/// corrected time.
+#[tokio::test]
+async fn corrects_clock_skew_and_retries_the_attempt() {
+    let mock = Arc::new(MockTransport::new());
+    push_error_response(
+        &mock,
+        StatusCode::FORBIDDEN,
+        &skew_body("RequestTimeTooSkewed", "the skew is too large"),
+        3600,
+    );
+    mock.push_response(StatusCode::OK, "id-2", "");
+    let inner = mock_client(signed_config(), mock.clone());
+
+    let output = inner
+        .invoke_operation(put_object_input(), OperationOptions::default())
+        .await
+        .unwrap();
+
+    assert_eq!(output.status, 200);
+    assert_eq!(mock.request_count(), 2);
+    let requests = mock.requests.lock().unwrap();
+    let now = Utc::now().timestamp();
+    assert!((signed_time(&requests[0]) - now).abs() < 60);
+    assert!((signed_time(&requests[1]) - (now + 3600)).abs() < 60);
+    assert!((inner.inner_options.clock_offset() - 3600).abs() < 60);
+}
+
+/// The `ServerTime` element carries the server time when there is no Date
+/// header.
+#[tokio::test]
+async fn corrects_clock_skew_from_the_server_time_element() {
+    let mock = Arc::new(MockTransport::new());
+    let server_time = (Utc::now() + ChronoDuration::seconds(7200))
+        .format("%Y-%m-%dT%H:%M:%S.000Z")
+        .to_string();
+    push_error_response(
+        &mock,
+        StatusCode::FORBIDDEN,
+        &format!(
+            "<Error><Code>RequestTimeTooSkewed</Code><ServerTime>{server_time}</ServerTime></Error>"
+        ),
+        0,
+    );
+    mock.push_response(StatusCode::OK, "id-2", "");
+    let inner = mock_client(signed_config(), mock.clone());
+
+    let output = inner
+        .invoke_operation(put_object_input(), OperationOptions::default())
+        .await
+        .unwrap();
+
+    assert_eq!(output.status, 200);
+    assert_eq!(mock.request_count(), 2);
+    let requests = mock.requests.lock().unwrap();
+    let now = Utc::now().timestamp();
+    assert!((signed_time(&requests[1]) - (now + 7200)).abs() < 60);
+}
+
+/// A 400 signing-date error outside the accepted window is a clock skew.
+#[tokio::test]
+async fn corrects_a_large_sign_date_error() {
+    let mock = Arc::new(MockTransport::new());
+    push_error_response(
+        &mock,
+        StatusCode::BAD_REQUEST,
+        &skew_body(
+            "InvalidArgument",
+            "Invalid signing date in Authorization header.",
+        ),
+        1000,
+    );
+    mock.push_response(StatusCode::OK, "id-2", "");
+    let inner = mock_client(signed_config(), mock.clone());
+
+    let output = inner
+        .invoke_operation(put_object_input(), OperationOptions::default())
+        .await
+        .unwrap();
+
+    assert_eq!(output.status, 200);
+    assert_eq!(mock.request_count(), 2);
+    assert!((inner.inner_options.clock_offset() - 1000).abs() < 60);
+}
+
+/// A 400 signing-date error inside the accepted window is not a clock skew.
+#[tokio::test]
+async fn keeps_a_small_sign_date_error() {
+    let mock = Arc::new(MockTransport::new());
+    push_error_response(
+        &mock,
+        StatusCode::BAD_REQUEST,
+        &skew_body(
+            "InvalidArgument",
+            "Invalid signing date in Authorization header.",
+        ),
+        300,
+    );
+    mock.push_response(StatusCode::OK, "id-2", "");
+    let inner = mock_client(signed_config(), mock.clone());
+
+    let err = inner
+        .invoke_operation(put_object_input(), OperationOptions::default())
+        .await
+        .unwrap_err();
+
+    assert_eq!(mock.request_count(), 1);
+    assert_eq!(
+        err.downcast_ref::<ServiceError>().unwrap().error_code(),
+        "InvalidArgument"
+    );
+    assert_eq!(inner.inner_options.clock_offset(), 0);
+}
+
+/// A clock skew error of another kind is left to the retryer.
+#[tokio::test]
+async fn keeps_a_service_error_that_is_not_clock_skew() {
+    let mock = Arc::new(MockTransport::new());
+    push_error_response(
+        &mock,
+        StatusCode::FORBIDDEN,
+        &skew_body("AccessDenied", "access denied"),
+        3600,
+    );
+    mock.push_response(StatusCode::OK, "id-2", "");
+    let inner = mock_client(signed_config(), mock.clone());
+
+    let err = inner
+        .invoke_operation(put_object_input(), OperationOptions::default())
+        .await
+        .unwrap_err();
+
+    assert_eq!(mock.request_count(), 1);
+    assert_eq!(
+        err.downcast_ref::<ServiceError>().unwrap().error_code(),
+        "AccessDenied"
+    );
+}
+
+/// The correction can be turned off.
+#[tokio::test]
+async fn keeps_the_clock_when_correction_is_disabled() {
+    let mock = Arc::new(MockTransport::new());
+    push_error_response(
+        &mock,
+        StatusCode::FORBIDDEN,
+        &skew_body("RequestTimeTooSkewed", "the skew is too large"),
+        3600,
+    );
+    mock.push_response(StatusCode::OK, "id-2", "");
+    let inner = mock_client(
+        signed_config().with_disable_clock_skew_correction(true),
+        mock.clone(),
+    );
+
+    let err = inner
+        .invoke_operation(put_object_input(), OperationOptions::default())
+        .await
+        .unwrap_err();
+
+    assert_eq!(mock.request_count(), 1);
+    assert_eq!(
+        err.downcast_ref::<ServiceError>().unwrap().error_code(),
+        "RequestTimeTooSkewed"
+    );
+    assert_eq!(inner.inner_options.clock_offset(), 0);
+}
+
+/// The offset measured by an operation that ends in error is published.
+#[tokio::test]
+async fn publishes_the_offset_of_a_failed_operation() {
+    let mock = Arc::new(MockTransport::new());
+    push_error_response(
+        &mock,
+        StatusCode::FORBIDDEN,
+        &skew_body("RequestTimeTooSkewed", "the skew is too large"),
+        3600,
+    );
+    push_error_response(
+        &mock,
+        StatusCode::FORBIDDEN,
+        &skew_body("AccessDenied", "access denied"),
+        0,
+    );
+    let inner = mock_client(signed_config(), mock.clone());
+
+    let err = inner
+        .invoke_operation(put_object_input(), OperationOptions::default())
+        .await
+        .unwrap_err();
+
+    assert_eq!(mock.request_count(), 2);
+    assert_eq!(
+        err.downcast_ref::<ServiceError>().unwrap().error_code(),
+        "AccessDenied"
+    );
+    assert!((inner.inner_options.clock_offset() - 3600).abs() < 60);
+}
+
+/// The corrected offset is shared by the later operations of the client.
+#[tokio::test]
+async fn reuses_the_corrected_offset_in_the_next_operation() {
+    let mock = Arc::new(MockTransport::new());
+    push_error_response(
+        &mock,
+        StatusCode::FORBIDDEN,
+        &skew_body("RequestTimeTooSkewed", "the skew is too large"),
+        3600,
+    );
+    mock.push_response(StatusCode::OK, "id-2", "");
+    let inner = mock_client(signed_config(), mock.clone());
+
+    inner
+        .invoke_operation(put_object_input(), OperationOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(mock.request_count(), 2);
+
+    mock.push_response(StatusCode::OK, "id-3", "");
+    inner
+        .invoke_operation(put_object_input(), OperationOptions::default())
+        .await
+        .unwrap();
+
+    assert_eq!(mock.request_count(), 3);
+    let requests = mock.requests.lock().unwrap();
+    let now = Utc::now().timestamp();
+    assert!((signed_time(&requests[2]) - (now + 3600)).abs() < 60);
+}
+
+/// An offset close to the stored one is used by the operation, but is not
+/// stored on the client.
+#[tokio::test]
+async fn uses_a_near_offset_without_storing_it() {
+    let mock = Arc::new(MockTransport::new());
+    push_error_response(
+        &mock,
+        StatusCode::FORBIDDEN,
+        &skew_body("RequestTimeTooSkewed", "the skew is too large"),
+        30,
+    );
+    mock.push_response(StatusCode::OK, "id-2", "");
+    let inner = mock_client(signed_config(), mock.clone());
+
+    let output = inner
+        .invoke_operation(put_object_input(), OperationOptions::default())
+        .await
+        .unwrap();
+
+    assert_eq!(output.status, 200);
+    assert_eq!(mock.request_count(), 2);
+    let requests = mock.requests.lock().unwrap();
+    let now = Utc::now().timestamp();
+    assert!((signed_time(&requests[0]) - now).abs() < 10);
+    assert!((signed_time(&requests[1]) - (now + 30)).abs() < 10);
+    assert_eq!(inner.inner_options.clock_offset(), 0);
 }

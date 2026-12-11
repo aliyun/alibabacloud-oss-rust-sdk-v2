@@ -6,6 +6,13 @@ use std::fmt;
 
 use super::Headers;
 
+/// The errors that state whether retrying the attempt can succeed.
+pub trait RetryableError {
+    /// `Some(true)` when a new attempt can succeed, `Some(false)` when it cannot,
+    /// and `None` when the error states nothing.
+    fn retryability(&self) -> Option<bool>;
+}
+
 /// The error returned by the service, built from an error response.
 #[derive(Debug)]
 pub struct ServiceError {
@@ -14,6 +21,8 @@ pub struct ServiceError {
     pub(crate) headers: Headers,
     pub(crate) snapshot: Bytes,
     pub(crate) request_target: String,
+    /// Whether a new attempt can succeed, when the error states it.
+    pub(crate) retryable: Option<bool>,
 }
 
 impl ServiceError {
@@ -32,6 +41,7 @@ impl ServiceError {
             headers,
             snapshot,
             request_target,
+            retryable: None,
         }
     }
 
@@ -131,6 +141,12 @@ impl fmt::Display for ServiceError {
 }
 
 impl Error for ServiceError {}
+
+impl RetryableError for ServiceError {
+    fn retryability(&self) -> Option<bool> {
+        self.retryable
+    }
+}
 
 /// The error reported by the client itself, such as an invalid parameter or a
 /// failed credential lookup.
@@ -430,6 +446,15 @@ mod tests {
              1234567890. Message: Internal Server Error. EC: EC123. Timestamp: None. Request \
              Endpoint: /api/service."
         );
+    }
+
+    #[test]
+    fn test_service_error_states_no_retryability_until_marked() {
+        let mut error = service_error(403, "/api/service", FIELDS);
+        assert_eq!(error.retryability(), None);
+
+        error.retryable = Some(true);
+        assert_eq!(error.retryability(), Some(true));
     }
 
     #[test]

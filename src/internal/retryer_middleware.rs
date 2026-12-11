@@ -10,8 +10,8 @@ use crate::utils::sleep_with_context;
 /// Retries failed attempts according to the configured retryer.
 ///
 /// A retry happens only when attempts remain, the request body is replayable,
-/// and the error is retryable. The signing time is restored to its original
-/// value before each retry.
+/// and the error is retryable. Before each retry the signing time is restored to
+/// its original value, and a measured clock offset takes over signing.
 pub struct RetryerExecuteMiddleware {
     next: Arc<dyn ExecuteMiddleware>,
     retryer: Arc<dyn Retryer>,
@@ -59,6 +59,12 @@ impl ExecuteMiddleware for RetryerExecuteMiddleware {
 
                     // Reset the signing time to the original time base.
                     context.signing_context.time = sign_time;
+
+                    // Signing takes over a clock offset measured by an earlier attempt.
+                    if let Some(offset) = context.clock_offset.as_ref().and_then(|slot| slot.get())
+                    {
+                        context.signing_context.clock_offset = offset;
+                    }
                 }
             }
         }
@@ -67,6 +73,7 @@ impl ExecuteMiddleware for RetryerExecuteMiddleware {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
     use std::io;
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::time::Duration;
@@ -76,6 +83,7 @@ mod tests {
     use super::*;
     use crate::ByteStream;
     use crate::RequestBody;
+    use crate::retry::Standard;
     use crate::transport::ResponseBody;
 
     struct FlakyMiddleware {
@@ -97,6 +105,40 @@ mod tests {
                     self.error_kind,
                     "connection reset by peer",
                 )));
+            }
+            Ok(ResponseMessage {
+                status: StatusCode::OK,
+                headers: Default::default(),
+                body: ResponseBody::Buffered(bytes::Bytes::new()),
+                request_target: request.request_target(),
+            })
+        }
+    }
+
+    /// Reports a service error that states its own retryability.
+    struct MarkingMiddleware {
+        failures_before_success: u32,
+        calls: AtomicU32,
+    }
+
+    #[async_trait]
+    impl ExecuteMiddleware for MarkingMiddleware {
+        async fn execute(
+            &self,
+            request: &mut RequestMessage,
+            _context: &mut ExecuteContext,
+        ) -> Result<ResponseMessage, Box<dyn std::error::Error + Send + Sync>> {
+            let calls = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            if calls <= self.failures_before_success {
+                let mut service_error = crate::ServiceError::new(
+                    403,
+                    request.request_target(),
+                    HashMap::from([("Code".to_string(), "NoSuchKey".to_string())]),
+                    crate::Headers::new(),
+                    bytes::Bytes::new(),
+                );
+                service_error.retryable = Some(true);
+                return Err(Box::new(service_error));
             }
             Ok(ResponseMessage {
                 status: StatusCode::OK,
@@ -192,6 +234,123 @@ mod tests {
         let result = middleware.execute(&mut request(), &mut context).await;
         assert!(result.is_err());
         assert_eq!(flaky.calls.load(Ordering::SeqCst), 1);
+    }
+
+    /// A service error that states it is retryable is retried.
+    #[tokio::test]
+    async fn test_retry_for_a_stated_retryability() {
+        let marking = Arc::new(MarkingMiddleware {
+            failures_before_success: 1,
+            calls: AtomicU32::new(0),
+        });
+        let middleware =
+            RetryerExecuteMiddleware::new(marking.clone(), Arc::new(Standard::default()));
+
+        let mut context = ExecuteContext {
+            retry_max_attempts: 3,
+            ..Default::default()
+        };
+        let response = middleware
+            .execute(&mut request(), &mut context)
+            .await
+            .unwrap();
+
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(marking.calls.load(Ordering::SeqCst), 2);
+    }
+
+    /// Records the signing clock offset of every attempt, measures one before
+    /// failing the first attempt and succeeds afterwards.
+    struct RecordingMiddleware {
+        measured: Option<i64>,
+        calls: AtomicU32,
+        seen: std::sync::Mutex<Vec<i64>>,
+    }
+
+    #[async_trait]
+    impl ExecuteMiddleware for RecordingMiddleware {
+        async fn execute(
+            &self,
+            request: &mut RequestMessage,
+            context: &mut ExecuteContext,
+        ) -> Result<ResponseMessage, Box<dyn std::error::Error + Send + Sync>> {
+            let calls = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            self.seen
+                .lock()
+                .unwrap()
+                .push(context.signing_context.clock_offset);
+            if calls == 1 {
+                if let (Some(offset), Some(slot)) = (self.measured, &context.clock_offset) {
+                    slot.set(offset);
+                }
+                return Err(Box::new(io::Error::new(
+                    io::ErrorKind::ConnectionReset,
+                    "connection reset by peer",
+                )));
+            }
+            Ok(ResponseMessage {
+                status: StatusCode::OK,
+                headers: Default::default(),
+                body: ResponseBody::Buffered(bytes::Bytes::new()),
+                request_target: request.request_target(),
+            })
+        }
+    }
+
+    fn recording_context(offset: i64) -> ExecuteContext {
+        ExecuteContext {
+            retry_max_attempts: 3,
+            clock_offset: Some(Arc::new(crate::internal::MeasuredClockOffset::new())),
+            signing_context: crate::signer::SigningContext {
+                clock_offset: offset,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    /// A measured clock offset takes over signing on the next attempt.
+    #[tokio::test]
+    async fn test_retry_applies_a_measured_clock_offset() {
+        let recording = Arc::new(RecordingMiddleware {
+            measured: Some(3600),
+            calls: AtomicU32::new(0),
+            seen: std::sync::Mutex::new(Vec::new()),
+        });
+        let middleware = RetryerExecuteMiddleware::new(
+            recording.clone(),
+            Arc::new(TestRetryer { max_attempts: 3 }),
+        );
+
+        let mut context = recording_context(0);
+        middleware
+            .execute(&mut request(), &mut context)
+            .await
+            .unwrap();
+
+        assert_eq!(*recording.seen.lock().unwrap(), vec![0, 3600]);
+    }
+
+    /// An operation that measured nothing leaves the signing offset alone.
+    #[tokio::test]
+    async fn test_retry_keeps_the_signing_offset_of_an_unmeasured_operation() {
+        let recording = Arc::new(RecordingMiddleware {
+            measured: None,
+            calls: AtomicU32::new(0),
+            seen: std::sync::Mutex::new(Vec::new()),
+        });
+        let middleware = RetryerExecuteMiddleware::new(
+            recording.clone(),
+            Arc::new(TestRetryer { max_attempts: 3 }),
+        );
+
+        let mut context = recording_context(3600);
+        middleware
+            .execute(&mut request(), &mut context)
+            .await
+            .unwrap();
+
+        assert_eq!(*recording.seen.lock().unwrap(), vec![3600, 3600]);
     }
 
     #[tokio::test]

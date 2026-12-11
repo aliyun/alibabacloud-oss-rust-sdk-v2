@@ -7,7 +7,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use md5::digest::InvalidLength;
 use sha2::{Digest, Sha256};
 
-use super::{Signer, SigningContext};
+use super::{Signer, SigningContext, now_with_offset};
 use crate::ClientError;
 use crate::transport::RequestMessage;
 use crate::utils::{
@@ -183,7 +183,7 @@ impl SignerV4 {
 
         // Date
         if ctx.time.is_none() {
-            ctx.time = Some(Utc::now() + ctx.clock_offset);
+            ctx.time = Some(now_with_offset(ctx.clock_offset));
         }
         let utc_datetime = ctx
             .time

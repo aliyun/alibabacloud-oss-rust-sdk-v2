@@ -5,7 +5,7 @@ use chrono::Utc;
 use hmac::{Hmac, KeyInit, Mac};
 use sha1::Sha1;
 
-use super::{Signer, SigningContext};
+use super::{Signer, SigningContext, now_with_offset};
 use crate::ClientError;
 use crate::transport::RequestMessage;
 use crate::utils::{
@@ -180,7 +180,7 @@ impl SignerV1 {
             .ok_or_else(|| ClientError::new("InvalidParameter", "Credentials is None"))?;
 
         if ctx.time.is_none() {
-            ctx.time = Some(Utc::now() + ctx.clock_offset);
+            ctx.time = Some(now_with_offset(ctx.clock_offset));
         }
         let datetime = ctx
             .time

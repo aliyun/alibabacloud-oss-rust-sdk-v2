@@ -1,6 +1,98 @@
 use std::io;
 
 use super::ErrorRetryable;
+use crate::RetryableError;
+
+/// The status codes of an error response that a new attempt can succeed with,
+/// besides any 5xx.
+static RETRY_STATUS_CODES: &[i32] = &[401, 408, 429];
+
+/// The error codes of an error response that a new attempt can succeed with.
+static RETRY_SERVICE_ERROR_CODES: &[&str] = &["BadRequest"];
+
+/// Decides the retryability of a service error.
+pub(super) struct ServiceErrorRetryable;
+
+impl ErrorRetryable for ServiceErrorRetryable {
+    fn is_error_retryable(&self, err: &(dyn std::error::Error + 'static)) -> bool {
+        let Some(service_error) = err.downcast_ref::<crate::ServiceError>() else {
+            return false;
+        };
+        if let Some(retryable) = service_error.retryability() {
+            return retryable;
+        }
+        let status = service_error.status_code();
+        (500..600).contains(&status)
+            || RETRY_STATUS_CODES.contains(&status)
+            || RETRY_SERVICE_ERROR_CODES.contains(&service_error.error_code())
+    }
+}
+
+#[cfg(test)]
+mod tests_service_error_retryable {
+    use super::*;
+
+    /// Builds a service error with the given status code and `Code` element.
+    fn service_error(status_code: i32, code: &str) -> crate::ServiceError {
+        crate::ServiceError::new(
+            status_code,
+            String::new(),
+            std::collections::HashMap::from([("Code".to_string(), code.to_string())]),
+            crate::Headers::new(),
+            bytes::Bytes::new(),
+        )
+    }
+
+    #[test]
+    fn test_is_error_retryable_with_status_code() {
+        let retryable = ServiceErrorRetryable;
+        assert!(retryable.is_error_retryable(&service_error(429, "NoSuchKey")));
+        assert!(retryable.is_error_retryable(&service_error(500, "InternalError")));
+        assert!(retryable.is_error_retryable(&service_error(503, "ServiceUnavailable")));
+        assert!(!retryable.is_error_retryable(&service_error(404, "NoSuchKey")));
+    }
+
+    #[test]
+    fn test_is_error_retryable_with_error_code() {
+        let retryable = ServiceErrorRetryable;
+        assert!(retryable.is_error_retryable(&service_error(400, "BadRequest")));
+
+        // A retryable code in the message text alone is not enough.
+        let error = crate::ServiceError::new(
+            403,
+            String::new(),
+            std::collections::HashMap::from([
+                ("Code".to_string(), "NoSuchKey".to_string()),
+                ("Message".to_string(), "BadRequest".to_string()),
+            ]),
+            crate::Headers::new(),
+            bytes::Bytes::new(),
+        );
+        assert!(!retryable.is_error_retryable(&error));
+    }
+
+    /// The stated retryability wins whatever the status and code rules say.
+    #[test]
+    fn test_the_stated_retryability_decides() {
+        let retryable = ServiceErrorRetryable;
+
+        // 403 and NoSuchKey are both rejected by the rules; the state accepts it.
+        let mut error = service_error(403, "NoSuchKey");
+        error.retryable = Some(true);
+        assert!(retryable.is_error_retryable(&error));
+
+        // A state that rules the retry out is kept over a retryable status.
+        let mut error = service_error(503, "ServiceUnavailable");
+        error.retryable = Some(false);
+        assert!(!retryable.is_error_retryable(&error));
+    }
+
+    #[test]
+    fn test_other_errors_state_nothing() {
+        let retryable = ServiceErrorRetryable;
+        assert!(!retryable.is_error_retryable(&io::Error::other("BadRequest")));
+    }
+}
 
 pub(super) struct ConnectionErrorRetryable;
 
@@ -31,6 +123,10 @@ impl ErrorRetryable for ConnectionErrorRetryable {
             ) {
                 return true;
             }
+        }
+        // A service error is judged by ServiceErrorRetryable.
+        if err.downcast_ref::<crate::ServiceError>().is_some() {
+            return false;
         }
         RETRYABLE_ERROR_STRINGS
             .iter()
@@ -78,153 +174,5 @@ mod tests_connection_error_retryable {
         let retryable = ConnectionErrorRetryable;
         let err = io::Error::other("other error");
         assert!(!retryable.is_error_retryable(&err));
-    }
-}
-
-pub(super) struct HTTPStatusCodeRetryable;
-
-/// retryable HTTP status codes
-static RETRY_ERROR_CODES: &[i32] = &[401, 408, 429];
-
-/// Retryable statuses: any 5xx plus the explicit retryable 4xx codes.
-fn is_retryable_status(status: i32) -> bool {
-    (500..600).contains(&status) || RETRY_ERROR_CODES.contains(&status)
-}
-
-impl ErrorRetryable for HTTPStatusCodeRetryable {
-    fn is_error_retryable(&self, err: &(dyn std::error::Error + 'static)) -> bool {
-        if let Some(http_error) = err.downcast_ref::<reqwest::Error>() {
-            if let Some(status) = http_error.status() {
-                return is_retryable_status(i32::from(status.as_u16()));
-            }
-        }
-        // Service errors carry the HTTP status code of the error response.
-        if let Some(service_error) = err.downcast_ref::<crate::ServiceError>() {
-            return is_retryable_status(service_error.status_code());
-        }
-        false
-    }
-}
-
-#[cfg(test)]
-mod tests_http_status_code_retryable {
-    use super::*;
-
-    #[test]
-    #[ignore = "cannot create a reqwest Error using new()"]
-    fn test_is_error_retryable_with_retryable_status_code() {
-        // let retryable = HTTPStatusCodeRetryable;
-        // let err = reqwest::Error::new(reqwest::StatusCode::UNAUTHORIZED,
-        // None); assert!(retryable.is_error_retryable(&err));
-    }
-
-    #[test]
-    #[ignore = "cannot create a reqwest Error using new()"]
-    fn test_is_error_retryable_with_non_retryable_status_code() {
-        // let retryable = HTTPStatusCodeRetryable;
-        // let err = reqwest::Error::new(reqwest::StatusCode::NOT_FOUND, None);
-        // assert!(!retryable.is_error_retryable(&err));
-    }
-
-    #[test]
-    fn test_is_error_retryable_with_non_http_error() {
-        let retryable = HTTPStatusCodeRetryable;
-        let err = std::io::Error::other("Some error");
-        assert!(!retryable.is_error_retryable(&err));
-    }
-
-    /// Builds a service error with the given HTTP status code.
-    fn service_error(status_code: i32) -> crate::ServiceError {
-        crate::ServiceError::new(
-            status_code,
-            String::new(),
-            std::collections::HashMap::new(),
-            crate::Headers::new(),
-            bytes::Bytes::new(),
-        )
-    }
-
-    #[test]
-    fn test_is_error_retryable_with_service_error() {
-        let retryable = HTTPStatusCodeRetryable;
-        assert!(retryable.is_error_retryable(&service_error(429)));
-        assert!(retryable.is_error_retryable(&service_error(500)));
-        assert!(retryable.is_error_retryable(&service_error(503)));
-        assert!(!retryable.is_error_retryable(&service_error(404)));
-    }
-}
-
-pub(super) struct ServiceErrorCodeRetryable;
-
-// TODO fix RequestTimeTooSkewed by client
-static RETRY_SERVICE_ERROR_CODES: &[&str] = &[
-    "RequestTimeTooSkewed", // AWS S3
-    "BadRequest",
-];
-
-impl ErrorRetryable for ServiceErrorCodeRetryable {
-    fn is_error_retryable(&self, err: &(dyn std::error::Error + 'static)) -> bool {
-        // A service error exposes its code directly, so compare it instead of
-        // scanning the display text.
-        if let Some(service_error) = err.downcast_ref::<crate::ServiceError>() {
-            return RETRY_SERVICE_ERROR_CODES.contains(&service_error.error_code());
-        }
-        let err_code = err.to_string();
-        RETRY_SERVICE_ERROR_CODES
-            .iter()
-            .any(|code| err_code.contains(code))
-    }
-}
-
-#[cfg(test)]
-mod tests_service_error_code_retryable {
-    use super::*;
-
-    /// Builds a service error whose body carries the given fields.
-    fn service_error(fields: &[(&str, &str)]) -> crate::ServiceError {
-        crate::ServiceError::new(
-            403,
-            String::new(),
-            fields
-                .iter()
-                .map(|(name, value)| (name.to_string(), value.to_string()))
-                .collect(),
-            crate::Headers::new(),
-            bytes::Bytes::new(),
-        )
-    }
-
-    #[test]
-    fn test_is_error_retryable_service_error_matches_the_code_field() {
-        let retryable = ServiceErrorCodeRetryable;
-
-        // A retryable code in the message text alone is not enough.
-        assert!(!retryable.is_error_retryable(&service_error(&[
-            ("Code", "NoSuchKey"),
-            ("Message", "RequestTimeTooSkewed"),
-        ])));
-
-        assert!(retryable.is_error_retryable(&service_error(&[("Code", "RequestTimeTooSkewed")])));
-    }
-
-    #[test]
-    fn test_is_error_retryable_with_retryable_error_code() {
-        let retryable_error = std::io::Error::other("RequestTimeTooSkewed");
-        let retryable = ServiceErrorCodeRetryable;
-        assert!(retryable.is_error_retryable(&retryable_error));
-    }
-
-    #[test]
-    fn test_is_error_retryable_with_non_retryable_error_code() {
-        let non_retryable_error = std::io::Error::other("NotFound");
-        let retryable = ServiceErrorCodeRetryable;
-        assert!(!retryable.is_error_retryable(&non_retryable_error));
-    }
-
-    #[test]
-    fn test_is_error_retryable_with_unknown_error_code() {
-        let unknown_error = std::io::Error::other("UnknownErrorCode");
-        let retryable = ServiceErrorCodeRetryable;
-        assert!(!retryable.is_error_retryable(&unknown_error));
     }
 }

@@ -1,8 +1,6 @@
 use std::time::Duration;
 
-use super::error_retryable::{
-    ConnectionErrorRetryable, HTTPStatusCodeRetryable, ServiceErrorCodeRetryable,
-};
+use super::error_retryable::{ConnectionErrorRetryable, ServiceErrorRetryable};
 use super::{BackoffDelayer, ErrorRetryable, FullJitterBackoff, Retryer};
 
 /// Struct representing the retry options for the Standard retryer.
@@ -27,8 +25,7 @@ impl Default for Standard {
         Standard {
             max_attempts: 3,
             retryables: vec![
-                Box::new(HTTPStatusCodeRetryable),
-                Box::new(ServiceErrorCodeRetryable),
+                Box::new(ServiceErrorRetryable),
                 Box::new(ConnectionErrorRetryable),
             ],
             backoff: Box::new(FullJitterBackoff::new(

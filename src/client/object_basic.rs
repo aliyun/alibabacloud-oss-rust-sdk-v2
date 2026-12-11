@@ -285,7 +285,7 @@ impl super::Client {
             .inner
             .invoke_operation(input, OperationOptions::default())
             .await?;
-        transform::to_copy_object(output).await
+        transform::to_copy_object(output)
     }
 }
 
@@ -349,7 +349,7 @@ impl super::Client {
             .inner
             .invoke_operation(input, OperationOptions::default())
             .await?;
-        transform::to_delete_multiple_objects(output).await
+        transform::to_delete_multiple_objects(output)
     }
 }
 

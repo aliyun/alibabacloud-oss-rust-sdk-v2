@@ -52,7 +52,7 @@ impl super::Client {
             .inner
             .invoke_operation(input, OperationOptions::default())
             .await?;
-        transform::to_get_bucket_acl(output).await
+        transform::to_get_bucket_acl(output)
     }
 }
 

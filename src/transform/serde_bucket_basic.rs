@@ -1,6 +1,6 @@
 //! Serde for bucket basic operations.
 
-use super::{fill_common, merge_common, params, require_non_empty, take_body_bytes};
+use super::{fill_common, merge_common, params, require_non_empty, take_buffered_body};
 use crate::Headers;
 use crate::models::{
     DeleteBucketRequest, DeleteBucketResult, GetBucketInfoRequest, GetBucketInfoResult,
@@ -102,10 +102,10 @@ pub(crate) fn from_get_bucket_info(
     Ok(input)
 }
 
-pub(crate) async fn to_get_bucket_info(
+pub(crate) fn to_get_bucket_info(
     mut output: OperationOutput,
 ) -> Result<GetBucketInfoResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_bytes = take_body_bytes(&mut output).await?;
+    let body_bytes = take_buffered_body(&mut output);
     let mut result = if body_bytes.is_empty() {
         GetBucketInfoResult::default()
     } else {
@@ -180,10 +180,10 @@ pub(crate) fn from_list_objects_v2(
     Ok(input)
 }
 
-pub(crate) async fn to_list_objects_v2(
+pub(crate) fn to_list_objects_v2(
     mut output: OperationOutput,
 ) -> Result<ListObjectsV2Result, Box<dyn std::error::Error + Send + Sync>> {
-    let body_data = take_body_bytes(&mut output).await?;
+    let body_data = take_buffered_body(&mut output);
     let data_str = String::from_utf8_lossy(&body_data);
     let xml: ListObjectsV2ResultXml = quick_xml::de::from_str(&data_str)?;
     let mut result = ListObjectsV2Result {
@@ -272,8 +272,8 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn from_put_bucket_without_configuration_has_no_body() {
+    #[test]
+    fn from_put_bucket_without_configuration_has_no_body() {
         let request = PutBucketRequest {
             bucket: Some("bucket".to_string()),
             ..Default::default()
@@ -369,13 +369,13 @@ mod tests {
         assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
     }
 
-    #[tokio::test]
-    async fn to_get_bucket_info_parses_xml() {
+    #[test]
+    fn to_get_bucket_info_parses_xml() {
         let output = output_with_body(
             "<BucketInfo><Bucket><Name>bucket</Name><Location>oss-cn-hangzhou</Location><StorageClass>Standard</StorageClass><AccessControlList><Grant>private</Grant></AccessControlList><ServerSideEncryptionRule><SSEAlgorithm>None</SSEAlgorithm></ServerSideEncryptionRule><BucketPolicy><LogBucket></LogBucket><LogPrefix></LogPrefix></BucketPolicy></Bucket></BucketInfo>",
         );
 
-        let result = to_get_bucket_info(output).await.unwrap();
+        let result = to_get_bucket_info(output).unwrap();
         let info = result.bucket_info.as_ref().unwrap();
         assert_eq!(info.name.as_deref(), Some("bucket"));
         assert_eq!(info.location.as_deref(), Some("oss-cn-hangzhou"));
@@ -392,14 +392,14 @@ mod tests {
         assert_eq!(result.status(), 200);
     }
 
-    #[tokio::test]
-    async fn to_get_bucket_info_empty_body_has_no_info() {
+    #[test]
+    fn to_get_bucket_info_empty_body_has_no_info() {
         let output = OperationOutput {
             status: 200,
             ..Default::default()
         };
 
-        let result = to_get_bucket_info(output).await.unwrap();
+        let result = to_get_bucket_info(output).unwrap();
         assert!(result.bucket_info.is_none());
     }
 
@@ -509,13 +509,13 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn to_list_objects_v2_parses_xml_and_decodes() {
+    #[test]
+    fn to_list_objects_v2_parses_xml_and_decodes() {
         let output = output_with_body(
             "<ListBucketResult><Name>bucket</Name><Prefix>p%2F</Prefix><MaxKeys>100</MaxKeys><IsTruncated>false</IsTruncated><KeyCount>1</KeyCount><Contents><Key>a%2Fb</Key><LastModified>2024-01-01T00:00:00Z</LastModified><Size>5</Size></Contents><CommonPrefixes><Prefix>p%2F</Prefix></CommonPrefixes></ListBucketResult>",
         );
 
-        let result = to_list_objects_v2(output).await.unwrap();
+        let result = to_list_objects_v2(output).unwrap();
         assert_eq!(result.name(), "bucket");
         assert_eq!(result.max_keys(), 100);
         assert!(!result.is_truncated());
@@ -527,11 +527,11 @@ mod tests {
         assert_eq!(result.common_prefixes()[0].prefix.as_deref(), Some("p/"));
     }
 
-    #[tokio::test]
-    async fn to_list_objects_v2_missing_values_use_sentinels() {
+    #[test]
+    fn to_list_objects_v2_missing_values_use_sentinels() {
         let output = output_with_body("<ListBucketResult></ListBucketResult>");
 
-        let result = to_list_objects_v2(output).await.unwrap();
+        let result = to_list_objects_v2(output).unwrap();
         assert_eq!(result.name(), "");
         assert_eq!(result.max_keys(), -1);
         assert_eq!(result.key_count(), -1);

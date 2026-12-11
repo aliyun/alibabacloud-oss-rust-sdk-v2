@@ -2,7 +2,7 @@
 
 use super::{
     encode_copy_source, fill_common, merge_common, merge_metadata, params, require_non_empty,
-    take_body_bytes, take_buffered_body,
+    take_buffered_body,
 };
 use crate::models::ToWire;
 use crate::models::{
@@ -357,14 +357,14 @@ pub(crate) fn from_copy_object(
     Ok(input)
 }
 
-pub(crate) async fn to_copy_object(
+pub(crate) fn to_copy_object(
     mut output: OperationOutput,
 ) -> Result<CopyObjectResult, Box<dyn std::error::Error + Send + Sync>> {
     let mut result = CopyObjectResult::default();
 
     // Parse the XML response body if it exists; the getters prefer the XML
     // values and fall back to the response headers.
-    let body_bytes = take_body_bytes(&mut output).await?;
+    let body_bytes = take_buffered_body(&mut output);
     let body_data = String::from_utf8_lossy(&body_bytes);
     if !body_data.trim().is_empty() {
         result.xml_body = quick_xml::de::from_str::<CopyObjectResultXml>(&body_data).ok();
@@ -413,10 +413,10 @@ pub(crate) fn from_delete_multiple_objects(
     Ok(input)
 }
 
-pub(crate) async fn to_delete_multiple_objects(
+pub(crate) fn to_delete_multiple_objects(
     mut output: OperationOutput,
 ) -> Result<DeleteMultipleObjectsResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_data = take_body_bytes(&mut output).await?;
+    let body_data = take_buffered_body(&mut output);
     let data_str = String::from_utf8_lossy(&body_data);
     // In quiet mode the service returns an empty body.
     let mut result = if data_str.trim().is_empty() {
@@ -1102,8 +1102,8 @@ mod tests {
         assert!(input.parameters.is_empty());
     }
 
-    #[tokio::test]
-    async fn to_copy_object_xml_body_overrides_headers() {
+    #[test]
+    fn to_copy_object_xml_body_overrides_headers() {
         let mut output = output_with_headers([
             ("ETag", "\"header-etag\""),
             ("LastModified", "Fri, 13 Nov 2015 14:47:53 GMT"),
@@ -1113,7 +1113,7 @@ mod tests {
         ]);
         output.body = crate::ResponseBody::Buffered(Bytes::from_static(b"<CopyObjectResult><ETag>\"xml-etag\"</ETag><LastModified>2024-01-02T03:04:05.000Z</LastModified></CopyObjectResult>"));
 
-        let result = to_copy_object(output).await.unwrap();
+        let result = to_copy_object(output).unwrap();
         assert_eq!(result.etag(), "\"xml-etag\"");
         assert_eq!(
             result.last_modified_time(),
@@ -1125,14 +1125,14 @@ mod tests {
         assert_eq!(result.hash_crc64(), "1234567890");
     }
 
-    #[tokio::test]
-    async fn to_copy_object_empty_body_keeps_headers() {
+    #[test]
+    fn to_copy_object_empty_body_keeps_headers() {
         let output = output_with_headers([
             ("ETag", "\"header-etag\""),
             ("LastModified", "Fri, 13 Nov 2015 14:47:53 GMT"),
         ]);
 
-        let result = to_copy_object(output).await.unwrap();
+        let result = to_copy_object(output).unwrap();
         assert_eq!(result.etag(), "\"header-etag\"");
         assert_eq!(
             result.last_modified_time(),
@@ -1204,14 +1204,14 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn to_delete_multiple_objects_decodes_keys() {
+    #[test]
+    fn to_delete_multiple_objects_decodes_keys() {
         let mut output = output_with_body(
             "<DeleteResult><Deleted><Key>a%2Fb</Key><VersionId>v1</VersionId></Deleted><EncodingType>url</EncodingType></DeleteResult>",
         );
         output.status = 200;
 
-        let result = to_delete_multiple_objects(output).await.unwrap();
+        let result = to_delete_multiple_objects(output).unwrap();
         assert_eq!(result.deleted_objects.len(), 1);
         assert_eq!(result.deleted_objects[0].key.as_deref(), Some("a/b"));
         assert_eq!(result.deleted_objects[0].version_id.as_deref(), Some("v1"));
@@ -1227,11 +1227,11 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn to_delete_multiple_objects_quiet_empty_body() {
+    #[test]
+    fn to_delete_multiple_objects_quiet_empty_body() {
         let output = output_with_body("");
 
-        let result = to_delete_multiple_objects(output).await.unwrap();
+        let result = to_delete_multiple_objects(output).unwrap();
         assert!(result.deleted_objects.is_empty());
         assert_eq!(result.status, 200);
     }

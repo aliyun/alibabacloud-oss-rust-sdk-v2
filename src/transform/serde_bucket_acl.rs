@@ -1,6 +1,6 @@
 //! Serde for bucket acl operations.
 
-use super::{fill_common, merge_common, params, require_non_empty, take_body_bytes};
+use super::{fill_common, merge_common, params, require_non_empty, take_buffered_body};
 use crate::Headers;
 use crate::models::{
     AccessControlPolicy, GetBucketAclRequest, GetBucketAclResult, PutBucketAclRequest,
@@ -30,11 +30,11 @@ pub(crate) fn from_get_bucket_acl(
     Ok(input)
 }
 
-pub(crate) async fn to_get_bucket_acl(
+pub(crate) fn to_get_bucket_acl(
     mut output: OperationOutput,
 ) -> Result<GetBucketAclResult, Box<dyn std::error::Error + Send + Sync>> {
     let mut result = GetBucketAclResult::default();
-    let body_data = take_body_bytes(&mut output).await?;
+    let body_data = take_buffered_body(&mut output);
     if !body_data.is_empty() {
         let data_str = String::from_utf8_lossy(&body_data);
         result.access_control_policy =
@@ -105,15 +105,15 @@ mod tests {
         assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
     }
 
-    #[tokio::test]
-    async fn to_get_bucket_acl_parses_xml() {
+    #[test]
+    fn to_get_bucket_acl_parses_xml() {
         let output = OperationOutput {
             status: 200,
             body: crate::ResponseBody::Buffered(Bytes::from_static(b"<AccessControlPolicy><AccessControlList><Grant>public-read</Grant></AccessControlList><Owner><ID>owner-id</ID></Owner></AccessControlPolicy>")),
             ..Default::default()
         };
 
-        let result = to_get_bucket_acl(output).await.unwrap();
+        let result = to_get_bucket_acl(output).unwrap();
         assert_eq!(result.acl(), "public-read");
         assert_eq!(
             result
@@ -130,15 +130,15 @@ mod tests {
         assert_eq!(result.status(), 200);
     }
 
-    #[tokio::test]
-    async fn get_bucket_acl_policy_round_trips() {
+    #[test]
+    fn get_bucket_acl_policy_round_trips() {
         let output = OperationOutput {
             status: 200,
             body: crate::ResponseBody::Buffered(Bytes::from_static(b"<AccessControlPolicy><AccessControlList><Grant>private</Grant></AccessControlList></AccessControlPolicy>")),
             ..Default::default()
         };
 
-        let result = to_get_bucket_acl(output).await.unwrap();
+        let result = to_get_bucket_acl(output).unwrap();
         let policy = result.access_control_policy.as_ref().unwrap();
         // The absent Owner must stay absent when written back.
         assert!(policy.owner.is_none());

@@ -2,7 +2,7 @@
 
 use super::{
     encode_copy_source, fill_common, merge_common, merge_metadata, params, require_non_empty,
-    require_positive, take_body_bytes, take_buffered_body,
+    require_positive, take_buffered_body,
 };
 use crate::Headers;
 use crate::models::{
@@ -77,10 +77,10 @@ pub(crate) fn from_initiate_multipart_upload(
     Ok(input)
 }
 
-pub(crate) async fn to_initiate_multipart_upload(
+pub(crate) fn to_initiate_multipart_upload(
     mut output: OperationOutput,
 ) -> Result<InitiateMultipartUploadResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_data = take_body_bytes(&mut output).await?;
+    let body_data = take_buffered_body(&mut output);
     let data_str = String::from_utf8_lossy(&body_data);
     let xml: InitiateMultipartUploadResultXml = quick_xml::de::from_str(&data_str)?;
     let mut result = InitiateMultipartUploadResult {
@@ -201,10 +201,10 @@ pub(crate) fn from_upload_part_copy(
     Ok(input)
 }
 
-pub(crate) async fn to_upload_part_copy(
+pub(crate) fn to_upload_part_copy(
     mut output: OperationOutput,
 ) -> Result<UploadPartCopyResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_bytes = take_body_bytes(&mut output).await?;
+    let body_bytes = take_buffered_body(&mut output);
     let body_data = String::from_utf8_lossy(&body_bytes);
     let xml: UploadPartCopyResultXml = quick_xml::de::from_str(&body_data)?;
     let mut result = UploadPartCopyResult {
@@ -261,10 +261,10 @@ pub(crate) fn from_list_parts(
     Ok(input)
 }
 
-pub(crate) async fn to_list_parts(
+pub(crate) fn to_list_parts(
     mut output: OperationOutput,
 ) -> Result<ListPartsResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_data = take_body_bytes(&mut output).await?;
+    let body_data = take_buffered_body(&mut output);
     let data_str = String::from_utf8_lossy(&body_data);
     let xml: ListPartsResultXml = quick_xml::de::from_str(&data_str)?;
     let mut result = ListPartsResult {
@@ -453,10 +453,10 @@ pub(crate) fn from_list_multipart_uploads(
     Ok(input)
 }
 
-pub(crate) async fn to_list_multipart_uploads(
+pub(crate) fn to_list_multipart_uploads(
     mut output: OperationOutput,
 ) -> Result<ListMultipartUploadsResult, Box<dyn std::error::Error + Send + Sync>> {
-    let body_data = take_body_bytes(&mut output).await?;
+    let body_data = take_buffered_body(&mut output);
     let data_str = String::from_utf8_lossy(&body_data);
     let xml: ListMultipartUploadsResultXml = quick_xml::de::from_str(&data_str)?;
     let mut result = ListMultipartUploadsResult {
@@ -601,13 +601,13 @@ mod tests {
         assert_eq!(input.headers.get("x-oss-storage-class"), Some("IA"));
     }
 
-    #[tokio::test]
-    async fn to_initiate_multipart_upload_parses_xml() {
+    #[test]
+    fn to_initiate_multipart_upload_parses_xml() {
         let output = output_with_body(
             "<InitiateMultipartUploadResult><Bucket>bucket</Bucket><Key>key</Key><UploadId>upload-1</UploadId></InitiateMultipartUploadResult>",
         );
 
-        let result = to_initiate_multipart_upload(output).await.unwrap();
+        let result = to_initiate_multipart_upload(output).unwrap();
         assert_eq!(result.bucket(), "bucket");
         assert_eq!(result.key(), "key");
         assert_eq!(result.upload_id(), "upload-1");
@@ -779,8 +779,8 @@ mod tests {
         assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
     }
 
-    #[tokio::test]
-    async fn to_upload_part_copy_parses_xml_and_headers() {
+    #[test]
+    fn to_upload_part_copy_parses_xml_and_headers() {
         let mut output = output_with_body(
             "<CopyPartResult><LastModified>2024-01-01T00:00:00.000Z</LastModified><ETag>\"etag\"</ETag></CopyPartResult>",
         );
@@ -788,7 +788,7 @@ mod tests {
             .headers
             .insert("x-oss-copy-source-version-id", "source-version-1");
 
-        let result = to_upload_part_copy(output).await.unwrap();
+        let result = to_upload_part_copy(output).unwrap();
         assert_eq!(
             result.last_modified_time(),
             DateTime::from_timestamp(1704067200, 0)
@@ -854,13 +854,13 @@ mod tests {
         assert!(!input.parameters.contains_key("part-number-marker"));
     }
 
-    #[tokio::test]
-    async fn to_list_parts_parses_xml_and_decodes_key() {
+    #[test]
+    fn to_list_parts_parses_xml_and_decodes_key() {
         let output = output_with_body(
             "<ListPartsResult><Bucket>bucket</Bucket><Key>a%2Fb</Key><UploadId>upload-1</UploadId><MaxParts>100</MaxParts><IsTruncated>false</IsTruncated><Part><PartNumber>1</PartNumber><ETag>\"etag\"</ETag><Size>5</Size></Part></ListPartsResult>",
         );
 
-        let result = to_list_parts(output).await.unwrap();
+        let result = to_list_parts(output).unwrap();
         assert_eq!(result.bucket(), "bucket");
         assert_eq!(result.key(), "a/b");
         assert_eq!(result.upload_id(), "upload-1");
@@ -1041,13 +1041,13 @@ mod tests {
         assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
     }
 
-    #[tokio::test]
-    async fn to_list_multipart_uploads_parses_xml_and_decodes_keys() {
+    #[test]
+    fn to_list_multipart_uploads_parses_xml_and_decodes_keys() {
         let output = output_with_body(
             "<ListMultipartUploadsResult><Bucket>bucket</Bucket><MaxUploads>100</MaxUploads><IsTruncated>false</IsTruncated><Upload><Key>a%2Fb</Key><UploadId>upload-1</UploadId></Upload></ListMultipartUploadsResult>",
         );
 
-        let result = to_list_multipart_uploads(output).await.unwrap();
+        let result = to_list_multipart_uploads(output).unwrap();
         assert_eq!(result.bucket(), "bucket");
         assert_eq!(result.max_uploads(), 100);
         assert!(!result.is_truncated());

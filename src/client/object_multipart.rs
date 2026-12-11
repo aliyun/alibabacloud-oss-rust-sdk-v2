@@ -62,7 +62,7 @@ impl super::Client {
             .inner
             .invoke_operation(input, OperationOptions::default())
             .await?;
-        transform::to_initiate_multipart_upload(output).await
+        transform::to_initiate_multipart_upload(output)
     }
 }
 
@@ -186,7 +186,7 @@ impl super::Client {
             .inner
             .invoke_operation(input, OperationOptions::default())
             .await?;
-        transform::to_upload_part_copy(output).await
+        transform::to_upload_part_copy(output)
     }
 }
 
@@ -247,7 +247,7 @@ impl super::Client {
             .inner
             .invoke_operation(input, OperationOptions::default())
             .await?;
-        transform::to_list_parts(output).await
+        transform::to_list_parts(output)
     }
 }
 
@@ -439,6 +439,6 @@ impl super::Client {
             .inner
             .invoke_operation(input, OperationOptions::default())
             .await?;
-        transform::to_list_multipart_uploads(output).await
+        transform::to_list_multipart_uploads(output)
     }
 }

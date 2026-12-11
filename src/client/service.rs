@@ -50,6 +50,6 @@ impl super::Client {
             .inner
             .invoke_operation(input, OperationOptions::default())
             .await?;
-        transform::to_list_buckets(output).await
+        transform::to_list_buckets(output)
     }
 }

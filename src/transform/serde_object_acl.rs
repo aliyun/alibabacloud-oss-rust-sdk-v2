@@ -1,6 +1,6 @@
 //! Serde for object acl operations.
 
-use super::{fill_common, merge_common, params, require_non_empty, take_body_bytes};
+use super::{fill_common, merge_common, params, require_non_empty, take_buffered_body};
 use crate::Headers;
 use crate::models::{
     AccessControlPolicy, GetObjectAclRequest, GetObjectAclResult, PutObjectAclRequest,
@@ -37,11 +37,11 @@ pub(crate) fn from_get_object_acl(
     Ok(input)
 }
 
-pub(crate) async fn to_get_object_acl(
+pub(crate) fn to_get_object_acl(
     mut output: OperationOutput,
 ) -> Result<GetObjectAclResult, Box<dyn std::error::Error + Send + Sync>> {
     let mut result = GetObjectAclResult::default();
-    let body_data = take_body_bytes(&mut output).await?;
+    let body_data = take_buffered_body(&mut output);
     if !body_data.is_empty() {
         let data_str = String::from_utf8_lossy(&body_data);
         result.access_control_policy =
@@ -125,14 +125,14 @@ mod tests {
         assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
     }
 
-    #[tokio::test]
-    async fn to_get_object_acl_parses_xml_and_headers() {
+    #[test]
+    fn to_get_object_acl_parses_xml_and_headers() {
         let mut output = output_with_body(
             "<AccessControlPolicy><AccessControlList><Grant>private</Grant></AccessControlList><Owner><ID>owner-id</ID><DisplayName>owner-name</DisplayName></Owner></AccessControlPolicy>",
         );
         output.headers.insert("x-oss-version-id", "version-1");
 
-        let result = to_get_object_acl(output).await.unwrap();
+        let result = to_get_object_acl(output).unwrap();
         assert_eq!(result.acl(), "private");
         let owner = result
             .access_control_policy
@@ -147,11 +147,11 @@ mod tests {
         assert_eq!(result.status(), 200);
     }
 
-    #[tokio::test]
-    async fn to_get_object_acl_empty_body_has_no_policy() {
+    #[test]
+    fn to_get_object_acl_empty_body_has_no_policy() {
         let output = output_with_body("");
 
-        let result = to_get_object_acl(output).await.unwrap();
+        let result = to_get_object_acl(output).unwrap();
         assert!(result.access_control_policy.is_none());
         assert_eq!(result.acl(), "");
         assert_eq!(result.version_id(), "");

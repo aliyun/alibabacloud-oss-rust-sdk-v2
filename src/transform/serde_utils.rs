@@ -38,16 +38,7 @@ pub(crate) fn fill_common(status: &mut i32, headers: &mut Headers, output: &mut 
     *headers = std::mem::take(&mut output.headers);
 }
 
-/// Takes the response body bytes, reading a streamed body into memory.
-#[inline]
-pub(crate) async fn take_body_bytes(
-    output: &mut OperationOutput,
-) -> Result<Bytes, Box<dyn std::error::Error + Send + Sync>> {
-    std::mem::take(&mut output.body).into_bytes().await
-}
-
-/// Takes the body bytes of a response the transport completed, which is every
-/// response but a streamed one.
+/// Takes the body bytes of a response the transport completed.
 #[inline]
 pub(crate) fn take_buffered_body(output: &mut OperationOutput) -> Bytes {
     let body = std::mem::take(&mut output.body);

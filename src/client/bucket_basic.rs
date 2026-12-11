@@ -161,7 +161,7 @@ impl super::Client {
             .inner
             .invoke_operation(input, OperationOptions::default())
             .await?;
-        transform::to_get_bucket_info(output).await
+        transform::to_get_bucket_info(output)
     }
 }
 
@@ -210,6 +210,6 @@ impl super::Client {
             .inner
             .invoke_operation(input, OperationOptions::default())
             .await?;
-        transform::to_list_objects_v2(output).await
+        transform::to_list_objects_v2(output)
     }
 }

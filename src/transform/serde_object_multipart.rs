@@ -465,7 +465,7 @@ pub(crate) fn to_list_multipart_uploads(
         key_marker: xml.key_marker,
         upload_id_marker: xml.upload_id_marker,
         next_key_marker: xml.next_key_marker,
-        next_upload_marker: xml.next_upload_marker,
+        next_upload_id_marker: xml.next_upload_id_marker,
         max_uploads: xml.max_uploads,
         is_truncated: xml.is_truncated,
         delimiter: xml.delimiter,
@@ -1054,6 +1054,19 @@ mod tests {
         assert_eq!(result.uploads.len(), 1);
         assert_eq!(result.uploads[0].key.as_deref(), Some("a/b"));
         assert_eq!(result.uploads[0].upload_id.as_deref(), Some("upload-1"));
+    }
+
+    /// The next-page cursor is written `NextUploadIdMarker`, and a follow-up
+    /// request has to echo exactly that value in `upload-id-marker`.
+    #[test]
+    fn to_list_multipart_uploads_reads_the_upload_id_markers() {
+        let output = output_with_body(
+            "<ListMultipartUploadsResult><Bucket>bucket</Bucket><UploadIdMarker>marker-1</UploadIdMarker><NextUploadIdMarker>marker-2</NextUploadIdMarker></ListMultipartUploadsResult>",
+        );
+
+        let result = to_list_multipart_uploads(output).unwrap();
+        assert_eq!(result.upload_id_marker(), "marker-1");
+        assert_eq!(result.next_upload_id_marker(), "marker-2");
     }
 
     // Lazy getters must return defaults when no XML body / headers were set.

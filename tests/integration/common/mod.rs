@@ -254,7 +254,7 @@ pub async fn purge_bucket(client: &Client, bucket: &str) -> Result<(), TestError
                 break;
             }
             key_marker = result.next_key_marker().to_string();
-            upload_id_marker = result.next_upload_marker().to_string();
+            upload_id_marker = result.next_upload_id_marker().to_string();
         }
 
         // A delete that names no version id would only write another marker.

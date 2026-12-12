@@ -1064,8 +1064,8 @@ pub struct ListMultipartUploadsResultXml {
     pub next_key_marker: Option<String>,
 
     /// The upload ID after which the next list starts.
-    #[serde(rename = "NextUploadMarker")]
-    pub next_upload_marker: Option<String>,
+    #[serde(rename = "NextUploadIdMarker")]
+    pub next_upload_id_marker: Option<String>,
 
     /// The maximum number of multipart upload tasks that can be returned.
     #[serde(rename = "MaxUploads")]
@@ -1109,7 +1109,7 @@ pub struct ListMultipartUploadsResult {
     pub(crate) next_key_marker: Option<String>,
 
     /// The upload ID after which the next list starts.
-    pub(crate) next_upload_marker: Option<String>,
+    pub(crate) next_upload_id_marker: Option<String>,
 
     /// The maximum number of multipart upload tasks that can be returned.
     pub(crate) max_uploads: Option<i32>,
@@ -1182,8 +1182,8 @@ impl ListMultipartUploadsResult {
     /// The next upload ID marker if the results are truncated, or `""` when the
     /// server did not return one.
     #[inline]
-    pub fn next_upload_marker(&self) -> &str {
-        self.next_upload_marker.as_deref().unwrap_or("")
+    pub fn next_upload_id_marker(&self) -> &str {
+        self.next_upload_id_marker.as_deref().unwrap_or("")
     }
 
     /// The maximum number of uploads returned, or `-1` when the server did not

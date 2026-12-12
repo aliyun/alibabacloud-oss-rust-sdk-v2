@@ -16,5 +16,6 @@ mod object_copy;
 mod object_meta;
 mod object_multipart;
 mod object_symlink;
+mod object_tagging;
 mod presign;
 mod service_basic;

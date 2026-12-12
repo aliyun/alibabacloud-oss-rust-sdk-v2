@@ -42,6 +42,9 @@ my-bucket --key my-object`.
 | [clean_restored_object.rs](src/bin/clean_restored_object.rs) | CleanRestoredObject |
 | [put_symlink.rs](src/bin/put_symlink.rs) | PutSymlink |
 | [get_symlink.rs](src/bin/get_symlink.rs) | GetSymlink |
+| [put_object_tagging.rs](src/bin/put_object_tagging.rs) | PutObjectTagging |
+| [get_object_tagging.rs](src/bin/get_object_tagging.rs) | GetObjectTagging |
+| [delete_object_tagging.rs](src/bin/delete_object_tagging.rs) | DeleteObjectTagging |
 | [get_object_acl.rs](src/bin/get_object_acl.rs) | GetObjectAcl |
 | [put_object_acl.rs](src/bin/put_object_acl.rs) | PutObjectAcl |
 

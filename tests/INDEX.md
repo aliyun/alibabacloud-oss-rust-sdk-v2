@@ -73,6 +73,7 @@ Conventions:
 | `object_copy` | CopyObject: basic, metadata REPLACE, forbid-overwrite, missing source |
 | `object_multipart` | Initiate/UploadPart/UploadPartCopy/ListParts/Complete/Abort/ListMultipartUploads |
 | `object_symlink` | PutSymlink (metadata, forbid-overwrite, missing target), GetSymlink (decoded target, missing key) |
+| `object_tagging` | PutObjectTagging (replace set, empty value), GetObjectTagging (empty set, missing key), DeleteObjectTagging (untagged object) |
 | `service_basic` | ListBuckets |
 | `invoke_operation` | Raw OperationInput/OperationOutput path |
 

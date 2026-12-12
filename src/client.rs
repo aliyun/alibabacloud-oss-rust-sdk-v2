@@ -8,6 +8,7 @@ mod object_acl;
 mod object_basic;
 mod object_multipart;
 mod object_symlink;
+mod object_tagging;
 mod options;
 mod presign;
 mod service;

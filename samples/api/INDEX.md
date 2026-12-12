@@ -31,6 +31,8 @@ my-bucket --key my-object`.
 | [put_bucket_versioning.rs](src/bin/put_bucket_versioning.rs) | PutBucketVersioning |
 | [get_bucket_versioning.rs](src/bin/get_bucket_versioning.rs) | GetBucketVersioning |
 | [list_object_versions.rs](src/bin/list_object_versions.rs) | ListObjectVersions |
+| [put_bucket_referer.rs](src/bin/put_bucket_referer.rs) | PutBucketReferer |
+| [get_bucket_referer.rs](src/bin/get_bucket_referer.rs) | GetBucketReferer |
 
 ## Object
 

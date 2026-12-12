@@ -18,6 +18,7 @@ const REQUIRED_SIGNED_PARAMETERS: &[&str] = &[
     "bucketInfo",
     "location",
     "stat",
+    "referer",
     "delete",
     "append",
     "tagging",
@@ -585,6 +586,69 @@ mod tests {
         assert_eq!(
             "POST\n\n\nWed, 28 Dec 2022 10:27:41 GMT\nx-oss-date:Wed, 28 Dec 2022 \
              10:27:41 GMT\n/examplebucket/object?cleanRestoredObject",
+            sign_ctx.string_to_sign
+        );
+    }
+
+    /// Hotlink protection is configured through the `referer` subresource of a
+    /// bucket, which has to reach the canonicalized resource on both calls.
+    #[tokio::test]
+    async fn test_auth_header_bucket_referer() {
+        let cred = get_cred("ak", "sk", &[]).await;
+        let sign_time: DateTime<Utc> =
+            DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT")
+                .unwrap()
+                .into();
+
+        let mut request = RequestMessage::new(
+            Method::PUT,
+            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?referer".to_string(),
+        );
+        request
+            .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .unwrap();
+        request
+            .insert_header("Content-MD5", "1B2M2Y8AsgTpgAmY7PhCfg==")
+            .unwrap();
+        request
+            .insert_header("Content-Type", "application/xml")
+            .unwrap();
+        let sign_ctx = &mut SigningContext {
+            bucket: Some("examplebucket".into()),
+            credentials: cred.clone().into(),
+            time: sign_time.into(),
+            ..Default::default()
+        };
+        let _ = SignerV1 {}.sign(sign_ctx, &mut request);
+        assert_eq!(
+            "PUT\n1B2M2Y8AsgTpgAmY7PhCfg==\napplication/xml\nWed, 28 Dec 2022 10:27:41 GMT\n\
+             x-oss-date:Wed, 28 Dec 2022 10:27:41 GMT\n/examplebucket/?referer",
+            sign_ctx.string_to_sign
+        );
+
+        let mut request = RequestMessage::new(
+            Method::GET,
+            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?referer".to_string(),
+        );
+        request
+            .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .unwrap();
+        request
+            .insert_header("Content-MD5", "1B2M2Y8AsgTpgAmY7PhCfg==")
+            .unwrap();
+        request
+            .insert_header("Content-Type", "application/xml")
+            .unwrap();
+        let sign_ctx = &mut SigningContext {
+            bucket: Some("examplebucket".into()),
+            credentials: cred.into(),
+            time: sign_time.into(),
+            ..Default::default()
+        };
+        let _ = SignerV1 {}.sign(sign_ctx, &mut request);
+        assert_eq!(
+            "GET\n1B2M2Y8AsgTpgAmY7PhCfg==\napplication/xml\nWed, 28 Dec 2022 10:27:41 GMT\n\
+             x-oss-date:Wed, 28 Dec 2022 10:27:41 GMT\n/examplebucket/?referer",
             sign_ctx.string_to_sign
         );
     }

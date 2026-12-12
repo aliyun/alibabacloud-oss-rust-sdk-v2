@@ -75,6 +75,7 @@ Conventions:
 | `bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |
 | `bucket_acl` | PutBucketAcl, GetBucketAcl |
 | `bucket_objects` | ListObjects (prefix, delimiter, marker pagination) and ListObjectsV2: prefix, delimiter, pagination |
+| `bucket_referer` | PutBucketReferer (whitelist + blacklist, overwrite semantics, V1 signature), GetBucketReferer (allow flags, missing bucket) |
 | `bucket_versioning` | PutBucketVersioning (Enabled/Suspended, invalid status), GetBucketVersioning (unconfigured bucket), ListObjectVersions (versions + delete markers, delimiter, pagination, missing bucket) |
 | `object_basic` | PutObject (text/bytes/empty/stream/headers), GetObject (full/range/streaming), HeadObject, DeleteObject, DeleteMultipleObjects, RestoreObject (accepted, already in progress), CleanRestoredObject (task running) |
 | `object_acl` | PutObjectAcl, GetObjectAcl |

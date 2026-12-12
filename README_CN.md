@@ -21,7 +21,7 @@ alibabacloud-oss-rust-sdk-v2 是 OSS 在 Rust 编程语言下的第二版 SDK（
 
 ## 特性
 
-- **类型化 API 覆盖** -- Bucket 管理、对象操作、分片上传、服务级 API（共 23 个类型化 API）
+- **类型化 API 覆盖** -- 对象操作、分片上传、Bucket 管理、服务级 API 等；每个接口一对类型化的 Request/Result
 - **泛化接口** -- `invoke_operation()` 无需类型化模型即可调用任意 OSS API
 - **异步** -- 基于 tokio 的全异步客户端
 - **执行器栈** -- 中间件流水线（Retryer -> Signer -> ResponseChecker -> Transport），遵循 OSS V2 架构

@@ -544,6 +544,53 @@ async fn test_delete_multiple_objects() {
 
 #[tokio::test]
 #[serial_test::serial]
+async fn test_delete_multiple_objects_key_with_control_chars() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+
+    create_bucket(&client, &bucket).await;
+
+    // Control characters are legal in a key but not in XML 1.0.
+    let key = format!("{}\u{1}\t\u{1F}-end", unique_key("ctrl"));
+    put_text(&client, &bucket, &key, "content").await;
+
+    let result = client
+        .delete_multiple_objects(&DeleteMultipleObjectsRequest {
+            bucket: Some(bucket.clone()),
+            delete: Some(Delete {
+                objects: vec![ObjectIdentifier {
+                    key: key.clone(),
+                    ..Default::default()
+                }],
+                quiet: Some(false),
+            }),
+            ..Default::default()
+        })
+        .await
+        .expect("delete_multiple_objects failed");
+    assert_eq!(result.status(), 200);
+    assert_eq!(result.deleted_objects().len(), 1);
+    assert_eq!(
+        result.deleted_objects()[0].key.as_deref(),
+        Some(key.as_str())
+    );
+
+    let err = client
+        .head_object(&HeadObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key),
+            ..Default::default()
+        })
+        .await
+        .expect_err("head after batch delete should fail");
+    assert_eq!(service_error(err.as_ref()).status_code(), 404);
+
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
 async fn test_put_object_crc64_matches_the_body() {
     let cfg = env_config_or_skip!();
     let client = default_client(&cfg);

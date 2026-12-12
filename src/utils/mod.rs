@@ -8,6 +8,7 @@ mod sleep;
 mod url;
 mod user_agent;
 mod validation;
+mod xml;
 
 pub use self::crc64::*;
 pub(crate) use self::endpoint::*;
@@ -20,3 +21,4 @@ pub(crate) use self::sleep::*;
 pub(crate) use self::url::*;
 pub(crate) use self::user_agent::*;
 pub(crate) use self::validation::*;
+pub(crate) use self::xml::*;

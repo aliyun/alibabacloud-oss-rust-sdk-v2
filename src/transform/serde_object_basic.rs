@@ -7,13 +7,13 @@ use super::{
 use crate::models::ToWire;
 use crate::models::{
     AppendObjectRequest, AppendObjectResult, CleanRestoredObjectRequest, CleanRestoredObjectResult,
-    CopyObjectRequest, CopyObjectResult, CopyObjectResultXml, DeleteMultipleObjectsRequest,
+    CopyObjectRequest, CopyObjectResult, CopyObjectResultXml, Delete, DeleteMultipleObjectsRequest,
     DeleteMultipleObjectsResult, DeleteMultipleObjectsResultXml, DeleteObjectRequest,
     DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult, GetObjectRequest,
     GetObjectResult, HeadObjectRequest, HeadObjectResult, PutObjectRequest, PutObjectResult,
     RestoreObjectRequest, RestoreObjectResult, SealAppendObjectRequest, SealAppendObjectResult,
 };
-use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, url_decode};
+use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, url_decode, xml_escape, xml_escape_key};
 use crate::{Headers, OperationInput, OperationOutput, RequestBody};
 
 pub(crate) fn from_put_object(
@@ -376,6 +376,35 @@ pub(crate) fn to_copy_object(
     Ok(result)
 }
 
+/// Builds the `<Delete>` body, escaping keys by hand because they may hold
+/// characters that XML 1.0 forbids.
+fn to_delete_xml(delete: &Delete) -> String {
+    let mut body = String::from("<Delete>");
+
+    for object in &delete.objects {
+        body.push_str("<Object><Key>");
+        body.push_str(&xml_escape_key(&object.key));
+        body.push_str("</Key>");
+        if let Some(version_id) = &object.version_id {
+            body.push_str("<VersionId>");
+            body.push_str(&xml_escape(version_id));
+            body.push_str("</VersionId>");
+        }
+        body.push_str("</Object>");
+    }
+
+    if let Some(quiet) = delete.quiet {
+        body.push_str(if quiet {
+            "<Quiet>true</Quiet>"
+        } else {
+            "<Quiet>false</Quiet>"
+        });
+    }
+
+    body.push_str("</Delete>");
+    body
+}
+
 pub(crate) fn from_delete_multiple_objects(
     request: &DeleteMultipleObjectsRequest,
 ) -> Result<OperationInput, Box<dyn std::error::Error + Send + Sync>> {
@@ -403,7 +432,7 @@ pub(crate) fn from_delete_multiple_objects(
     // Content-MD5 is computed from the serialized body, or the empty-body digest
     // when there is none; inserted last so it always wins.
     let content_md5 = if let Some(delete) = &request.delete {
-        let xml_body = quick_xml::se::to_string_with_root("Delete", &delete)?;
+        let xml_body = to_delete_xml(delete);
         let md5 = calc_content_md5(xml_body.as_bytes());
         input.body = Some(RequestBody::from_string(xml_body));
         md5
@@ -1393,6 +1422,52 @@ mod tests {
             input.headers.get("Content-MD5"),
             Some(calc_content_md5(expected_xml.as_bytes()).as_str())
         );
+    }
+
+    #[tokio::test]
+    async fn from_delete_multiple_objects_escapes_the_reserved_characters() {
+        let request = DeleteMultipleObjectsRequest {
+            bucket: Some("bucket".to_string()),
+            delete: Some(Delete {
+                objects: vec![
+                    ObjectIdentifier {
+                        key: "key1&1".to_string(),
+                        version_id: None,
+                    },
+                    ObjectIdentifier {
+                        key: "key2".to_string(),
+                        version_id: Some("id-2".to_string()),
+                    },
+                ],
+                quiet: None,
+            }),
+            ..Default::default()
+        };
+
+        let input = from_delete_multiple_objects(&request).unwrap();
+        let expected_xml = "<Delete><Object><Key>key1&amp;1</Key></Object><Object><Key>key2</Key>\
+                            <VersionId>id-2</VersionId></Object></Delete>";
+        assert_eq!(drain_input_body(&input).await, expected_xml.as_bytes());
+    }
+
+    #[tokio::test]
+    async fn from_delete_multiple_objects_escapes_characters_outside_xml() {
+        let request = DeleteMultipleObjectsRequest {
+            bucket: Some("bucket".to_string()),
+            delete: Some(Delete {
+                objects: vec![ObjectIdentifier {
+                    key: "a\u{1}\tb<\"\u{FFFE}>".to_string(),
+                    version_id: None,
+                }],
+                quiet: Some(true),
+            }),
+            ..Default::default()
+        };
+
+        let input = from_delete_multiple_objects(&request).unwrap();
+        let expected_xml = "<Delete><Object><Key>a&#x01;&#x9;b&lt;&#34;\u{FFFD}&gt;</Key></Object>\
+             <Quiet>true</Quiet></Delete>";
+        assert_eq!(drain_input_body(&input).await, expected_xml.as_bytes());
     }
 
     #[test]

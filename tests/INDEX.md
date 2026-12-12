@@ -55,6 +55,10 @@ Conventions:
   `400 OperationNotSupported`; the seal test then asserts only the refusal, and
   the signing of the `seal` parameter still gets covered because the service
   checks the signature first.
+- Restore tests write their object with the `ColdArchive` storage class, because
+  a Standard object refuses `RestoreObject`. The task is asynchronous, so the
+  tests assert the acceptance (`202`) and the in-progress refusal (`409`) rather
+  than waiting for the restore to finish.
 
 | Module | Covers |
 |--------|--------|
@@ -62,7 +66,7 @@ Conventions:
 | `bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |
 | `bucket_acl` | PutBucketAcl, GetBucketAcl |
 | `bucket_objects` | ListObjectsV2: prefix, delimiter, pagination |
-| `object_basic` | PutObject (text/bytes/empty/stream/headers), GetObject (full/range/streaming), HeadObject, DeleteObject, DeleteMultipleObjects |
+| `object_basic` | PutObject (text/bytes/empty/stream/headers), GetObject (full/range/streaming), HeadObject, DeleteObject, DeleteMultipleObjects, RestoreObject (accepted, already in progress), CleanRestoredObject (task running) |
 | `object_acl` | PutObjectAcl, GetObjectAcl |
 | `object_meta` | GetObjectMeta, HeadObject metadata |
 | `object_append` | AppendObject (chained position/CRC64, stale position, detected Content-Type, V1 signature), SealAppendObject (sealed time, stale position) |

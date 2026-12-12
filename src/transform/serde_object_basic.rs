@@ -6,11 +6,12 @@ use super::{
 };
 use crate::models::ToWire;
 use crate::models::{
-    AppendObjectRequest, AppendObjectResult, CopyObjectRequest, CopyObjectResult,
-    CopyObjectResultXml, DeleteMultipleObjectsRequest, DeleteMultipleObjectsResult,
-    DeleteMultipleObjectsResultXml, DeleteObjectRequest, DeleteObjectResult, GetObjectMetaRequest,
-    GetObjectMetaResult, GetObjectRequest, GetObjectResult, HeadObjectRequest, HeadObjectResult,
-    PutObjectRequest, PutObjectResult, SealAppendObjectRequest, SealAppendObjectResult,
+    AppendObjectRequest, AppendObjectResult, CleanRestoredObjectRequest, CleanRestoredObjectResult,
+    CopyObjectRequest, CopyObjectResult, CopyObjectResultXml, DeleteMultipleObjectsRequest,
+    DeleteMultipleObjectsResult, DeleteMultipleObjectsResultXml, DeleteObjectRequest,
+    DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult, GetObjectRequest,
+    GetObjectResult, HeadObjectRequest, HeadObjectResult, PutObjectRequest, PutObjectResult,
+    RestoreObjectRequest, RestoreObjectResult, SealAppendObjectRequest, SealAppendObjectResult,
 };
 use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, url_decode};
 use crate::{Headers, OperationInput, OperationOutput, RequestBody};
@@ -598,11 +599,95 @@ pub(crate) fn to_seal_append_object(
     fill_common(&mut result.status, &mut result.headers, &mut output);
     Ok(result)
 }
+
+pub(crate) fn from_restore_object(
+    request: &RestoreObjectRequest,
+) -> Result<OperationInput, Box<dyn std::error::Error + Send + Sync>> {
+    require_non_empty("bucket", &request.bucket)?;
+    require_non_empty("key", &request.key)?;
+    let mut input = OperationInput {
+        op_name: "RestoreObject".to_string(),
+        method: http::Method::POST,
+        bucket: request.bucket.clone(),
+        key: request.key.clone(),
+        parameters: params([("restore", "")]),
+        headers: Headers::from_iter([("Content-Type", "application/xml")]),
+        ..Default::default()
+    };
+
+    // Common extension first, then typed properties (typed wins).
+    merge_common(&mut input, &request.common);
+
+    // Encode typed properties onto the wire (once).
+    if let Some(v) = &request.version_id {
+        input.parameters.insert("versionId".to_string(), v.clone());
+    }
+
+    // The restoration task settings are the XML body, sent only when present.
+    // Content-MD5 is computed from the serialized body, or the empty-body digest
+    // when there is none; inserted last so it always wins.
+    let content_md5 = if let Some(restore) = &request.restore_request {
+        let xml_body = quick_xml::se::to_string_with_root("RestoreRequest", &restore)?;
+        let md5 = calc_content_md5(xml_body.as_bytes());
+        input.body = Some(RequestBody::from_string(xml_body));
+        md5
+    } else {
+        EMPTY_CONTENT_MD5.to_string()
+    };
+    input.headers.insert("Content-MD5", content_md5);
+
+    Ok(input)
+}
+
+pub(crate) fn to_restore_object(
+    mut output: OperationOutput,
+) -> Result<RestoreObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+    let mut result = RestoreObjectResult::default();
+    fill_common(&mut result.status, &mut result.headers, &mut output);
+    Ok(result)
+}
+
+pub(crate) fn from_clean_restored_object(
+    request: &CleanRestoredObjectRequest,
+) -> Result<OperationInput, Box<dyn std::error::Error + Send + Sync>> {
+    require_non_empty("bucket", &request.bucket)?;
+    require_non_empty("key", &request.key)?;
+    let mut input = OperationInput {
+        op_name: "CleanRestoredObject".to_string(),
+        method: http::Method::POST,
+        bucket: request.bucket.clone(),
+        key: request.key.clone(),
+        parameters: params([("cleanRestoredObject", "")]),
+        headers: Headers::from_iter([("Content-Type", "application/xml")]),
+        ..Default::default()
+    };
+
+    // Common extension first, then typed properties (typed wins).
+    merge_common(&mut input, &request.common);
+
+    // Encode typed properties onto the wire (once).
+    if let Some(v) = &request.version_id {
+        input.parameters.insert("versionId".to_string(), v.clone());
+    }
+    // Always carry Content-MD5; no body → empty-body digest.
+    input.headers.insert("Content-MD5", EMPTY_CONTENT_MD5);
+
+    Ok(input)
+}
+
+pub(crate) fn to_clean_restored_object(
+    mut output: OperationOutput,
+) -> Result<CleanRestoredObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+    let mut result = CleanRestoredObjectResult::default();
+    fill_common(&mut result.status, &mut result.headers, &mut output);
+    Ok(result)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::BodyDataReader;
-    use crate::models::{Delete, ObjectIdentifier};
+    use crate::models::{Delete, JobParameters, ObjectIdentifier, RestoreRequest};
     use bytes::Bytes;
     use chrono::DateTime;
     use futures_util::StreamExt;
@@ -1658,5 +1743,138 @@ mod tests {
 
     // ===== restore_object =====
 
+    #[tokio::test]
+    async fn from_restore_object_serializes_xml_and_md5() {
+        let request = RestoreObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            version_id: Some("version-1".to_string()),
+            restore_request: Some(RestoreRequest {
+                days: Some(2),
+                job_parameters: Some(JobParameters {
+                    tier: Some("Standard".to_string()),
+                }),
+            }),
+            ..Default::default()
+        };
+
+        let input = from_restore_object(&request).unwrap();
+        assert_eq!(input.op_name, "RestoreObject");
+        assert_eq!(input.method, http::Method::POST);
+        assert_eq!(
+            input.parameters.get("restore").map(String::as_str),
+            Some("")
+        );
+        assert_eq!(
+            input.parameters.get("versionId").map(String::as_str),
+            Some("version-1")
+        );
+        assert_eq!(input.headers.get("Content-Type"), Some("application/xml"));
+
+        let expected_xml = "<RestoreRequest><Days>2</Days><JobParameters><Tier>Standard</Tier>\
+             </JobParameters></RestoreRequest>";
+        assert_eq!(drain_input_body(&input).await, expected_xml.as_bytes());
+        assert_eq!(
+            input.headers.get("Content-MD5"),
+            Some(calc_content_md5(expected_xml.as_bytes()).as_str())
+        );
+    }
+
+    #[test]
+    fn from_restore_object_without_body_states_only_required_fields() {
+        let request = RestoreObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            ..Default::default()
+        };
+
+        let input = from_restore_object(&request).unwrap();
+        assert!(input.body.is_none());
+        assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
+        assert!(!input.parameters.contains_key("versionId"));
+    }
+
+    #[test]
+    fn from_restore_object_requires_bucket_and_key() {
+        let err = from_restore_object(&RestoreObjectRequest::default())
+            .expect_err("bucket is required")
+            .to_string();
+        assert!(err.contains("bucket"), "{err}");
+
+        let request = RestoreObjectRequest {
+            bucket: Some("bucket".to_string()),
+            ..Default::default()
+        };
+        let err = from_restore_object(&request)
+            .expect_err("key is required")
+            .to_string();
+        assert!(err.contains("key"), "{err}");
+    }
+
+    #[test]
+    fn to_restore_object_reads_headers() {
+        let output = output_with_headers([
+            ("x-oss-version-id", "version-1"),
+            ("x-oss-object-restore-priority", "Standard"),
+        ]);
+
+        let result = to_restore_object(output).unwrap();
+        assert_eq!(result.status(), 200);
+        assert_eq!(result.version_id(), "version-1");
+        assert_eq!(result.restore_priority(), "Standard");
+    }
+
+    #[test]
+    fn to_restore_object_defaults_when_headers_are_absent() {
+        let result = to_restore_object(OperationOutput::default()).unwrap();
+        assert_eq!(result.version_id(), "");
+        assert_eq!(result.restore_priority(), "");
+    }
+
     // ===== clean_restored_object =====
+
+    #[test]
+    fn from_clean_restored_object_maps_fields() {
+        let request = CleanRestoredObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            version_id: Some("version-1".to_string()),
+            ..Default::default()
+        };
+
+        let input = from_clean_restored_object(&request).unwrap();
+        assert_eq!(input.op_name, "CleanRestoredObject");
+        assert_eq!(input.method, http::Method::POST);
+        assert_eq!(
+            input
+                .parameters
+                .get("cleanRestoredObject")
+                .map(String::as_str),
+            Some("")
+        );
+        assert_eq!(
+            input.parameters.get("versionId").map(String::as_str),
+            Some("version-1")
+        );
+        assert_eq!(input.headers.get("Content-Type"), Some("application/xml"));
+        assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
+        assert!(input.body.is_none());
+    }
+
+    #[test]
+    fn from_clean_restored_object_requires_bucket_and_key() {
+        let err = from_clean_restored_object(&CleanRestoredObjectRequest::default())
+            .expect_err("bucket is required")
+            .to_string();
+        assert!(err.contains("bucket"), "{err}");
+    }
+
+    #[test]
+    fn to_clean_restored_object_reads_status() {
+        let output = output_with_headers([("x-oss-request-id", "req-1")]);
+
+        let result = to_clean_restored_object(output).unwrap();
+        assert_eq!(result.status(), 200);
+        assert_eq!(result.headers().get("x-oss-request-id"), Some("req-1"));
+    }
 }

@@ -1,15 +1,18 @@
 // Integration tests for basic object operations:
 // PutObject (text/bytes/empty/stream/custom headers/CRC64/progress/callback),
-// GetObject (full/range/streaming read), HeadObject (conditions), DeleteObject.
+// GetObject (full/range/streaming read), HeadObject (conditions), DeleteObject,
+// RestoreObject and CleanRestoredObject.
 
 use std::sync::{Arc, Mutex};
 
 use crate::common::*;
 use crate::env_config_or_skip;
 
+use alibabacloud_oss_sdk_rust_v2::client::Client;
 use alibabacloud_oss_sdk_rust_v2::models::{
-    Delete, DeleteMultipleObjectsRequest, DeleteObjectRequest, GetObjectRequest, HeadObjectRequest,
-    ObjectIdentifier, PutObjectRequest,
+    CleanRestoredObjectRequest, Delete, DeleteMultipleObjectsRequest, DeleteObjectRequest,
+    GetObjectRequest, HeadObjectRequest, JobParameters, ObjectIdentifier, PutObjectRequest,
+    RestoreObjectRequest, RestoreRequest,
 };
 use alibabacloud_oss_sdk_rust_v2::utils::calc_crc64;
 use alibabacloud_oss_sdk_rust_v2::{BodyDataReader, ByteStream, RequestBody, ServiceError};
@@ -700,4 +703,143 @@ async fn test_put_object_with_callback() {
         .await
         .expect("delete_object failed");
     delete_bucket(&client, &bucket).await;
+}
+
+/// Puts an object that has to be restored before it can be read, which is the
+/// only state where restoring and cleaning a restore mean something.
+async fn put_cold_archive_text(client: &Client, bucket: &str, key: &str, content: &str) {
+    client
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.to_string()),
+            key: Some(key.to_string()),
+            storage_class: Some("ColdArchive".to_string()),
+            body: Some(RequestBody::from_string(content.to_string())),
+            ..Default::default()
+        })
+        .await
+        .expect("put_object failed");
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_restore_object() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("restore");
+
+    create_bucket(&client, &bucket).await;
+    put_cold_archive_text(&client, &bucket, &key, "restore me").await;
+
+    let result = client
+        .restore_object(&RestoreObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            restore_request: Some(RestoreRequest {
+                days: Some(1),
+                job_parameters: Some(JobParameters {
+                    tier: Some("Standard".to_string()),
+                }),
+            }),
+            ..Default::default()
+        })
+        .await
+        .expect("restore_object failed");
+    assert_eq!(result.status(), 202);
+
+    // A second restore while the first task is still running is refused, which is
+    // how a repeated request shows up.
+    let err = client
+        .restore_object(&RestoreObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect_err("restore while a task is running should fail");
+    let e = service_error(err.as_ref());
+    assert_eq!(e.status_code(), 409);
+    assert_eq!(e.error_code(), "RestoreAlreadyInProgress");
+
+    client
+        .delete_object(&DeleteObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key),
+            ..Default::default()
+        })
+        .await
+        .expect("delete_object failed");
+    delete_bucket(&client, &bucket).await;
+}
+
+/// Cleaning is refused while the restore task is still running, because there is
+/// no restored copy to release yet.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_clean_restored_object() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("clean");
+
+    create_bucket(&client, &bucket).await;
+    put_cold_archive_text(&client, &bucket, &key, "clean me").await;
+
+    client
+        .restore_object(&RestoreObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect("restore_object failed");
+
+    let err = client
+        .clean_restored_object(&CleanRestoredObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect_err("clean before the restore finished should fail");
+    let e = service_error(err.as_ref());
+    assert_eq!(e.status_code(), 409);
+    assert_eq!(e.error_code(), "ArchiveRestoreNotFinished");
+
+    client
+        .delete_object(&DeleteObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key),
+            ..Default::default()
+        })
+        .await
+        .expect("delete_object failed");
+    delete_bucket(&client, &bucket).await;
+}
+
+/// Restoring is refused before the service looks at the object when the
+/// credentials do not resolve.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_restore_object_invalid_credentials() {
+    let cfg = env_config_or_skip!();
+    let good_client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+
+    create_bucket(&good_client, &bucket).await;
+
+    let bad_client = make_client(&cfg, "invalid-access-key-id", "invalid-access-key-secret");
+    let err = bad_client
+        .restore_object(&RestoreObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some("no-such-key.txt".to_string()),
+            ..Default::default()
+        })
+        .await
+        .expect_err("restore with invalid credentials should fail");
+    let e = service_error(err.as_ref());
+    assert_eq!(e.status_code(), 403);
+    assert_eq!(e.error_code(), "InvalidAccessKeyId");
+
+    delete_bucket(&good_client, &bucket).await;
 }

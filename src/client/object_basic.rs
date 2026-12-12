@@ -5,11 +5,12 @@ use std::future::Future;
 use crate::OperationOptions;
 use crate::check_crc64;
 use crate::models::{
-    AppendObjectRequest, AppendObjectResult, CopyObjectRequest, CopyObjectResult,
-    DeleteMultipleObjectsRequest, DeleteMultipleObjectsResult, DeleteObjectRequest,
-    DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult, GetObjectRequest,
-    GetObjectResult, HeadObjectRequest, HeadObjectResult, PutObjectRequest, PutObjectResult,
-    SealAppendObjectRequest, SealAppendObjectResult,
+    AppendObjectRequest, AppendObjectResult, CleanRestoredObjectRequest, CleanRestoredObjectResult,
+    CopyObjectRequest, CopyObjectResult, DeleteMultipleObjectsRequest, DeleteMultipleObjectsResult,
+    DeleteObjectRequest, DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult,
+    GetObjectRequest, GetObjectResult, HeadObjectRequest, HeadObjectResult, PutObjectRequest,
+    PutObjectResult, RestoreObjectRequest, RestoreObjectResult, SealAppendObjectRequest,
+    SealAppendObjectResult,
 };
 use crate::transform;
 
@@ -1093,5 +1094,223 @@ impl super::Client {
         let input = transform::from_seal_append_object(request)?;
         let output = self.inner.invoke_operation(input, options).await?;
         transform::to_seal_append_object(output)
+    }
+
+    /// Restores an Archive or Cold Archive object so that it can be read.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::restore_object_with_options`] to override them
+    /// for a single request.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `RestoreObjectRequest` naming the object and, optionally,
+    ///   how long it stays restored and at which priority.
+    ///
+    /// # Returns
+    ///
+    /// Returns a `Result` containing the `RestoreObjectResult` if the request is
+    /// accepted, or an error if the operation fails. The restore task is
+    /// asynchronous, so the object is not readable yet when the call returns; an
+    /// object that is already being restored is refused with `RestoreAlreadyInProgress`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::{RestoreObjectRequest, RestoreRequest, JobParameters};
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = RestoreObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-archive-object".to_string()),
+    ///     restore_request: Some(RestoreRequest {
+    ///         days: Some(2),
+    ///         job_parameters: Some(JobParameters {
+    ///             tier: Some("Standard".to_string()),
+    ///         }),
+    ///     }),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// match client.restore_object(&request).await {
+    ///     Ok(result) => {
+    ///         println!("Restore accepted with status: {}", result.status());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Failed to restore object: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub fn restore_object<'a>(
+        &'a self,
+        request: &'a RestoreObjectRequest,
+    ) -> impl Future<Output = Result<RestoreObjectResult, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + 'a {
+        self.restore_object_with_options(request, OperationOptions::default())
+    }
+
+    /// Restores an Archive or Cold Archive object, overriding the per-operation
+    /// options.
+    ///
+    /// Behaves exactly like [`Self::restore_object`], except that the fields set in
+    /// `options` take precedence over the client configuration for this single
+    /// request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `RestoreObjectRequest` naming the object and stating the
+    ///   restoration task.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::RestoreObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = RestoreObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-archive-object".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.restore_object_with_options(&request, options).await {
+    ///     Ok(result) => {
+    ///         println!("Restore accepted with status: {}", result.status());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Failed to restore object: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn restore_object_with_options(
+        &self,
+        request: &RestoreObjectRequest,
+        options: OperationOptions,
+    ) -> Result<RestoreObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+        let input = transform::from_restore_object(request)?;
+        let output = self.inner.invoke_operation(input, options).await?;
+        transform::to_restore_object(output)
+    }
+
+    /// Returns a restored object to its frozen state.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::clean_restored_object_with_options`] to override
+    /// them for a single request.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `CleanRestoredObjectRequest` naming the object.
+    ///
+    /// # Returns
+    ///
+    /// Returns a `Result` containing the `CleanRestoredObjectResult` if the object
+    /// was restored and is now frozen again, or an error if the operation fails.
+    /// An object that is not in the restored state is refused.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::CleanRestoredObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = CleanRestoredObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-archive-object".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// match client.clean_restored_object(&request).await {
+    ///     Ok(result) => {
+    ///         println!("Cleaned with status: {}", result.status());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Failed to clean restored object: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub fn clean_restored_object<'a>(
+        &'a self,
+        request: &'a CleanRestoredObjectRequest,
+    ) -> impl Future<
+        Output = Result<CleanRestoredObjectResult, Box<dyn std::error::Error + Send + Sync>>,
+    > + Send
+    + 'a {
+        self.clean_restored_object_with_options(request, OperationOptions::default())
+    }
+
+    /// Returns a restored object to its frozen state, overriding the
+    /// per-operation options.
+    ///
+    /// Behaves exactly like [`Self::clean_restored_object`], except that the fields
+    /// set in `options` take precedence over the client configuration for this
+    /// single request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `CleanRestoredObjectRequest` naming the object.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::CleanRestoredObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = CleanRestoredObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-archive-object".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.clean_restored_object_with_options(&request, options).await {
+    ///     Ok(result) => {
+    ///         println!("Cleaned with status: {}", result.status());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Failed to clean restored object: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn clean_restored_object_with_options(
+        &self,
+        request: &CleanRestoredObjectRequest,
+        options: OperationOptions,
+    ) -> Result<CleanRestoredObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+        let input = transform::from_clean_restored_object(request)?;
+        let output = self.inner.invoke_operation(input, options).await?;
+        transform::to_clean_restored_object(output)
     }
 }

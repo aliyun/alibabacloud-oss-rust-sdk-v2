@@ -1749,3 +1749,205 @@ impl SealAppendObjectResult {
         self.headers.get("x-oss-sealed-time").unwrap_or("")
     }
 }
+
+// ===== restore_object =====
+
+/// Request for [`Client::restore_object`](crate::client::Client::restore_object).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
+pub struct RestoreObjectRequest {
+    /// The name of the bucket.
+    pub bucket: Option<String>,
+    /// The name of the object.
+    pub key: Option<String>,
+    /// The version ID of the object.
+    pub version_id: Option<String>,
+    /// The container that stores the restoration task parameter. When it is not
+    /// included, the object is restored with the default settings of the
+    /// storage class.
+    pub restore_request: Option<RestoreRequest>,
+    /// Common extension bag (custom headers / query parameters).
+    pub common: RequestCommon,
+}
+
+impl RestoreObjectRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The `<RestoreRequest>` request body of [`RestoreObjectRequest`].
+#[derive(Debug, Default, Serialize)]
+pub struct RestoreRequest {
+    /// The duration within which the object remains in the restored state.
+    /// Unit: days. Valid values: 1 to 7.
+    #[serde(rename = "Days", skip_serializing_if = "Option::is_none")]
+    pub days: Option<i64>,
+
+    /// The container that stores the restoration priority configuration. The
+    /// configuration takes effect only when the request is sent to restore a
+    /// Cold Archive or Deep Cold Archive object. If it is not specified, the
+    /// default restoration priority Standard is used.
+    #[serde(rename = "JobParameters", skip_serializing_if = "Option::is_none")]
+    pub job_parameters: Option<JobParameters>,
+}
+
+/// The restoration priority configuration, serialized as the `<JobParameters>`
+/// element of [`RestoreRequest`].
+#[derive(Debug, Default, Serialize)]
+pub struct JobParameters {
+    /// The restoration priority of a Cold Archive or Deep Cold Archive object.
+    /// Valid values: Expedited, Standard, Bulk.
+    #[serde(rename = "Tier", skip_serializing_if = "Option::is_none")]
+    pub tier: Option<String>,
+}
+
+/// The result for the RestoreObject operation.
+///
+/// A successful request is answered `202 Accepted` when the object starts to
+/// restore and `409 Conflict` when it is already being restored.
+#[derive(Debug, Default)]
+pub struct RestoreObjectResult {
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
+
+impl RestoreObjectResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// Version of the object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn version_id(&self) -> &str {
+        self.headers.get("x-oss-version-id").unwrap_or("")
+    }
+
+    /// The restoration priority that the task runs at. The header is returned
+    /// only for a Cold Archive or Deep Cold Archive object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn restore_priority(&self) -> &str {
+        self.headers
+            .get("x-oss-object-restore-priority")
+            .unwrap_or("")
+    }
+}
+
+// ===== clean_restored_object =====
+
+/// Request for [`Client::clean_restored_object`](crate::client::Client::clean_restored_object).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
+pub struct CleanRestoredObjectRequest {
+    /// The name of the bucket.
+    pub bucket: Option<String>,
+    /// The name of the object.
+    pub key: Option<String>,
+    /// The version ID of the object.
+    pub version_id: Option<String>,
+    /// Common extension bag (custom headers / query parameters).
+    pub common: RequestCommon,
+}
+
+impl CleanRestoredObjectRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The result for the CleanRestoredObject operation.
+#[derive(Debug, Default)]
+pub struct CleanRestoredObjectResult {
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
+
+impl CleanRestoredObjectResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+}

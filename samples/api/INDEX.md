@@ -38,6 +38,8 @@ my-bucket --key my-object`.
 | [get_object_meta.rs](src/bin/get_object_meta.rs) | GetObjectMeta |
 | [append_object.rs](src/bin/append_object.rs) | AppendObject (chained CRC64 check) |
 | [seal_append_object.rs](src/bin/seal_append_object.rs) | SealAppendObject |
+| [restore_object.rs](src/bin/restore_object.rs) | RestoreObject |
+| [clean_restored_object.rs](src/bin/clean_restored_object.rs) | CleanRestoredObject |
 | [get_object_acl.rs](src/bin/get_object_acl.rs) | GetObjectAcl |
 | [put_object_acl.rs](src/bin/put_object_acl.rs) | PutObjectAcl |
 

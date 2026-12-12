@@ -45,6 +45,7 @@ const REQUIRED_SIGNED_PARAMETERS: &[&str] = &[
     "cloudboxes",
     "symlink",
     "seal",
+    "cleanRestoredObject",
 ];
 
 /// This module provides the implementation of the SignerV1 struct, which is
@@ -528,6 +529,62 @@ mod tests {
         assert_eq!(
             "POST\n\n\nWed, 28 Dec 2022 10:27:41 GMT\nx-oss-date:Wed, 28 Dec 2022 \
              10:27:41 GMT\n/examplebucket/object?position=11&seal",
+            sign_ctx.string_to_sign
+        );
+    }
+
+    /// Restoring carries a task body and cleaning a restored object states
+    /// nothing, so both are identified by their own query parameter alone, which
+    /// has to reach the canonicalized resource.
+    #[tokio::test]
+    async fn test_auth_header_restore_and_clean_restored() {
+        let cred = get_cred("ak", "sk", &[]).await;
+        let sign_time: DateTime<Utc> =
+            DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT")
+                .unwrap()
+                .into();
+
+        let mut request = RequestMessage::new(
+            Method::POST,
+            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/object?restore&versionId=v1"
+                .to_string(),
+        );
+        request
+            .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .unwrap();
+        let sign_ctx = &mut SigningContext {
+            bucket: Some("examplebucket".into()),
+            key: Some("object".into()),
+            credentials: cred.clone().into(),
+            time: sign_time.into(),
+            ..Default::default()
+        };
+        let _ = SignerV1 {}.sign(sign_ctx, &mut request);
+        assert_eq!(
+            "POST\n\n\nWed, 28 Dec 2022 10:27:41 GMT\nx-oss-date:Wed, 28 Dec 2022 \
+             10:27:41 GMT\n/examplebucket/object?restore&versionId=v1",
+            sign_ctx.string_to_sign
+        );
+
+        let mut request = RequestMessage::new(
+            Method::POST,
+            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/object?cleanRestoredObject"
+                .to_string(),
+        );
+        request
+            .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .unwrap();
+        let sign_ctx = &mut SigningContext {
+            bucket: Some("examplebucket".into()),
+            key: Some("object".into()),
+            credentials: cred.into(),
+            time: sign_time.into(),
+            ..Default::default()
+        };
+        let _ = SignerV1 {}.sign(sign_ctx, &mut request);
+        assert_eq!(
+            "POST\n\n\nWed, 28 Dec 2022 10:27:41 GMT\nx-oss-date:Wed, 28 Dec 2022 \
+             10:27:41 GMT\n/examplebucket/object?cleanRestoredObject",
             sign_ctx.string_to_sign
         );
     }

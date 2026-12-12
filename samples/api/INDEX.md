@@ -24,6 +24,9 @@ my-bucket --key my-object`.
 | [put_bucket_acl.rs](src/bin/put_bucket_acl.rs) | PutBucketAcl |
 | [get_bucket_info.rs](src/bin/get_bucket_info.rs) | GetBucketInfo |
 | [list_objects_v2.rs](src/bin/list_objects_v2.rs) | ListObjectsV2 |
+| [put_bucket_versioning.rs](src/bin/put_bucket_versioning.rs) | PutBucketVersioning |
+| [get_bucket_versioning.rs](src/bin/get_bucket_versioning.rs) | GetBucketVersioning |
+| [list_object_versions.rs](src/bin/list_object_versions.rs) | ListObjectVersions |
 
 ## Object
 

@@ -7,6 +7,7 @@ mod common;
 mod bucket_acl;
 mod bucket_basic;
 mod bucket_objects;
+mod bucket_versioning;
 mod client_integration;
 mod invoke_operation;
 mod object_acl;

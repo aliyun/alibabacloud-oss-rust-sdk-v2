@@ -59,6 +59,10 @@ Conventions:
   a Standard object refuses `RestoreObject`. The task is asynchronous, so the
   tests assert the acceptance (`202`) and the in-progress refusal (`409`) rather
   than waiting for the restore to finish.
+- Versioning state is not readable the instant `PutBucketVersioning` succeeds, so
+  those tests poll `GetBucketVersioning` until the expected state appears before
+  depending on it. A versioned bucket also keeps every version and delete marker,
+  so the tests list and delete them all before removing the bucket.
 
 | Module | Covers |
 |--------|--------|
@@ -66,6 +70,7 @@ Conventions:
 | `bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |
 | `bucket_acl` | PutBucketAcl, GetBucketAcl |
 | `bucket_objects` | ListObjectsV2: prefix, delimiter, pagination |
+| `bucket_versioning` | PutBucketVersioning (Enabled/Suspended, invalid status), GetBucketVersioning (unconfigured bucket), ListObjectVersions (versions + delete markers, delimiter, pagination, missing bucket) |
 | `object_basic` | PutObject (text/bytes/empty/stream/headers), GetObject (full/range/streaming), HeadObject, DeleteObject, DeleteMultipleObjects, RestoreObject (accepted, already in progress), CleanRestoredObject (task running) |
 | `object_acl` | PutObjectAcl, GetObjectAcl |
 | `object_meta` | GetObjectMeta, HeadObject metadata |

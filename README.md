@@ -21,7 +21,7 @@ alibabacloud-oss-rust-sdk-v2 is the developer preview for the v2 of the OSS SDK 
 
 ## Features
 
-- **Typed API Coverage** -- bucket management, object operations, multipart upload, service-level APIs (32 typed APIs)
+- **Typed API Coverage** -- bucket management, object operations, multipart upload, service-level APIs (35 typed APIs)
 - **Generic API** -- `invoke_operation()` for calling any OSS API without typed request/response models
 - **Async** -- fully asynchronous, tokio-based client
 - **Executor Stack** -- middleware pipeline (Retryer -> Signer -> ResponseChecker -> Transport), following the OSS V2 architecture

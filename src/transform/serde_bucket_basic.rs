@@ -4,8 +4,9 @@ use super::{fill_common, merge_common, params, require_non_empty, take_buffered_
 use crate::Headers;
 use crate::models::{
     DeleteBucketRequest, DeleteBucketResult, GetBucketInfoRequest, GetBucketInfoResult,
-    GetBucketInfoResultXml, ListObjectsV2Request, ListObjectsV2Result, ListObjectsV2ResultXml,
-    PutBucketRequest, PutBucketResult, ToWire,
+    GetBucketInfoResultXml, ListObjectsRequest, ListObjectsResult, ListObjectsResultXml,
+    ListObjectsV2Request, ListObjectsV2Result, ListObjectsV2ResultXml, PutBucketRequest,
+    PutBucketResult, ToWire,
 };
 use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, url_decode};
 use crate::{OperationInput, OperationOutput, RequestBody};
@@ -118,6 +119,104 @@ pub(crate) fn to_get_bucket_info(
     };
 
     fill_common(&mut result.status, &mut result.headers, &mut output);
+
+    Ok(result)
+}
+
+pub(crate) fn from_list_objects(
+    request: &ListObjectsRequest,
+) -> Result<OperationInput, Box<dyn std::error::Error + Send + Sync>> {
+    require_non_empty("bucket", &request.bucket)?;
+    let mut input = OperationInput {
+        op_name: "ListObjects".to_string(),
+        method: http::Method::GET,
+        bucket: request.bucket.clone(),
+        parameters: params([("encoding-type", "url")]),
+        headers: Headers::from_iter([("Content-Type", "application/octet-stream")]),
+        ..Default::default()
+    };
+
+    // Common extension first, then typed properties (typed wins).
+    merge_common(&mut input, &request.common);
+
+    // Encode typed properties onto the wire (once).
+    if let Some(delimiter) = &request.delimiter {
+        input
+            .parameters
+            .insert("delimiter".to_string(), delimiter.clone());
+    }
+    if let Some(marker) = &request.marker {
+        input
+            .parameters
+            .insert("marker".to_string(), marker.clone());
+    }
+    if let Some(max_keys) = &request.max_keys {
+        input
+            .parameters
+            .insert("max-keys".to_string(), max_keys.to_wire());
+    }
+    if let Some(prefix) = &request.prefix {
+        input
+            .parameters
+            .insert("prefix".to_string(), prefix.clone());
+    }
+    if let Some(encoding_type) = &request.encoding_type {
+        input
+            .parameters
+            .insert("encoding-type".to_string(), encoding_type.clone());
+    }
+    // Always carry Content-MD5; no body -> empty-body digest.
+    input.headers.insert("Content-MD5", EMPTY_CONTENT_MD5);
+
+    Ok(input)
+}
+
+pub(crate) fn to_list_objects(
+    mut output: OperationOutput,
+) -> Result<ListObjectsResult, Box<dyn std::error::Error + Send + Sync>> {
+    let body_data = take_buffered_body(&mut output);
+    let data_str = String::from_utf8_lossy(&body_data);
+    let xml: ListObjectsResultXml = quick_xml::de::from_str(&data_str)?;
+    let mut result = ListObjectsResult {
+        name: xml.name,
+        prefix: xml.prefix,
+        marker: xml.marker,
+        next_marker: xml.next_marker,
+        max_keys: xml.max_keys,
+        delimiter: xml.delimiter,
+        is_truncated: xml.is_truncated,
+        encoding_type: xml.encoding_type,
+        contents: xml.contents,
+        common_prefixes: xml.common_prefixes,
+        ..Default::default()
+    };
+
+    fill_common(&mut result.status, &mut result.headers, &mut output);
+
+    // Decode the marker-bearing values after XML deserialization
+    for value in [
+        &mut result.prefix,
+        &mut result.marker,
+        &mut result.next_marker,
+        &mut result.delimiter,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        *value = url_decode(value).into_owned();
+    }
+
+    for obj in &mut result.contents {
+        if let Some(ref mut key) = obj.key {
+            *key = url_decode(key).into_owned();
+        }
+    }
+
+    for prefix in &mut result.common_prefixes {
+        if let Some(ref mut value) = prefix.prefix {
+            *value = url_decode(value).into_owned();
+        }
+    }
 
     Ok(result)
 }
@@ -401,6 +500,131 @@ mod tests {
 
         let result = to_get_bucket_info(output).unwrap();
         assert!(result.bucket_info.is_none());
+    }
+
+    // ===== list_objects =====
+
+    #[test]
+    fn from_list_objects_maps_fields() {
+        let request = ListObjectsRequest {
+            bucket: Some("bucket".to_string()),
+            delimiter: Some("/".to_string()),
+            marker: Some("marker".to_string()),
+            max_keys: Some(100),
+            prefix: Some("prefix/".to_string()),
+            encoding_type: Some("url".to_string()),
+            ..Default::default()
+        };
+
+        let input = from_list_objects(&request).unwrap();
+        assert_eq!(input.op_name, "ListObjects");
+        assert_eq!(input.method, http::Method::GET);
+        assert_eq!(input.bucket.as_deref(), Some("bucket"));
+        assert_eq!(
+            input.parameters.get("delimiter").map(String::as_str),
+            Some("/")
+        );
+        assert_eq!(
+            input.parameters.get("marker").map(String::as_str),
+            Some("marker")
+        );
+        assert_eq!(
+            input.parameters.get("max-keys").map(String::as_str),
+            Some("100")
+        );
+        assert_eq!(
+            input.parameters.get("prefix").map(String::as_str),
+            Some("prefix/")
+        );
+        assert_eq!(
+            input.parameters.get("encoding-type").map(String::as_str),
+            Some("url")
+        );
+        // The V1 operation is addressed by the absence of list-type.
+        assert!(!input.parameters.contains_key("list-type"));
+        assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
+    }
+
+    #[test]
+    fn from_list_objects_defaults() {
+        let request = ListObjectsRequest {
+            bucket: Some("bucket".to_string()),
+            ..Default::default()
+        };
+
+        let input = from_list_objects(&request).unwrap();
+        assert_eq!(
+            input.parameters.get("encoding-type").map(String::as_str),
+            Some("url")
+        );
+        assert!(!input.parameters.contains_key("max-keys"));
+        assert!(!input.parameters.contains_key("marker"));
+    }
+
+    #[test]
+    fn from_list_objects_typed_overrides_common_and_defaults() {
+        let mut request = ListObjectsRequest {
+            bucket: Some("bucket".to_string()),
+            marker: Some("typed-marker".to_string()),
+            ..Default::default()
+        };
+        // Query parameter keys are case-sensitive. Common is applied first: the
+        // common encoding-type still wins over the SDK default.
+        request.set_parameter("encoding-type", "none");
+
+        let input = from_list_objects(&request).unwrap();
+        assert_eq!(
+            input.parameters.get("marker").map(String::as_str),
+            Some("typed-marker")
+        );
+        assert_eq!(
+            input.parameters.get("encoding-type").map(String::as_str),
+            Some("none")
+        );
+    }
+
+    #[test]
+    fn to_list_objects_parses_xml_and_decodes() {
+        let output = output_with_body(
+            "<ListBucketResult><Name>bucket</Name><Prefix>p%2F</Prefix><Marker>m%2F</Marker><NextMarker>n%2F</NextMarker><Delimiter>%2F</Delimiter><MaxKeys>100</MaxKeys><IsTruncated>true</IsTruncated><EncodingType>url</EncodingType><Contents><Key>a%2Fb</Key><LastModified>2024-01-01T00:00:00Z</LastModified><Size>5</Size><Type>Normal</Type></Contents><CommonPrefixes><Prefix>p%2F</Prefix></CommonPrefixes></ListBucketResult>",
+        );
+
+        let result = to_list_objects(output).unwrap();
+        assert_eq!(result.name(), "bucket");
+        assert_eq!(result.prefix(), "p/");
+        assert_eq!(result.marker(), "m/");
+        assert_eq!(result.next_marker(), "n/");
+        assert_eq!(result.delimiter(), "/");
+        assert_eq!(result.max_keys(), 100);
+        assert!(result.is_truncated());
+        assert_eq!(result.encoding_type(), "url");
+        assert_eq!(result.contents().len(), 1);
+        assert_eq!(result.contents()[0].key.as_deref(), Some("a/b"));
+        assert_eq!(result.contents()[0].size, Some(5));
+        assert_eq!(result.contents()[0].obj_type.as_deref(), Some("Normal"));
+        assert_eq!(
+            result.contents()[0]
+                .last_modified
+                .map(|time| time.to_rfc3339()),
+            Some("2024-01-01T00:00:00+00:00".to_string())
+        );
+        assert_eq!(result.common_prefixes().len(), 1);
+        assert_eq!(result.common_prefixes()[0].prefix.as_deref(), Some("p/"));
+    }
+
+    #[test]
+    fn to_list_objects_missing_values_use_sentinels() {
+        let output = output_with_body("<ListBucketResult></ListBucketResult>");
+
+        let result = to_list_objects(output).unwrap();
+        assert_eq!(result.name(), "");
+        assert_eq!(result.max_keys(), -1);
+        assert_eq!(result.next_marker(), "");
+        assert!(!result.is_truncated());
+        assert!(result.contents().is_empty());
+        // The internals still record the absence.
+        assert!(result.max_keys.is_none());
+        assert!(result.is_truncated.is_none());
     }
 
     // ===== list_objects_v2 =====

@@ -750,3 +750,251 @@ impl ListObjectsV2Result {
         self.key_count.unwrap_or(-1)
     }
 }
+
+// ===== list_objects =====
+
+/// Request for [`Client::list_objects`](crate::client::Client::list_objects).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
+pub struct ListObjectsRequest {
+    /// The name of the bucket.
+    pub bucket: Option<String>,
+    /// The character that is used to group objects by name. If you specify the
+    /// delimiter parameter in the request, the response contains the
+    /// CommonPrefixes parameter. The objects whose names contain the same
+    /// string from the prefix to the next occurrence of the delimiter are
+    /// grouped as a single result element in CommonPrefixes.
+    pub delimiter: Option<String>,
+    /// The name of the object after which the ListObjects (GetBucket) operation
+    /// begins. Objects whose names are alphabetically after the marker value are
+    /// returned, and the parameter is used to list the returned objects by page.
+    /// The value of the parameter must be less than 1,024 bytes in length. Even
+    /// if the specified marker value does not exist during a conditional query,
+    /// the ListObjects (GetBucket) operation starts from the object whose name is
+    /// alphabetically greater than the marker value. By default, this parameter
+    /// is left empty.
+    pub marker: Option<String>,
+    /// The maximum number of objects that you want to return. If the list
+    /// operation cannot be complete at a time because the max-keys parameter is
+    /// specified, the NextMarker element is included in the response as the
+    /// marker for the next list operation. Valid values: 1 to 999. Default value:
+    /// 100.
+    pub max_keys: Option<i32>,
+    /// The prefix that the names of the returned objects must contain. The value
+    /// of prefix can be up to 1,024 bytes in length. If you specify prefix, the
+    /// names of the returned objects contain the prefix.
+    pub prefix: Option<String>,
+    /// The encoding type of the content in the response. Valid value: url. The
+    /// values of Delimiter, Marker, Prefix, NextMarker, and Key are UTF-8
+    /// encoded, so specify encoding-type to encode them when they contain a
+    /// control character that XML 1.0 does not support.
+    pub encoding_type: Option<String>,
+    /// Common extension bag (custom headers / query parameters).
+    pub common: RequestCommon,
+}
+
+impl ListObjectsRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The XML wire-format body of the ListObjects (GetBucket) response.
+///
+/// Used only by the transform layer for deserialization; read the parsed values
+/// through [`ListObjectsResult`].
+#[derive(Debug, Default, Deserialize)]
+pub struct ListObjectsResultXml {
+    /// The name of the bucket.
+    #[serde(rename = "Name")]
+    pub name: Option<String>,
+
+    /// The prefix contained in the returned object names.
+    #[serde(rename = "Prefix")]
+    pub prefix: Option<String>,
+
+    /// The Marker parameter specified in the request.
+    #[serde(rename = "Marker")]
+    pub marker: Option<String>,
+
+    /// The marker from which the next ListObjects operation starts.
+    #[serde(rename = "NextMarker")]
+    pub next_marker: Option<String>,
+
+    /// The maximum number of returned objects in the response.
+    #[serde(rename = "MaxKeys")]
+    pub max_keys: Option<i32>,
+
+    /// The character that is used to group objects by name.
+    #[serde(rename = "Delimiter")]
+    pub delimiter: Option<String>,
+
+    /// Indicates whether the returned results are truncated.
+    #[serde(rename = "IsTruncated")]
+    pub is_truncated: Option<bool>,
+
+    /// The encoding type of the content in the response.
+    #[serde(rename = "EncodingType")]
+    pub encoding_type: Option<String>,
+
+    /// The container that stores the metadata of the returned objects.
+    #[serde(rename = "Contents", default)]
+    pub contents: Vec<ObjectProperties>,
+
+    /// If the Delimiter parameter is specified, the CommonPrefixes element.
+    #[serde(rename = "CommonPrefixes", default)]
+    pub common_prefixes: Vec<CommonPrefix>,
+}
+
+/// The result for the ListObjects (GetBucket) operation.
+///
+/// The getters collapse a missing value to `""`, `-1` or `false`.
+#[derive(Debug, Default)]
+pub struct ListObjectsResult {
+    /// The name of the bucket.
+    pub(crate) name: Option<String>,
+
+    /// The prefix contained in the returned object names.
+    pub(crate) prefix: Option<String>,
+
+    /// The Marker parameter specified in the request.
+    pub(crate) marker: Option<String>,
+
+    /// The marker from which the next ListObjects operation starts.
+    pub(crate) next_marker: Option<String>,
+
+    /// The maximum number of returned objects in the response.
+    pub(crate) max_keys: Option<i32>,
+
+    /// The character that is used to group objects by name.
+    pub(crate) delimiter: Option<String>,
+
+    /// Indicates whether the returned results are truncated.
+    pub(crate) is_truncated: Option<bool>,
+
+    /// The encoding type of the content in the response.
+    pub(crate) encoding_type: Option<String>,
+
+    /// The container that stores the metadata of the returned objects.
+    pub(crate) contents: Vec<ObjectProperties>,
+
+    /// If the Delimiter parameter is specified, the CommonPrefixes element.
+    pub(crate) common_prefixes: Vec<CommonPrefix>,
+
+    pub(crate) status: i32,
+
+    pub(crate) headers: Headers,
+}
+
+impl ListObjectsResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The name of the bucket, or `""` when the server did not return one.
+    #[inline]
+    pub fn name(&self) -> &str {
+        self.name.as_deref().unwrap_or("")
+    }
+
+    /// The prefix contained in the returned object names, or `""` when the
+    /// server did not return one.
+    #[inline]
+    pub fn prefix(&self) -> &str {
+        self.prefix.as_deref().unwrap_or("")
+    }
+
+    /// The Marker parameter specified in the request, or `""` when the server did
+    /// not return one.
+    #[inline]
+    pub fn marker(&self) -> &str {
+        self.marker.as_deref().unwrap_or("")
+    }
+
+    /// The marker from which the next ListObjects operation starts, or `""` when
+    /// the server did not return one.
+    #[inline]
+    pub fn next_marker(&self) -> &str {
+        self.next_marker.as_deref().unwrap_or("")
+    }
+
+    /// The maximum number of returned objects in the response, or `-1` when the
+    /// server did not return one.
+    #[inline]
+    pub fn max_keys(&self) -> i32 {
+        self.max_keys.unwrap_or(-1)
+    }
+
+    /// The character used to group objects by name, or `""` when the server did
+    /// not return one.
+    #[inline]
+    pub fn delimiter(&self) -> &str {
+        self.delimiter.as_deref().unwrap_or("")
+    }
+
+    /// Whether the returned results are truncated, or `false` when the server did
+    /// not return the flag.
+    #[inline]
+    pub fn is_truncated(&self) -> bool {
+        self.is_truncated.unwrap_or(false)
+    }
+
+    /// The encoding type of the content in the response, or `""` when the server
+    /// did not return one.
+    #[inline]
+    pub fn encoding_type(&self) -> &str {
+        self.encoding_type.as_deref().unwrap_or("")
+    }
+
+    /// The container that stores the metadata of the returned objects.
+    #[inline]
+    pub fn contents(&self) -> &Vec<ObjectProperties> {
+        &self.contents
+    }
+
+    /// If the Delimiter parameter is specified, the CommonPrefixes element.
+    #[inline]
+    pub fn common_prefixes(&self) -> &Vec<CommonPrefix> {
+        &self.common_prefixes
+    }
+}

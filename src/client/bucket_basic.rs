@@ -5,7 +5,8 @@ use std::future::Future;
 use crate::OperationOptions;
 use crate::models::{
     DeleteBucketRequest, DeleteBucketResult, GetBucketInfoRequest, GetBucketInfoResult,
-    ListObjectsV2Request, ListObjectsV2Result, PutBucketRequest, PutBucketResult,
+    ListObjectsRequest, ListObjectsResult, ListObjectsV2Request, ListObjectsV2Result,
+    PutBucketRequest, PutBucketResult,
 };
 use crate::transform;
 
@@ -430,5 +431,115 @@ impl super::Client {
         let input = transform::from_list_objects_v2(request)?;
         let output = self.inner.invoke_operation(input, options).await?;
         transform::to_list_objects_v2(output)
+    }
+}
+
+impl super::Client {
+    /// Lists objects in a bucket using the original ListObjects API.
+    ///
+    /// This method sends a GET request to the bucket and returns the objects
+    /// whose names are alphabetically after the `marker` value, together with the
+    /// `NextMarker` to continue from. Prefer
+    /// [`Self::list_objects_v2`](crate::client::Client::list_objects_v2) for new
+    /// code: it reports a `KeyCount` and pages with continuation tokens.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::list_objects_with_options`] to override them
+    /// for a single request.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - A `ListObjectsRequest` struct that contains the request
+    ///   parameters.
+    ///
+    /// # Returns
+    ///
+    /// Returns a `Result` containing the `ListObjectsResult` if the request is
+    /// successful, or an error if the operation fails. When the response is
+    /// truncated, feed `next_marker` back into the following request.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::ListObjectsRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = ListObjectsRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     prefix: Some("dir/".to_string()),
+    ///     delimiter: Some("/".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// match client.list_objects(&request).await {
+    ///     Ok(result) => {
+    ///         for object in result.contents() {
+    ///             println!("{:?} {:?}", object.key, object.size);
+    ///         }
+    ///     }
+    ///     Err(error) => eprintln!("Failed to list objects: {}", error),
+    /// }
+    /// # })
+    /// ```
+    pub fn list_objects<'a>(
+        &'a self,
+        request: &'a ListObjectsRequest,
+    ) -> impl Future<Output = Result<ListObjectsResult, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + 'a {
+        self.list_objects_with_options(request, OperationOptions::default())
+    }
+
+    /// Lists objects in a bucket using the original ListObjects API, overriding
+    /// the per-operation options.
+    ///
+    /// Behaves exactly like [`Self::list_objects`], except that the fields set in
+    /// `options` take precedence over the client configuration for this single
+    /// request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - A `ListObjectsRequest` struct that contains the request
+    ///   parameters.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::ListObjectsRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = ListObjectsRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.list_objects_with_options(&request, options).await {
+    ///     Ok(result) => println!("truncated: {}", result.is_truncated()),
+    ///     Err(error) => eprintln!("Failed to list objects: {}", error),
+    /// }
+    /// # })
+    /// ```
+    pub async fn list_objects_with_options(
+        &self,
+        request: &ListObjectsRequest,
+        options: OperationOptions,
+    ) -> Result<ListObjectsResult, Box<dyn std::error::Error + Send + Sync>> {
+        let input = transform::from_list_objects(request)?;
+        let output = self.inner.invoke_operation(input, options).await?;
+        transform::to_list_objects(output)
     }
 }

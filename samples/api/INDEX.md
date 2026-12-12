@@ -23,6 +23,7 @@ my-bucket --key my-object`.
 | [get_bucket_acl.rs](src/bin/get_bucket_acl.rs) | GetBucketAcl |
 | [put_bucket_acl.rs](src/bin/put_bucket_acl.rs) | PutBucketAcl |
 | [get_bucket_info.rs](src/bin/get_bucket_info.rs) | GetBucketInfo |
+| [list_objects.rs](src/bin/list_objects.rs) | ListObjects |
 | [list_objects_v2.rs](src/bin/list_objects_v2.rs) | ListObjectsV2 |
 | [put_bucket_versioning.rs](src/bin/put_bucket_versioning.rs) | PutBucketVersioning |
 | [get_bucket_versioning.rs](src/bin/get_bucket_versioning.rs) | GetBucketVersioning |

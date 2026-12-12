@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use bytes::Bytes;
 
 use crate::models::RequestCommon;
-use crate::utils::url_encode;
+use crate::utils::{url_decode, url_encode};
 use crate::{
     Headers, OperationInput, OperationOutput, ResponseBody, new_err_param_invalid,
     new_err_param_required,
@@ -109,5 +109,21 @@ pub(crate) fn merge_metadata(input: &mut OperationInput, metadata: &HashMap<Stri
         input
             .headers
             .insert(format!("x-oss-meta-{}", k), v.as_str());
+    }
+}
+
+/// Tells whether the response reports its key-bearing elements as percent-encoded.
+/// The list operations ask for `encoding-type=url`, and the service echoes the
+/// encoding it actually applied, so the decode is driven by that echo rather than
+/// by what the request asked for: a caller who overrides the parameter gets the
+/// raw values back, and decoding them would corrupt a key holding a literal `%`.
+pub(crate) fn is_url_encoding(encoding_type: &str) -> bool {
+    encoding_type.eq_ignore_ascii_case("url")
+}
+
+/// Percent-decodes every present field in place, leaving the absent ones alone.
+pub(crate) fn decode_url_fields(fields: &mut [&mut Option<String>]) {
+    for value in fields.iter_mut().filter_map(|field| field.as_mut()) {
+        *value = url_decode(value).into_owned();
     }
 }

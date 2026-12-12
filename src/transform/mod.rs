@@ -11,6 +11,12 @@
 //! there is none), except for raw uploads (PutObject/UploadPart) and
 //! GetObject/HeadObject, which never auto-add it. Content-Length is not set
 //! here — the transport resolves it from the body at send time.
+//!
+//! Decoding in `to_*` is driven by the response: a list operation percent-decodes
+//! its key-bearing elements only when the service echoes `EncodingType=url`, so a
+//! caller who turns the encoding off keeps the values it asked for. Opaque tokens
+//! — version ids, upload ids — are never encoded by the service and are never
+//! decoded here.
 
 mod serde_bucket_acl;
 mod serde_bucket_basic;

@@ -1,13 +1,16 @@
 //! Serde for bucket versioning operations.
 
-use super::{fill_common, merge_common, params, require_non_empty, take_buffered_body};
+use super::{
+    decode_url_fields, fill_common, is_url_encoding, merge_common, params, require_non_empty,
+    take_buffered_body,
+};
 use crate::Headers;
 use crate::models::{
     GetBucketVersioningRequest, GetBucketVersioningResult, ListObjectVersionsRequest,
     ListObjectVersionsResult, ListVersionsResultXml, PutBucketVersioningRequest,
     PutBucketVersioningResult, ToWire, VersioningConfiguration,
 };
-use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, url_decode};
+use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5};
 use crate::{OperationInput, OperationOutput, RequestBody, new_err_param_required};
 
 pub(crate) fn from_put_bucket_versioning(
@@ -169,35 +172,33 @@ pub(crate) fn to_list_object_versions(
 
     fill_common(&mut result.status, &mut result.headers, &mut output);
 
-    // Decode the key-bearing values after XML deserialization.
-    for value in [
-        &mut result.prefix,
-        &mut result.key_marker,
-        &mut result.next_key_marker,
-        &mut result.delimiter,
-    ]
-    .into_iter()
-    .flatten()
-    {
-        *value = url_decode(value).into_owned();
-    }
+    // Decode only when the service echoes the url encoding it applied. The
+    // version id markers are left alone: a version id is a hex string.
+    if is_url_encoding(result.encoding_type()) {
+        decode_url_fields(&mut [
+            &mut result.prefix,
+            &mut result.key_marker,
+            &mut result.next_key_marker,
+            &mut result.delimiter,
+        ]);
 
-    for version in &mut result.versions {
-        if let Some(ref mut key) = version.key {
-            *key = url_decode(key).into_owned();
-        }
-    }
+        let mut keys: Vec<&mut Option<String>> =
+            result.versions.iter_mut().map(|v| &mut v.key).collect();
+        decode_url_fields(&mut keys);
 
-    for marker in &mut result.delete_markers {
-        if let Some(ref mut key) = marker.key {
-            *key = url_decode(key).into_owned();
-        }
-    }
+        let mut delete_keys: Vec<&mut Option<String>> = result
+            .delete_markers
+            .iter_mut()
+            .map(|marker| &mut marker.key)
+            .collect();
+        decode_url_fields(&mut delete_keys);
 
-    for prefix in &mut result.common_prefixes {
-        if let Some(ref mut value) = prefix.prefix {
-            *value = url_decode(value).into_owned();
-        }
+        let mut prefixes: Vec<&mut Option<String>> = result
+            .common_prefixes
+            .iter_mut()
+            .map(|prefix| &mut prefix.prefix)
+            .collect();
+        decode_url_fields(&mut prefixes);
     }
 
     Ok(result)

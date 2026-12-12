@@ -1,8 +1,8 @@
 //! Serde for object multipart operations.
 
 use super::{
-    encode_copy_source, fill_common, merge_common, merge_metadata, params, require_non_empty,
-    require_positive, take_buffered_body,
+    decode_url_fields, encode_copy_source, fill_common, is_url_encoding, merge_common,
+    merge_metadata, params, require_non_empty, require_positive, take_buffered_body,
 };
 use crate::Headers;
 use crate::models::{
@@ -14,7 +14,7 @@ use crate::models::{
     UploadPartCopyRequest, UploadPartCopyResult, UploadPartCopyResultXml, UploadPartRequest,
     UploadPartResult,
 };
-use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, url_decode};
+use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5};
 use crate::{OperationInput, OperationOutput, RequestBody};
 
 pub(crate) fn from_initiate_multipart_upload(
@@ -282,8 +282,10 @@ pub(crate) fn to_list_parts(
 
     fill_common(&mut result.status, &mut result.headers, &mut output);
 
-    if let Some(ref mut key) = result.key {
-        *key = url_decode(key).into_owned();
+    // The key is the only text field the service escapes here; the part number
+    // markers are integers.
+    if is_url_encoding(result.encoding_type()) {
+        decode_url_fields(&mut [&mut result.key]);
     }
 
     Ok(result)
@@ -476,10 +478,22 @@ pub(crate) fn to_list_multipart_uploads(
 
     fill_common(&mut result.status, &mut result.headers, &mut output);
 
-    for upload in &mut result.uploads {
-        if let Some(ref mut key) = upload.key {
-            *key = url_decode(key).into_owned();
-        }
+    // The upload id markers are opaque hex strings, so only the key-bearing
+    // fields carry an escaped form.
+    if is_url_encoding(result.encoding_type()) {
+        decode_url_fields(&mut [
+            &mut result.prefix,
+            &mut result.delimiter,
+            &mut result.key_marker,
+            &mut result.next_key_marker,
+        ]);
+
+        let mut keys: Vec<&mut Option<String>> = result
+            .uploads
+            .iter_mut()
+            .map(|upload| &mut upload.key)
+            .collect();
+        decode_url_fields(&mut keys);
     }
 
     Ok(result)
@@ -857,12 +871,13 @@ mod tests {
     #[test]
     fn to_list_parts_parses_xml_and_decodes_key() {
         let output = output_with_body(
-            "<ListPartsResult><Bucket>bucket</Bucket><Key>a%2Fb</Key><UploadId>upload-1</UploadId><MaxParts>100</MaxParts><IsTruncated>false</IsTruncated><Part><PartNumber>1</PartNumber><ETag>\"etag\"</ETag><Size>5</Size></Part></ListPartsResult>",
+            "<ListPartsResult><Bucket>bucket</Bucket><Key>a%2Fb</Key><UploadId>upload-1</UploadId><MaxParts>100</MaxParts><IsTruncated>false</IsTruncated><EncodingType>url</EncodingType><Part><PartNumber>1</PartNumber><ETag>\"etag\"</ETag><Size>5</Size></Part></ListPartsResult>",
         );
 
         let result = to_list_parts(output).unwrap();
         assert_eq!(result.bucket(), "bucket");
         assert_eq!(result.key(), "a/b");
+        assert_eq!(result.encoding_type(), "url");
         assert_eq!(result.upload_id(), "upload-1");
         assert_eq!(result.max_parts(), 100);
         assert!(!result.is_truncated());
@@ -870,6 +885,17 @@ mod tests {
         assert_eq!(result.parts[0].part_number, Some(1));
         assert_eq!(result.parts[0].etag.as_deref(), Some("\"etag\""));
         assert_eq!(result.parts[0].size, Some(5));
+    }
+
+    #[test]
+    fn to_list_parts_without_encoding_type_keeps_the_wire_form() {
+        let output = output_with_body(
+            "<ListPartsResult><Bucket>bucket</Bucket><Key>a%2Fb</Key></ListPartsResult>",
+        );
+
+        let result = to_list_parts(output).unwrap();
+        assert_eq!(result.encoding_type(), "");
+        assert_eq!(result.key(), "a%2Fb");
     }
 
     // ===== complete_multipart_upload =====
@@ -1044,13 +1070,20 @@ mod tests {
     #[test]
     fn to_list_multipart_uploads_parses_xml_and_decodes_keys() {
         let output = output_with_body(
-            "<ListMultipartUploadsResult><Bucket>bucket</Bucket><MaxUploads>100</MaxUploads><IsTruncated>false</IsTruncated><Upload><Key>a%2Fb</Key><UploadId>upload-1</UploadId></Upload></ListMultipartUploadsResult>",
+            "<ListMultipartUploadsResult><Bucket>bucket</Bucket><Prefix>p%2F</Prefix><Delimiter>%2F</Delimiter><KeyMarker>k%2F</KeyMarker><NextKeyMarker>n%2F</NextKeyMarker><UploadIdMarker>umarker</UploadIdMarker><NextUploadIdMarker>numarker</NextUploadIdMarker><MaxUploads>100</MaxUploads><IsTruncated>false</IsTruncated><EncodingType>url</EncodingType><Upload><Key>a%2Fb</Key><UploadId>upload-1</UploadId></Upload></ListMultipartUploadsResult>",
         );
 
         let result = to_list_multipart_uploads(output).unwrap();
         assert_eq!(result.bucket(), "bucket");
         assert_eq!(result.max_uploads(), 100);
         assert!(!result.is_truncated());
+        assert_eq!(result.prefix(), "p/");
+        assert_eq!(result.delimiter(), "/");
+        assert_eq!(result.key_marker(), "k/");
+        assert_eq!(result.next_key_marker(), "n/");
+        // Upload ids are opaque hex tokens that the service never escapes.
+        assert_eq!(result.upload_id_marker(), "umarker");
+        assert_eq!(result.next_upload_id_marker(), "numarker");
         assert_eq!(result.uploads.len(), 1);
         assert_eq!(result.uploads[0].key.as_deref(), Some("a/b"));
         assert_eq!(result.uploads[0].upload_id.as_deref(), Some("upload-1"));
@@ -1067,6 +1100,18 @@ mod tests {
         let result = to_list_multipart_uploads(output).unwrap();
         assert_eq!(result.upload_id_marker(), "marker-1");
         assert_eq!(result.next_upload_id_marker(), "marker-2");
+    }
+
+    #[test]
+    fn to_list_multipart_uploads_without_encoding_type_keeps_the_wire_form() {
+        let output = output_with_body(
+            "<ListMultipartUploadsResult><Bucket>bucket</Bucket><Prefix>p%2F</Prefix><Upload><Key>a%2Fb</Key></Upload></ListMultipartUploadsResult>",
+        );
+
+        let result = to_list_multipart_uploads(output).unwrap();
+        assert_eq!(result.encoding_type(), "");
+        assert_eq!(result.prefix(), "p%2F");
+        assert_eq!(result.uploads[0].key.as_deref(), Some("a%2Fb"));
     }
 
     // Lazy getters must return defaults when no XML body / headers were set.

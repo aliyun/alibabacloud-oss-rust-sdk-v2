@@ -1,6 +1,9 @@
 //! Serde for bucket basic operations.
 
-use super::{fill_common, merge_common, params, require_non_empty, take_buffered_body};
+use super::{
+    decode_url_fields, fill_common, is_url_encoding, merge_common, params, require_non_empty,
+    take_buffered_body,
+};
 use crate::Headers;
 use crate::models::{
     DeleteBucketRequest, DeleteBucketResult, GetBucketInfoRequest, GetBucketInfoResult,
@@ -8,7 +11,7 @@ use crate::models::{
     ListObjectsV2Request, ListObjectsV2Result, ListObjectsV2ResultXml, PutBucketRequest,
     PutBucketResult, ToWire,
 };
-use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, url_decode};
+use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5};
 use crate::{OperationInput, OperationOutput, RequestBody};
 
 pub(crate) fn from_put_bucket(
@@ -193,29 +196,25 @@ pub(crate) fn to_list_objects(
 
     fill_common(&mut result.status, &mut result.headers, &mut output);
 
-    // Decode the marker-bearing values after XML deserialization
-    for value in [
-        &mut result.prefix,
-        &mut result.marker,
-        &mut result.next_marker,
-        &mut result.delimiter,
-    ]
-    .into_iter()
-    .flatten()
-    {
-        *value = url_decode(value).into_owned();
-    }
+    // Decode only when the service echoes the url encoding it applied.
+    if is_url_encoding(result.encoding_type()) {
+        decode_url_fields(&mut [
+            &mut result.prefix,
+            &mut result.marker,
+            &mut result.next_marker,
+            &mut result.delimiter,
+        ]);
 
-    for obj in &mut result.contents {
-        if let Some(ref mut key) = obj.key {
-            *key = url_decode(key).into_owned();
-        }
-    }
+        let mut keys: Vec<&mut Option<String>> =
+            result.contents.iter_mut().map(|obj| &mut obj.key).collect();
+        decode_url_fields(&mut keys);
 
-    for prefix in &mut result.common_prefixes {
-        if let Some(ref mut value) = prefix.prefix {
-            *value = url_decode(value).into_owned();
-        }
+        let mut prefixes: Vec<&mut Option<String>> = result
+            .common_prefixes
+            .iter_mut()
+            .map(|prefix| &mut prefix.prefix)
+            .collect();
+        decode_url_fields(&mut prefixes);
     }
 
     Ok(result)
@@ -303,17 +302,26 @@ pub(crate) fn to_list_objects_v2(
 
     fill_common(&mut result.status, &mut result.headers, &mut output);
 
-    // Decode object keys and prefixes after XML deserialization
-    for obj in &mut result.contents {
-        if let Some(ref mut key) = obj.key {
-            *key = url_decode(key).into_owned();
-        }
-    }
+    // Decode only when the service echoes the url encoding it applied.
+    if is_url_encoding(result.encoding_type()) {
+        decode_url_fields(&mut [
+            &mut result.prefix,
+            &mut result.start_after,
+            &mut result.delimiter,
+            &mut result.continuation_token,
+            &mut result.next_continuation_token,
+        ]);
 
-    for prefix in &mut result.common_prefixes {
-        if let Some(ref mut value) = prefix.prefix {
-            *value = url_decode(value).into_owned();
-        }
+        let mut keys: Vec<&mut Option<String>> =
+            result.contents.iter_mut().map(|obj| &mut obj.key).collect();
+        decode_url_fields(&mut keys);
+
+        let mut prefixes: Vec<&mut Option<String>> = result
+            .common_prefixes
+            .iter_mut()
+            .map(|prefix| &mut prefix.prefix)
+            .collect();
+        decode_url_fields(&mut prefixes);
     }
 
     Ok(result)
@@ -736,7 +744,7 @@ mod tests {
     #[test]
     fn to_list_objects_v2_parses_xml_and_decodes() {
         let output = output_with_body(
-            "<ListBucketResult><Name>bucket</Name><Prefix>p%2F</Prefix><MaxKeys>100</MaxKeys><IsTruncated>false</IsTruncated><KeyCount>1</KeyCount><Contents><Key>a%2Fb</Key><LastModified>2024-01-01T00:00:00Z</LastModified><Size>5</Size></Contents><CommonPrefixes><Prefix>p%2F</Prefix></CommonPrefixes></ListBucketResult>",
+            "<ListBucketResult><Name>bucket</Name><Prefix>p%2F</Prefix><MaxKeys>100</MaxKeys><Delimiter>%2F</Delimiter><ContinuationToken>a%2Fb%3Dc</ContinuationToken><NextContinuationToken>n%2Fb</NextContinuationToken><StartAfter>s%2Fb</StartAfter><IsTruncated>false</IsTruncated><KeyCount>1</KeyCount><EncodingType>url</EncodingType><Contents><Key>a%2Fb</Key><LastModified>2024-01-01T00:00:00Z</LastModified><Size>5</Size></Contents><CommonPrefixes><Prefix>p%2F</Prefix></CommonPrefixes></ListBucketResult>",
         );
 
         let result = to_list_objects_v2(output).unwrap();
@@ -744,11 +752,33 @@ mod tests {
         assert_eq!(result.max_keys(), 100);
         assert!(!result.is_truncated());
         assert_eq!(result.key_count(), 1);
+        assert_eq!(result.encoding_type(), "url");
+        assert_eq!(result.prefix(), "p/");
+        assert_eq!(result.delimiter(), "/");
+        assert_eq!(result.start_after(), "s/b");
+        // A continuation token is opaque, but the service escapes it like any
+        // other text, so the SDK has to decode it back.
+        assert_eq!(result.continuation_token(), "a/b=c");
+        assert_eq!(result.next_continuation_token(), "n/b");
         assert_eq!(result.contents().len(), 1);
         assert_eq!(result.contents()[0].key.as_deref(), Some("a/b"));
         assert_eq!(result.contents()[0].size, Some(5));
         assert_eq!(result.common_prefixes().len(), 1);
         assert_eq!(result.common_prefixes()[0].prefix.as_deref(), Some("p/"));
+    }
+
+    /// Without the url echo the body is taken as it is: decoding it would corrupt
+    /// a key that really contains a percent escape.
+    #[test]
+    fn to_list_objects_v2_keeps_the_wire_form_without_encoding_type() {
+        let output = output_with_body(
+            "<ListBucketResult><Name>bucket</Name><Prefix>p%2F</Prefix><Contents><Key>a%2Fb</Key></Contents></ListBucketResult>",
+        );
+
+        let result = to_list_objects_v2(output).unwrap();
+        assert_eq!(result.encoding_type(), "");
+        assert_eq!(result.prefix(), "p%2F");
+        assert_eq!(result.contents()[0].key.as_deref(), Some("a%2Fb"));
     }
 
     #[test]

@@ -1,9 +1,9 @@
 //! Serde for service operations.
 
-use super::{fill_common, merge_common, params, take_buffered_body};
+use super::{decode_url_fields, fill_common, merge_common, params, take_buffered_body};
 use crate::Headers;
 use crate::models::{ListBucketsRequest, ListBucketsResult, ListBucketsResultXml, ToWire};
-use crate::utils::{EMPTY_CONTENT_MD5, url_decode};
+use crate::utils::EMPTY_CONTENT_MD5;
 use crate::{OperationInput, OperationOutput};
 
 pub(crate) fn from_list_buckets(
@@ -64,10 +64,10 @@ pub(crate) fn to_list_buckets(
 
     fill_common(&mut result.status, &mut result.headers, &mut output);
 
-    // Decode prefix after XML deserialization
-    if let Some(ref mut prefix) = result.prefix {
-        *prefix = url_decode(prefix).into_owned();
-    }
+    // The result carries no EncodingType, and the request always asks for url
+    // encoding, so the echo of `prefix` is decoded unconditionally. Bucket names
+    // are [a-z0-9-], so only a caller-supplied prefix can hold an escape.
+    decode_url_fields(&mut [&mut result.prefix]);
 
     Ok(result)
 }

@@ -1,8 +1,8 @@
 //! Serde for object basic operations.
 
 use super::{
-    encode_copy_source, fill_common, merge_common, merge_metadata, params, require_non_empty,
-    require_non_negative, take_buffered_body,
+    decode_url_fields, encode_copy_source, fill_common, is_url_encoding, merge_common,
+    merge_metadata, params, require_non_empty, require_non_negative, take_buffered_body,
 };
 use crate::models::ToWire;
 use crate::models::{
@@ -13,7 +13,7 @@ use crate::models::{
     GetObjectResult, HeadObjectRequest, HeadObjectResult, PutObjectRequest, PutObjectResult,
     RestoreObjectRequest, RestoreObjectResult, SealAppendObjectRequest, SealAppendObjectResult,
 };
-use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, url_decode, xml_escape, xml_escape_key};
+use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, xml_escape, xml_escape_key};
 use crate::{Headers, OperationInput, OperationOutput, RequestBody};
 
 pub(crate) fn from_put_object(
@@ -463,11 +463,15 @@ pub(crate) fn to_delete_multiple_objects(
 
     fill_common(&mut result.status, &mut result.headers, &mut output);
 
-    // Decode object keys in the result after XML deserialization
-    for deleted_obj in &mut result.deleted_objects {
-        if let Some(ref mut key) = deleted_obj.key {
-            *key = url_decode(key).into_owned();
-        }
+    // Decode only when the service echoes the url encoding it applied; the quiet
+    // mode body carries nothing to decode.
+    if is_url_encoding(result.encoding_type()) {
+        let mut keys: Vec<&mut Option<String>> = result
+            .deleted_objects
+            .iter_mut()
+            .map(|deleted| &mut deleted.key)
+            .collect();
+        decode_url_fields(&mut keys);
     }
 
     Ok(result)

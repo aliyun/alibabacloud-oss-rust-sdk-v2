@@ -474,15 +474,49 @@ impl ClientImpl {
         input: &mut OperationInput,
         progress: Option<ProgressCallback>,
     ) {
-        let checked = self.checks_crc64_upload();
-        if !checked && progress.is_none() {
-            return;
+        let crc = self
+            .checks_crc64_upload()
+            .then(|| Arc::new(Crc64Observer::new(0)));
+        let observer = self.tee_body(input, progress, crc);
+        if let Some(observer) = observer {
+            add_response_handler(input, crc64_response_checker(observer));
         }
-        let Some(body) = input.body.take() else {
-            return;
-        };
+    }
 
-        let crc = checked.then(|| Arc::new(Crc64Observer::new(0)));
+    /// Observes the body of an append the way [`crate::Client::append_object`]
+    /// needs it: the CRC64 starts from `init_crc`, the value the object had
+    /// before this append, because the service states the CRC64 of the whole
+    /// object, and the check is left out of the retry loop so a mismatch never
+    /// appends twice. The caller compares the returned observer against the
+    /// result. Nothing is mounted without a starting value, and progress still
+    /// works when the feature is off.
+    pub(crate) fn observe_append_upload(
+        &self,
+        input: &mut OperationInput,
+        progress: Option<ProgressCallback>,
+        init_crc: Option<u64>,
+    ) -> Option<Arc<Crc64Observer>> {
+        let crc = match (self.checks_crc64_upload(), init_crc) {
+            (true, Some(init)) => Some(Arc::new(Crc64Observer::new(init))),
+            _ => None,
+        };
+        self.tee_body(input, progress, crc)
+    }
+
+    /// Wraps `input`'s body in the observers that see its bytes, returning the
+    /// CRC64 observer when one was mounted. There is nothing to observe when a
+    /// body is absent or neither observer was asked for.
+    fn tee_body(
+        &self,
+        input: &mut OperationInput,
+        progress: Option<ProgressCallback>,
+        crc: Option<Arc<Crc64Observer>>,
+    ) -> Option<Arc<Crc64Observer>> {
+        if crc.is_none() && progress.is_none() {
+            return None;
+        }
+        let body = input.body.take()?;
+
         let mut observers: Vec<Arc<dyn StreamObserver>> = Vec::new();
         if let Some(observer) = &crc {
             observers.push(observer.clone());
@@ -494,10 +528,7 @@ impl ClientImpl {
             )));
         }
         input.body = Some(Arc::new(TeeContent::new(body, observers)));
-
-        if let Some(observer) = crc {
-            add_response_handler(input, crc64_response_checker(observer));
-        }
+        crc
     }
 
     /// Stores the clock offset measured during the operation, when one was and

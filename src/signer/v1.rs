@@ -44,6 +44,7 @@ const REQUIRED_SIGNED_PARAMETERS: &[&str] = &[
     "regionList",
     "cloudboxes",
     "symlink",
+    "seal",
 ];
 
 /// This module provides the implementation of the SignerV1 struct, which is
@@ -473,6 +474,61 @@ mod tests {
         assert_eq!(
             "OSS ak:vkQmfuUDyi1uDi3bKt67oemssIs=",
             request.header("Authorization").unwrap()
+        );
+    }
+
+    /// Appending writes at a position and sealing seals at one, so both queries
+    /// belong to the canonicalized resource. Only the parameters of the list are
+    /// carried over, and they are sorted by name.
+    #[tokio::test]
+    async fn test_auth_header_append_and_seal() {
+        let cred = get_cred("ak", "sk", &[]).await;
+        let sign_time: DateTime<Utc> =
+            DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT")
+                .unwrap()
+                .into();
+
+        let mut request = RequestMessage::new(
+            Method::POST,
+            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/object?append&position=11"
+                .to_string(),
+        );
+        request
+            .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .unwrap();
+        let sign_ctx = &mut SigningContext {
+            bucket: Some("examplebucket".into()),
+            key: Some("object".into()),
+            credentials: cred.clone().into(),
+            time: sign_time.into(),
+            ..Default::default()
+        };
+        let _ = SignerV1 {}.sign(sign_ctx, &mut request);
+        assert_eq!(
+            "POST\n\n\nWed, 28 Dec 2022 10:27:41 GMT\nx-oss-date:Wed, 28 Dec 2022 \
+             10:27:41 GMT\n/examplebucket/object?append&position=11",
+            sign_ctx.string_to_sign
+        );
+
+        let mut request = RequestMessage::new(
+            Method::POST,
+            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/object?seal&position=11".to_string(),
+        );
+        request
+            .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .unwrap();
+        let sign_ctx = &mut SigningContext {
+            bucket: Some("examplebucket".into()),
+            key: Some("object".into()),
+            credentials: cred.into(),
+            time: sign_time.into(),
+            ..Default::default()
+        };
+        let _ = SignerV1 {}.sign(sign_ctx, &mut request);
+        assert_eq!(
+            "POST\n\n\nWed, 28 Dec 2022 10:27:41 GMT\nx-oss-date:Wed, 28 Dec 2022 \
+             10:27:41 GMT\n/examplebucket/object?position=11&seal",
+            sign_ctx.string_to_sign
         );
     }
 

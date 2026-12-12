@@ -10,6 +10,7 @@ mod bucket_objects;
 mod client_integration;
 mod invoke_operation;
 mod object_acl;
+mod object_append;
 mod object_basic;
 mod object_copy;
 mod object_meta;

@@ -2,14 +2,15 @@
 
 use super::{
     encode_copy_source, fill_common, merge_common, merge_metadata, params, require_non_empty,
-    take_buffered_body,
+    require_non_negative, take_buffered_body,
 };
 use crate::models::ToWire;
 use crate::models::{
-    CopyObjectRequest, CopyObjectResult, CopyObjectResultXml, DeleteMultipleObjectsRequest,
-    DeleteMultipleObjectsResult, DeleteMultipleObjectsResultXml, DeleteObjectRequest,
-    DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult, GetObjectRequest,
-    GetObjectResult, HeadObjectRequest, HeadObjectResult, PutObjectRequest, PutObjectResult,
+    AppendObjectRequest, AppendObjectResult, CopyObjectRequest, CopyObjectResult,
+    CopyObjectResultXml, DeleteMultipleObjectsRequest, DeleteMultipleObjectsResult,
+    DeleteMultipleObjectsResultXml, DeleteObjectRequest, DeleteObjectResult, GetObjectMetaRequest,
+    GetObjectMetaResult, GetObjectRequest, GetObjectResult, HeadObjectRequest, HeadObjectResult,
+    PutObjectRequest, PutObjectResult, SealAppendObjectRequest, SealAppendObjectResult,
 };
 use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, url_decode};
 use crate::{Headers, OperationInput, OperationOutput, RequestBody};
@@ -474,6 +475,126 @@ pub(crate) fn to_get_object_meta(
     mut output: OperationOutput,
 ) -> Result<GetObjectMetaResult, Box<dyn std::error::Error + Send + Sync>> {
     let mut result = GetObjectMetaResult::default();
+    fill_common(&mut result.status, &mut result.headers, &mut output);
+    Ok(result)
+}
+
+pub(crate) fn from_append_object(
+    request: &AppendObjectRequest,
+) -> Result<OperationInput, Box<dyn std::error::Error + Send + Sync>> {
+    require_non_empty("bucket", &request.bucket)?;
+    require_non_empty("key", &request.key)?;
+    require_non_negative("position", request.position)?;
+    let mut input = OperationInput {
+        op_name: "AppendObject".to_string(),
+        method: http::Method::POST,
+        bucket: request.bucket.clone(),
+        key: request.key.clone(),
+        body: request.body.clone(),
+        parameters: params([("append", "")]),
+        ..Default::default()
+    };
+
+    // Common extension first, then typed properties (typed wins).
+    merge_common(&mut input, &request.common);
+
+    // Encode typed properties onto the wire (once).
+    if let Some(v) = &request.position {
+        input.parameters.insert("position".to_string(), v.to_wire());
+    }
+    if let Some(v) = &request.cache_control {
+        input.headers.insert("Cache-Control", v);
+    }
+    if let Some(v) = &request.content_disposition {
+        input.headers.insert("Content-Disposition", v);
+    }
+    if let Some(v) = &request.content_encoding {
+        input.headers.insert("Content-Encoding", v);
+    }
+    if let Some(v) = &request.content_length {
+        input.headers.insert("Content-Length", v.to_wire());
+    }
+    if let Some(v) = &request.content_md5 {
+        input.headers.insert("Content-MD5", v);
+    }
+    if let Some(v) = &request.content_type {
+        input.headers.insert("Content-Type", v);
+    }
+    if let Some(v) = &request.expires {
+        input.headers.insert("Expires", v);
+    }
+    if let Some(v) = &request.forbid_overwrite {
+        input.headers.insert("x-oss-forbid-overwrite", v);
+    }
+    if let Some(v) = &request.server_side_encryption {
+        input.headers.insert("x-oss-server-side-encryption", v);
+    }
+    if let Some(v) = &request.server_side_data_encryption {
+        input.headers.insert("x-oss-server-side-data-encryption", v);
+    }
+    if let Some(v) = &request.server_side_encryption_key_id {
+        input
+            .headers
+            .insert("x-oss-server-side-encryption-key-id", v);
+    }
+    if let Some(v) = &request.object_acl {
+        input.headers.insert("x-oss-object-acl", v);
+    }
+    if let Some(v) = &request.storage_class {
+        input.headers.insert("x-oss-storage-class", v);
+    }
+    if let Some(v) = &request.tagging {
+        input.headers.insert("x-oss-tagging", v);
+    }
+    if let Some(v) = &request.traffic_limit {
+        input.headers.insert("x-oss-traffic-limit", v.to_wire());
+    }
+    merge_metadata(&mut input, &request.metadata);
+
+    Ok(input)
+}
+
+pub(crate) fn to_append_object(
+    mut output: OperationOutput,
+) -> Result<AppendObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+    let mut result = AppendObjectResult::default();
+    fill_common(&mut result.status, &mut result.headers, &mut output);
+    Ok(result)
+}
+
+pub(crate) fn from_seal_append_object(
+    request: &SealAppendObjectRequest,
+) -> Result<OperationInput, Box<dyn std::error::Error + Send + Sync>> {
+    require_non_empty("bucket", &request.bucket)?;
+    require_non_empty("key", &request.key)?;
+    require_non_negative("position", request.position)?;
+    let mut input = OperationInput {
+        op_name: "SealAppendObject".to_string(),
+        method: http::Method::POST,
+        bucket: request.bucket.clone(),
+        key: request.key.clone(),
+        parameters: params([("seal", "")]),
+        headers: Headers::from_iter([("Content-Type", "application/xml")]),
+        ..Default::default()
+    };
+
+    // Common extension first, then typed properties (typed wins).
+    merge_common(&mut input, &request.common);
+
+    // Encode typed properties onto the wire (once).
+    if let Some(v) = &request.position {
+        input.parameters.insert("position".to_string(), v.to_wire());
+    }
+    // Always carry Content-MD5; no body → empty-body digest.
+    input.headers.insert("Content-MD5", EMPTY_CONTENT_MD5);
+
+    Ok(input)
+}
+
+pub(crate) fn to_seal_append_object(
+    mut output: OperationOutput,
+) -> Result<SealAppendObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+    let mut result = SealAppendObjectResult::default();
     fill_common(&mut result.status, &mut result.headers, &mut output);
     Ok(result)
 }
@@ -1324,7 +1445,216 @@ mod tests {
 
     // ===== append_object =====
 
+    #[tokio::test]
+    async fn from_append_object_maps_all_fields() {
+        let request = AppendObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            position: Some(0),
+            cache_control: Some("no-cache".to_string()),
+            content_disposition: Some("attachment".to_string()),
+            content_encoding: Some("gzip".to_string()),
+            content_length: Some(1024),
+            content_md5: Some("md5".to_string()),
+            content_type: Some("text/plain".to_string()),
+            expires: Some("Expires".to_string()),
+            forbid_overwrite: Some("true".to_string()),
+            server_side_encryption: Some("AES256".to_string()),
+            server_side_data_encryption: Some("SM4".to_string()),
+            server_side_encryption_key_id: Some("key-id".to_string()),
+            object_acl: Some("private".to_string()),
+            storage_class: Some("IA".to_string()),
+            tagging: Some("a=b".to_string()),
+            traffic_limit: Some(245760),
+            metadata: HashMap::from([("author".to_string(), "alice".to_string())]),
+            body: Some(RequestBody::from_string("hello")),
+            ..Default::default()
+        };
+
+        let input = from_append_object(&request).unwrap();
+        assert_eq!(input.op_name, "AppendObject");
+        assert_eq!(input.method, http::Method::POST);
+        assert_eq!(input.bucket.as_deref(), Some("bucket"));
+        assert_eq!(input.key.as_deref(), Some("key"));
+        assert_eq!(input.parameters.get("append").map(String::as_str), Some(""));
+        assert_eq!(
+            input.parameters.get("position").map(String::as_str),
+            Some("0")
+        );
+        assert_eq!(input.headers.get("Cache-Control"), Some("no-cache"));
+        assert_eq!(input.headers.get("Content-Disposition"), Some("attachment"));
+        assert_eq!(input.headers.get("Content-Encoding"), Some("gzip"));
+        assert_eq!(input.headers.get("Content-Length"), Some("1024"));
+        assert_eq!(input.headers.get("Content-MD5"), Some("md5"));
+        assert_eq!(input.headers.get("Content-Type"), Some("text/plain"));
+        assert_eq!(input.headers.get("Expires"), Some("Expires"));
+        assert_eq!(input.headers.get("x-oss-forbid-overwrite"), Some("true"));
+        assert_eq!(
+            input.headers.get("x-oss-server-side-encryption"),
+            Some("AES256")
+        );
+        assert_eq!(
+            input.headers.get("x-oss-server-side-data-encryption"),
+            Some("SM4")
+        );
+        assert_eq!(
+            input.headers.get("x-oss-server-side-encryption-key-id"),
+            Some("key-id")
+        );
+        assert_eq!(input.headers.get("x-oss-object-acl"), Some("private"));
+        assert_eq!(input.headers.get("x-oss-storage-class"), Some("IA"));
+        assert_eq!(input.headers.get("x-oss-tagging"), Some("a=b"));
+        assert_eq!(input.headers.get("x-oss-traffic-limit"), Some("245760"));
+        assert_eq!(input.headers.get("x-oss-meta-author"), Some("alice"));
+        assert_eq!(drain_input_body(&input).await, b"hello");
+    }
+
+    #[test]
+    fn from_append_object_leaves_content_type_to_the_client() {
+        let request = AppendObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            position: Some(0),
+            ..Default::default()
+        };
+
+        // No default Content-Type: the facade either keeps what the caller set or
+        // looks the type up from the key.
+        let input = from_append_object(&request).unwrap();
+        assert_eq!(input.headers.get("Content-Type"), None);
+    }
+
+    #[test]
+    fn from_append_object_requires_position() {
+        let request = AppendObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            ..Default::default()
+        };
+        let err = from_append_object(&request).unwrap_err();
+        assert!(err.to_string().contains("position"));
+    }
+
+    #[test]
+    fn from_append_object_rejects_a_negative_position() {
+        let request = AppendObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            position: Some(-1),
+            ..Default::default()
+        };
+        let err = from_append_object(&request).unwrap_err();
+        assert!(err.to_string().contains("position"));
+    }
+
+    #[test]
+    fn from_append_object_does_not_send_the_initial_crc() {
+        let request = AppendObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            position: Some(6),
+            init_hash_crc64: Some(1234567890),
+            ..Default::default()
+        };
+
+        // It only seeds the client-side checksum, so nothing carries it.
+        let input = from_append_object(&request).unwrap();
+        assert_eq!(input.headers.get("x-oss-hash-crc64ecma"), None);
+        assert_eq!(
+            input.parameters.get("position").map(String::as_str),
+            Some("6")
+        );
+    }
+
+    #[test]
+    fn to_append_object_reads_headers() {
+        let output = output_with_headers([
+            ("x-oss-version-id", "version-1"),
+            ("x-oss-hash-crc64ecma", "14741617095266562575"),
+            ("x-oss-next-append-position", "1024"),
+            ("x-oss-server-side-encryption", "KMS"),
+            ("x-oss-server-side-data-encryption", "SM4"),
+            ("x-oss-server-side-encryption-key-id", "key-id"),
+        ]);
+
+        let result = to_append_object(output).unwrap();
+        assert_eq!(result.status(), 200);
+        assert_eq!(result.version_id(), "version-1");
+        assert_eq!(result.hash_crc64(), "14741617095266562575");
+        assert_eq!(result.hash_crc64_as_u64(), 14741617095266562575);
+        assert_eq!(result.next_position(), 1024);
+        assert_eq!(result.server_side_encryption(), "KMS");
+        assert_eq!(result.server_side_data_encryption(), "SM4");
+        assert_eq!(result.sse_kms_key_id(), "key-id");
+    }
+
+    #[test]
+    fn to_append_object_defaults_when_headers_are_absent() {
+        let result = to_append_object(OperationOutput::default()).unwrap();
+        assert_eq!(result.next_position(), -1);
+        assert_eq!(result.version_id(), "");
+        assert_eq!(result.hash_crc64(), "");
+        assert_eq!(result.hash_crc64_as_u64(), 0);
+    }
+
+    #[test]
+    fn to_append_object_crc_of_a_non_numeric_header() {
+        let output = output_with_headers([("x-oss-hash-crc64ecma", "not-a-number")]);
+        let result = to_append_object(output).unwrap();
+        assert_eq!(result.hash_crc64(), "not-a-number");
+        assert_eq!(result.hash_crc64_as_u64(), 0);
+    }
+
     // ===== seal_append_object =====
+
+    #[test]
+    fn from_seal_append_object_maps_fields() {
+        let request = SealAppendObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            position: Some(1024),
+            ..Default::default()
+        };
+
+        let input = from_seal_append_object(&request).unwrap();
+        assert_eq!(input.op_name, "SealAppendObject");
+        assert_eq!(input.method, http::Method::POST);
+        assert_eq!(input.bucket.as_deref(), Some("bucket"));
+        assert_eq!(input.key.as_deref(), Some("key"));
+        assert_eq!(input.parameters.get("seal").map(String::as_str), Some(""));
+        assert_eq!(
+            input.parameters.get("position").map(String::as_str),
+            Some("1024")
+        );
+        assert_eq!(input.headers.get("Content-Type"), Some("application/xml"));
+        assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
+        assert!(input.body.is_none());
+    }
+
+    #[test]
+    fn from_seal_append_object_requires_position() {
+        let request = SealAppendObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            ..Default::default()
+        };
+        let err = from_seal_append_object(&request).unwrap_err();
+        assert!(err.to_string().contains("position"));
+    }
+
+    #[test]
+    fn to_seal_append_object_reads_headers() {
+        let output = output_with_headers([("x-oss-sealed-time", "sealed")]);
+        let result = to_seal_append_object(output).unwrap();
+        assert_eq!(result.status(), 200);
+        assert_eq!(result.sealed_time(), "sealed");
+    }
+
+    #[test]
+    fn to_seal_append_object_defaults_when_header_is_absent() {
+        let result = to_seal_append_object(OperationOutput::default()).unwrap();
+        assert_eq!(result.sealed_time(), "");
+    }
 
     // ===== restore_object =====
 

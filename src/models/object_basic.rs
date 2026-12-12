@@ -1466,3 +1466,286 @@ impl GetObjectMetaResult {
         self.headers.get("x-oss-version-id").unwrap_or("")
     }
 }
+
+// ===== append_object =====
+
+/// Request for [`Client::append_object`](crate::client::Client::append_object).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
+pub struct AppendObjectRequest {
+    /// The name of the bucket.
+    pub bucket: Option<String>,
+    /// The name of the object.
+    pub key: Option<String>,
+    /// The position from which the AppendObject operation starts.
+    /// Each time an AppendObject operation succeeds, the x-oss-next-append-position
+    /// header is included in the response to specify the position from which the
+    /// next AppendObject operation starts. The value of position in the first
+    /// AppendObject operation performed on an object must be 0.
+    pub position: Option<i64>,
+    /// Object data.
+    pub body: Option<Arc<dyn ByteContent>>,
+    /// Reports the byte-level progress of the upload. Not sent to the service.
+    pub progress: Option<ProgressCallback>,
+    /// The initial CRC64 value used to check the upload, not sent to the service.
+    /// Pass 0 for the first append, and the CRC64 of the previous
+    /// [`AppendObjectResult`] for a subsequent one.
+    /// When it is set and the upload CRC64 check is enabled, the client compares
+    /// the CRC64 it computed with the one the server states.
+    pub init_hash_crc64: Option<u64>,
+    /// The caching behavior of the web page when the object is downloaded.
+    pub cache_control: Option<String>,
+    /// The method that is used to access the object.
+    pub content_disposition: Option<String>,
+    /// The method that is used to encode the object.
+    pub content_encoding: Option<String>,
+    /// The size of the data in the HTTP message body. Unit: bytes.
+    pub content_length: Option<u64>,
+    /// The MD5 hash of the object that you want to upload.
+    pub content_md5: Option<String>,
+    /// A standard MIME type describing the format of the contents.
+    pub content_type: Option<String>,
+    /// The expiration time of the cache in UTC.
+    pub expires: Option<String>,
+    /// Specifies whether the AppendObject operation overwrites an existing object
+    /// that has the same name. Valid values: true and false.
+    pub forbid_overwrite: Option<String>,
+    /// The encryption method on the server side when an object is created.
+    /// Valid values: AES256, KMS, SM4.
+    pub server_side_encryption: Option<String>,
+    /// The server-side data encryption algorithm. Valid value: SM4.
+    /// If this option is not specified, the object uses AES256 encryption.
+    /// This header is valid only when the x-oss-server-side-encryption
+    /// header is set to KMS.
+    pub server_side_data_encryption: Option<String>,
+    /// The ID of the customer master key (CMK) that is managed by Key
+    /// Management Service (KMS).
+    /// This header is valid only when the x-oss-server-side-encryption
+    /// header is set to KMS.
+    pub server_side_encryption_key_id: Option<String>,
+    /// The access control list (ACL) of the object.
+    pub object_acl: Option<String>,
+    /// The storage class of the object.
+    pub storage_class: Option<String>,
+    /// The tags that are specified for the object using a key-value pair.
+    /// You can specify multiple tags for an object. Example: TagA=A&TagB=B.
+    pub tagging: Option<String>,
+    /// Specify the speed limit value. The speed limit value ranges from 245760
+    /// to 838860800, with a unit of bit/s.
+    pub traffic_limit: Option<u64>,
+    /// User-defined metadata, serialized as `x-oss-meta-*` request headers.
+    pub metadata: HashMap<String, String>,
+    /// Common extension bag (custom headers / query parameters).
+    pub common: RequestCommon,
+}
+
+impl AppendObjectRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The result for the AppendObject operation.
+#[derive(Debug, Default)]
+pub struct AppendObjectResult {
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
+
+impl AppendObjectResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// Version of the object.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn version_id(&self) -> &str {
+        self.headers.get("x-oss-version-id").unwrap_or("")
+    }
+
+    /// The 64-bit CRC value of the object.
+    /// This value is calculated based on the ECMA-182 standard.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn hash_crc64(&self) -> &str {
+        self.headers.get("x-oss-hash-crc64ecma").unwrap_or("")
+    }
+
+    /// The 64-bit CRC value of the object as a number, which is what the next
+    /// append needs as its initial CRC64.
+    ///
+    /// Returns 0 when the server did not return the header, or returned a value
+    /// that is not a number.
+    #[inline]
+    pub fn hash_crc64_as_u64(&self) -> u64 {
+        self.hash_crc64().parse().unwrap_or(0)
+    }
+
+    /// The position that must be provided in the next request, which is the
+    /// current length of the object.
+    ///
+    /// Returns -1 when the server did not return this value.
+    #[inline]
+    pub fn next_position(&self) -> i64 {
+        self.headers.as_i64_or("x-oss-next-append-position", -1)
+    }
+
+    /// The encryption method on the server side when an object is created.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn server_side_encryption(&self) -> &str {
+        self.headers
+            .get("x-oss-server-side-encryption")
+            .unwrap_or("")
+    }
+
+    /// The server-side data encryption algorithm.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn server_side_data_encryption(&self) -> &str {
+        self.headers
+            .get("x-oss-server-side-data-encryption")
+            .unwrap_or("")
+    }
+
+    /// The ID of the customer master key (CMK) that is managed by KMS.
+    ///
+    /// Returns "" when the server did not return this value.
+    #[inline]
+    pub fn sse_kms_key_id(&self) -> &str {
+        self.headers
+            .get("x-oss-server-side-encryption-key-id")
+            .unwrap_or("")
+    }
+}
+
+// ===== seal_append_object =====
+
+/// Request for [`Client::seal_append_object`](crate::client::Client::seal_append_object).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
+pub struct SealAppendObjectRequest {
+    /// The name of the bucket.
+    pub bucket: Option<String>,
+    /// The name of the appendable object.
+    pub key: Option<String>,
+    /// Used to specify the expected length of the file when the user wants to
+    /// seal it.
+    pub position: Option<i64>,
+    /// Common extension bag (custom headers / query parameters).
+    pub common: RequestCommon,
+}
+
+impl SealAppendObjectRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The result for the SealAppendObject operation.
+#[derive(Debug, Default)]
+pub struct SealAppendObjectResult {
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+}
+
+impl SealAppendObjectResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The time when the object was sealed, in UTC.
+    ///
+    /// Returns "" when the server did not return this value.
+    ///
+    /// Read it as a timestamp with [`Headers::as_http_date`].
+    #[inline]
+    pub fn sealed_time(&self) -> &str {
+        self.headers.get("x-oss-sealed-time").unwrap_or("")
+    }
+}

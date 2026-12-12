@@ -3,11 +3,13 @@
 use std::future::Future;
 
 use crate::OperationOptions;
+use crate::check_crc64;
 use crate::models::{
-    CopyObjectRequest, CopyObjectResult, DeleteMultipleObjectsRequest, DeleteMultipleObjectsResult,
-    DeleteObjectRequest, DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult,
-    GetObjectRequest, GetObjectResult, HeadObjectRequest, HeadObjectResult, PutObjectRequest,
-    PutObjectResult,
+    AppendObjectRequest, AppendObjectResult, CopyObjectRequest, CopyObjectResult,
+    DeleteMultipleObjectsRequest, DeleteMultipleObjectsResult, DeleteObjectRequest,
+    DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult, GetObjectRequest,
+    GetObjectResult, HeadObjectRequest, HeadObjectResult, PutObjectRequest, PutObjectResult,
+    SealAppendObjectRequest, SealAppendObjectResult,
 };
 use crate::transform;
 
@@ -825,5 +827,271 @@ impl super::Client {
         let input = transform::from_get_object_meta(request)?;
         let output = self.inner.invoke_operation(input, options).await?;
         transform::to_get_object_meta(output)
+    }
+}
+
+impl super::Client {
+    /// Appends content to the end of an appendable object, creating the object
+    /// when the position is 0.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::append_object_with_options`] to override them
+    /// for a single request.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `AppendObjectRequest` naming the object, the position to
+    ///   write at, and the content to append.
+    ///
+    /// # Returns
+    ///
+    /// Returns a `Result` containing the `AppendObjectResult`, whose
+    /// `next_position()` is where the following append continues and whose
+    /// `hash_crc64_as_u64()` seeds the CRC64 check of the following append, or an
+    /// error if the append fails.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::AppendObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::RequestBody;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let bucket = Some("my-bucket".to_string());
+    /// let key = Some("my-appendable-object".to_string());
+    ///
+    /// // The first append writes at 0 and starts the CRC64 from nothing.
+    /// let request = AppendObjectRequest {
+    ///     bucket: bucket.clone(),
+    ///     key: key.clone(),
+    ///     position: Some(0),
+    ///     body: Some(RequestBody::from_string("Content of the first part")),
+    ///     init_hash_crc64: Some(0),
+    ///     ..Default::default()
+    /// };
+    /// let first = client.append_object(&request).await.unwrap();
+    ///
+    /// // A following append continues where the previous one stopped, and
+    /// // continues the CRC64 the previous one reported.
+    /// let request = AppendObjectRequest {
+    ///     bucket,
+    ///     key,
+    ///     position: Some(first.next_position()),
+    ///     body: Some(RequestBody::from_string("Content of the second part")),
+    ///     init_hash_crc64: Some(first.hash_crc64_as_u64()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// match client.append_object(&request).await {
+    ///     Ok(result) => {
+    ///         println!("Appended up to position: {:?}", result.next_position());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Failed to append object: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub fn append_object<'a>(
+        &'a self,
+        request: &'a AppendObjectRequest,
+    ) -> impl Future<Output = Result<AppendObjectResult, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + 'a {
+        self.append_object_with_options(request, OperationOptions::default())
+    }
+
+    /// Appends content to the end of an appendable object, overriding the
+    /// per-operation options.
+    ///
+    /// Behaves exactly like [`Self::append_object`], except that the fields set in
+    /// `options` take precedence over the client configuration for this single
+    /// request. Unset fields fall back to the client configuration.
+    ///
+    /// When `request.init_hash_crc64` is set and the upload CRC64 check is
+    /// enabled, the client compares the CRC64 of the whole object it computed
+    /// with the one the server states. A mismatch fails the call without
+    /// retrying it, since a retry would append the content a second time.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `AppendObjectRequest` naming the object, the position to
+    ///   write at, and the content to append.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::AppendObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::RequestBody;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = AppendObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-appendable-object".to_string()),
+    ///     position: Some(0),
+    ///     body: Some(RequestBody::from_string("Content of the first part")),
+    ///     init_hash_crc64: Some(0),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.append_object_with_options(&request, options).await {
+    ///     Ok(result) => {
+    ///         println!("Appended up to position: {:?}", result.next_position());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Failed to append object: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn append_object_with_options(
+        &self,
+        request: &AppendObjectRequest,
+        options: OperationOptions,
+    ) -> Result<AppendObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+        let mut input = transform::from_append_object(request)?;
+        self.inner.detect_mime_type(&mut input);
+        let observer = self.inner.observe_append_upload(
+            &mut input,
+            request.progress.clone(),
+            request.init_hash_crc64,
+        );
+        let output = self.inner.invoke_operation(input, options).await?;
+        let result = transform::to_append_object(output)?;
+
+        // The server states the CRC64 of the whole object, which is why the
+        // observer started from the value the previous append reported. The
+        // comparison happens here rather than as a response handler, so a
+        // mismatch is reported once the append is done instead of re-appending.
+        if let Some(observer) = observer {
+            check_crc64(observer.crc(), result.hash_crc64())?;
+        }
+
+        Ok(result)
+    }
+}
+
+impl super::Client {
+    /// Seals an appendable object, which stops further appends to it.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::seal_append_object_with_options`] to override
+    /// them for a single request.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `SealAppendObjectRequest` naming the object and stating
+    ///   the length the object has to have.
+    ///
+    /// # Returns
+    ///
+    /// Returns a `Result` containing the `SealAppendObjectResult`, whose
+    /// `sealed_time()` reports when the object was sealed first, or an error if
+    /// the operation fails. A position that differs from the current length of
+    /// the object fails with `PositionNotEqualToLength`.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::SealAppendObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = SealAppendObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-appendable-object".to_string()),
+    ///     position: Some(22),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// match client.seal_append_object(&request).await {
+    ///     Ok(result) => {
+    ///         println!("Object sealed at: {:?}", result.sealed_time());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Failed to seal object: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub fn seal_append_object<'a>(
+        &'a self,
+        request: &'a SealAppendObjectRequest,
+    ) -> impl Future<
+        Output = Result<SealAppendObjectResult, Box<dyn std::error::Error + Send + Sync>>,
+    > + Send
+    + 'a {
+        self.seal_append_object_with_options(request, OperationOptions::default())
+    }
+
+    /// Seals an appendable object, overriding the per-operation options.
+    ///
+    /// Behaves exactly like [`Self::seal_append_object`], except that the fields
+    /// set in `options` take precedence over the client configuration for this
+    /// single request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `SealAppendObjectRequest` naming the object and stating
+    ///   the length the object has to have.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::SealAppendObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = SealAppendObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-appendable-object".to_string()),
+    ///     position: Some(22),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.seal_append_object_with_options(&request, options).await {
+    ///     Ok(result) => {
+    ///         println!("Object sealed at: {:?}", result.sealed_time());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Failed to seal object: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn seal_append_object_with_options(
+        &self,
+        request: &SealAppendObjectRequest,
+        options: OperationOptions,
+    ) -> Result<SealAppendObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+        let input = transform::from_seal_append_object(request)?;
+        let output = self.inner.invoke_operation(input, options).await?;
+        transform::to_seal_append_object(output)
     }
 }

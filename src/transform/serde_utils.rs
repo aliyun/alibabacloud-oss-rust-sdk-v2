@@ -72,6 +72,19 @@ pub(crate) fn require_positive(
     }
 }
 
+/// Requires an integer-valued property to be present and not negative. Zero is
+/// allowed, which is what the first append of an object asks for.
+pub(crate) fn require_non_negative(
+    field: &str,
+    value: Option<i64>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    match value {
+        Some(v) if v >= 0 => Ok(()),
+        Some(_) => Err(new_err_param_invalid(field)),
+        None => Err(new_err_param_required(field)),
+    }
+}
+
 /// Builds the `x-oss-copy-source` header value from the split source fields:
 /// `/<source_bucket or bucket>/<url-encoded source_key>[?versionId=<id>]`. The
 /// source key is URL-encoded including `/`.

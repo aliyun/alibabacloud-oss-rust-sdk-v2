@@ -51,6 +51,10 @@ Conventions:
   credentials.
 - Some test accounts forbid public bucket/object ACLs; ACL tests accept either
   success or `403 AccessDenied`.
+- Sealing an appendable object is likewise refused on some accounts with
+  `400 OperationNotSupported`; the seal test then asserts only the refusal, and
+  the signing of the `seal` parameter still gets covered because the service
+  checks the signature first.
 
 | Module | Covers |
 |--------|--------|
@@ -61,6 +65,7 @@ Conventions:
 | `object_basic` | PutObject (text/bytes/empty/stream/headers), GetObject (full/range/streaming), HeadObject, DeleteObject, DeleteMultipleObjects |
 | `object_acl` | PutObjectAcl, GetObjectAcl |
 | `object_meta` | GetObjectMeta, HeadObject metadata |
+| `object_append` | AppendObject (chained position/CRC64, stale position, detected Content-Type, V1 signature), SealAppendObject (sealed time, stale position) |
 | `object_copy` | CopyObject: basic, metadata REPLACE, forbid-overwrite, missing source |
 | `object_multipart` | Initiate/UploadPart/UploadPartCopy/ListParts/Complete/Abort/ListMultipartUploads |
 | `service_basic` | ListBuckets |

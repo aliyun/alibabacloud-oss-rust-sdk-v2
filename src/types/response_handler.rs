@@ -113,20 +113,36 @@ pub(crate) fn add_response_handler(input: &mut crate::OperationInput, handler: R
         .set(OPM_RESPONSE_HANDLER, Arc::new(handlers));
 }
 
+/// Compares the CRC64 computed from the bytes sent with the one the service
+/// states in `x-oss-hash-crc64ecma`. A value of none is accepted, since an
+/// unsigned response cannot be checked.
+///
+/// Shared by the upload handlers, which fail the attempt inside the retry loop,
+/// and by [`crate::Client::append_object_with_options`], which compares after the
+/// result is built so a mismatch never appends twice.
+pub(crate) fn check_crc64(
+    client: u64,
+    server: &str,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    if server.is_empty() {
+        return Ok(());
+    }
+    let client = client.to_string();
+    if client == server {
+        return Ok(());
+    }
+    let message = format!("crc is inconsistent, client {client}, server {server}");
+    Err(crate::ClientError::new("CRCInconsistent", &message).into())
+}
+
 /// Fails the operation when the response states a `x-oss-hash-crc64ecma` that
 /// the bytes sent do not add up to. A response that states none is accepted.
 pub(crate) fn crc64_response_checker(observer: Arc<crate::Crc64Observer>) -> ResponseHandler {
     sync_response_handler(move |response| {
-        let server = response.header("x-oss-hash-crc64ecma").unwrap_or("");
-        if server.is_empty() {
-            return Ok(());
-        }
-        let client = observer.crc().to_string();
-        if client == server {
-            return Ok(());
-        }
-        let message = format!("crc is inconsistent, client {client}, server {server}");
-        Err(crate::ClientError::new("CRCInconsistent", &message).into())
+        check_crc64(
+            observer.crc(),
+            response.header("x-oss-hash-crc64ecma").unwrap_or(""),
+        )
     })
 }
 

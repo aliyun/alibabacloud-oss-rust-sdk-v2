@@ -2,10 +2,13 @@
 
 use std::sync::{Arc, Mutex};
 
+use alibabacloud_oss_sdk_rust_v2::RequestBody;
 use alibabacloud_oss_sdk_rust_v2::client::{Client, PresignOptions};
 use alibabacloud_oss_sdk_rust_v2::config::Config;
 use alibabacloud_oss_sdk_rust_v2::credential::StaticCredentialsProvider;
-use alibabacloud_oss_sdk_rust_v2::models::{InitiateMultipartUploadRequest, PutObjectRequest};
+use alibabacloud_oss_sdk_rust_v2::models::{
+    AppendObjectRequest, InitiateMultipartUploadRequest, PutObjectRequest, SealAppendObjectRequest,
+};
 use alibabacloud_oss_sdk_rust_v2::transport::{
     HttpTransport, RequestMessage, RequestOptions, ResponseBody, ResponseMessage,
 };
@@ -70,6 +73,16 @@ fn put_request(key: &str) -> PutObjectRequest {
     PutObjectRequest {
         bucket: Some("bucket".to_string()),
         key: Some(key.to_string()),
+        ..Default::default()
+    }
+}
+
+fn append_request(key: &str) -> AppendObjectRequest {
+    AppendObjectRequest {
+        bucket: Some("bucket".to_string()),
+        key: Some(key.to_string()),
+        position: Some(0),
+        body: Some(RequestBody::from_bytes(Bytes::from_static(b"data"))),
         ..Default::default()
     }
 }
@@ -186,5 +199,77 @@ async fn presign_never_adds_a_content_type() {
     assert_eq!(
         result.signed_headers.get("content-type"),
         Some("application/json")
+    );
+}
+
+#[tokio::test]
+async fn append_object_detects_the_content_type_from_its_key() {
+    let transport = Arc::new(RecordingTransport::new());
+    let client = client_with(transport.clone());
+
+    client
+        .append_object(&append_request("dir/notes.txt"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        transport.sent_content_types(),
+        vec![Some("text/plain".to_string())]
+    );
+}
+
+#[tokio::test]
+async fn append_object_keeps_an_explicit_content_type() {
+    let transport = Arc::new(RecordingTransport::new());
+    let client = client_with(transport.clone());
+
+    let request = AppendObjectRequest {
+        content_type: Some("text/csv".to_string()),
+        ..append_request("notes.txt")
+    };
+    client.append_object(&request).await.unwrap();
+
+    assert_eq!(
+        transport.sent_content_types(),
+        vec![Some("text/csv".to_string())]
+    );
+}
+
+#[tokio::test]
+async fn append_object_skips_detection_when_the_feature_is_disabled() {
+    let transport = Arc::new(RecordingTransport::new());
+    let config = Config::default()
+        .with_region("cn-hangzhou")
+        .with_credentials_provider(Arc::new(StaticCredentialsProvider::new("ak", "sk", &[])))
+        .with_disable_auto_detect_mime_type(true)
+        .with_http_transport(transport.clone());
+    let client = Client::new(&config).unwrap();
+
+    client
+        .append_object(&append_request("notes.txt"))
+        .await
+        .unwrap();
+
+    assert_eq!(transport.sent_content_types(), vec![None]);
+}
+
+/// Sealing sends no content to describe, so it states the XML type the operation
+/// is documented with rather than one read from the object name.
+#[tokio::test]
+async fn seal_append_object_states_the_xml_content_type() {
+    let transport = Arc::new(RecordingTransport::new());
+    let client = client_with(transport.clone());
+
+    let request = SealAppendObjectRequest {
+        bucket: Some("bucket".to_string()),
+        key: Some("notes.txt".to_string()),
+        position: Some(4),
+        ..Default::default()
+    };
+    client.seal_append_object(&request).await.unwrap();
+
+    assert_eq!(
+        transport.sent_content_types(),
+        vec![Some("application/xml".to_string())]
     );
 }

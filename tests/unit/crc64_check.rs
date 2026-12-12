@@ -8,7 +8,9 @@ use alibabacloud_oss_sdk_rust_v2::RequestBody;
 use alibabacloud_oss_sdk_rust_v2::client::Client;
 use alibabacloud_oss_sdk_rust_v2::config::Config;
 use alibabacloud_oss_sdk_rust_v2::credential::StaticCredentialsProvider;
-use alibabacloud_oss_sdk_rust_v2::models::{PutObjectRequest, UploadPartRequest};
+use alibabacloud_oss_sdk_rust_v2::models::{
+    AppendObjectRequest, PutObjectRequest, UploadPartRequest,
+};
 use alibabacloud_oss_sdk_rust_v2::transport::{
     HttpTransport, RequestMessage, RequestOptions, ResponseBody, ResponseMessage,
 };
@@ -169,6 +171,17 @@ fn part_request(body: Bytes, progress: Option<ProgressCallback>) -> UploadPartRe
         upload_id: Some("upload-id".to_string()),
         body: Some(RequestBody::from_bytes(body)),
         progress,
+        ..Default::default()
+    }
+}
+
+fn append_request(body: Bytes, init_crc: Option<u64>) -> AppendObjectRequest {
+    AppendObjectRequest {
+        bucket: Some("bucket".to_string()),
+        key: Some("object.bin".to_string()),
+        position: Some(0),
+        body: Some(RequestBody::from_bytes(body)),
+        init_hash_crc64: init_crc,
         ..Default::default()
     }
 }
@@ -394,4 +407,161 @@ async fn a_request_without_a_body_is_left_alone() {
     let sent = transport.sent();
     assert_eq!(sent.len(), 1);
     assert!(sent[0].is_empty());
+}
+
+// ===== append_object =====
+
+/// The server states the CRC64 of the whole object, so the check continues from
+/// the value the previous append reported instead of from nothing.
+#[tokio::test]
+async fn append_object_checks_the_crc_of_the_whole_object() {
+    let appended = data(11);
+    let body = data(7);
+    let previous = calc_crc64(0, &appended);
+    let whole = calc_crc64(previous, &body);
+    let transport = Arc::new(EchoTransport::with_crc(&whole.to_string()));
+
+    client_with(transport.clone())
+        .append_object(&append_request(body.clone(), Some(previous)))
+        .await
+        .unwrap();
+
+    assert_eq!(transport.sent(), vec![body.to_vec()]);
+}
+
+/// The same body checked from nothing does not add up to the CRC64 of the whole
+/// object, which is what a lost starting value would look like.
+#[tokio::test]
+async fn append_object_reports_a_crc_that_ignored_the_starting_value() {
+    let appended = data(11);
+    let body = data(7);
+    let previous = calc_crc64(0, &appended);
+    let transport = Arc::new(EchoTransport::with_crc(&calc_crc64(0, &body).to_string()));
+
+    let err = failure(
+        client_with(transport)
+            .append_object(&append_request(body.clone(), Some(previous)))
+            .await,
+    );
+    assert!(
+        err.contains(&format!(
+            "crc is inconsistent, client {}, server {}",
+            calc_crc64(previous, &body),
+            calc_crc64(0, &body)
+        )),
+        "{err}"
+    );
+}
+
+/// A mismatch is reported once the append is done, and never retried: sending the
+/// body again would append it a second time.
+#[tokio::test]
+async fn append_object_reports_a_mismatched_crc_without_retrying() {
+    let body = data(CHUNK + 3);
+    let transport = Arc::new(EchoTransport::with_crc("1"));
+    let client = client_with(transport.clone());
+
+    let err = match client
+        .append_object(&append_request(body.clone(), Some(0)))
+        .await
+    {
+        Ok(_) => panic!("expected the append to fail"),
+        Err(err) => err,
+    };
+
+    assert_eq!(transport.sent().len(), 1);
+    let error = err.downcast_ref::<ClientError>().unwrap();
+    assert_eq!(error.code(), "CRCInconsistent");
+    assert!(
+        error.message().starts_with(&format!(
+            "crc is inconsistent, client {}, ",
+            calc_crc64(0, &body)
+        )),
+        "{}",
+        error.message()
+    );
+}
+
+/// A service that states no CRC64 leaves the append accepted, as with a put.
+#[tokio::test]
+async fn append_object_accepts_a_response_that_states_no_crc() {
+    let client = client_with(Arc::new(EchoTransport::without_crc()));
+
+    client
+        .append_object(&append_request(data(10), Some(0)))
+        .await
+        .unwrap();
+}
+
+/// Without a starting value there is nothing to continue from, so the CRC64 of
+/// the object is not checked and the result states what the server reported.
+#[tokio::test]
+async fn append_object_is_not_checked_without_a_starting_crc() {
+    let transport = Arc::new(EchoTransport::with_crc("1"));
+    let client = client_with(transport.clone());
+    let request = append_request(data(10), None);
+
+    let result = client.append_object(&request).await.unwrap();
+
+    assert_eq!(transport.sent().len(), 1);
+    assert_eq!(result.hash_crc64(), "1");
+}
+
+#[tokio::test]
+async fn append_object_is_not_checked_when_the_feature_is_disabled() {
+    let transport = Arc::new(EchoTransport::with_crc("1"));
+    let client = client_without_the_feature(transport.clone());
+
+    client
+        .append_object(&append_request(data(10), Some(0)))
+        .await
+        .unwrap();
+
+    assert_eq!(transport.sent().len(), 1);
+}
+
+/// An append that the service rejects is retried as usual; only the CRC64
+/// comparison stays out of the retry loop.
+#[tokio::test]
+async fn append_object_retries_a_service_failure() {
+    let body = data(10);
+    let transport = Arc::new(EchoTransport::failing_first(
+        StatusCode::INTERNAL_SERVER_ERROR,
+    ));
+
+    client_with(transport.clone())
+        .append_object(&append_request(body.clone(), Some(0)))
+        .await
+        .unwrap();
+
+    assert_eq!(transport.sent(), vec![body.to_vec(), body.to_vec()]);
+}
+
+#[tokio::test]
+async fn append_object_reports_the_progress_of_the_body() {
+    let seen: Arc<Mutex<Vec<(u64, u64, i64)>>> = Arc::new(Mutex::new(Vec::new()));
+    let body = data(2 * CHUNK + 5);
+    let request = AppendObjectRequest {
+        progress: Some(Arc::new({
+            let seen = seen.clone();
+            move |increment, transferred, total| {
+                seen.lock().unwrap().push((increment, transferred, total));
+            }
+        })),
+        ..append_request(body.clone(), Some(0))
+    };
+
+    client_with(Arc::new(EchoTransport::new()))
+        .append_object(&request)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [
+            (CHUNK as u64, CHUNK as u64, body.len() as i64),
+            (CHUNK as u64, 2 * CHUNK as u64, body.len() as i64),
+            (5, body.len() as u64, body.len() as i64),
+        ]
+    );
 }

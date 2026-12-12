@@ -72,6 +72,7 @@ Conventions:
 | `object_append` | AppendObject (chained position/CRC64, stale position, detected Content-Type, V1 signature), SealAppendObject (sealed time, stale position) |
 | `object_copy` | CopyObject: basic, metadata REPLACE, forbid-overwrite, missing source |
 | `object_multipart` | Initiate/UploadPart/UploadPartCopy/ListParts/Complete/Abort/ListMultipartUploads |
+| `object_symlink` | PutSymlink (metadata, forbid-overwrite, missing target), GetSymlink (decoded target, missing key) |
 | `service_basic` | ListBuckets |
 | `invoke_operation` | Raw OperationInput/OperationOutput path |
 

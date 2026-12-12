@@ -7,6 +7,7 @@ mod invoke_operation;
 mod object_acl;
 mod object_basic;
 mod object_multipart;
+mod object_symlink;
 mod options;
 mod presign;
 mod service;

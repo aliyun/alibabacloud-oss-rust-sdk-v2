@@ -51,68 +51,19 @@ async fn wait_versioning_state(client: &Client, bucket: &str, expected: &str) {
     panic!("versioning state of {bucket} never became {expected}");
 }
 
-/// Deletes every object version and delete marker, which a versioned bucket
-/// needs before it can be removed.
-async fn purge_versions(client: &Client, bucket: &str) {
-    let mut key_marker = String::new();
-    let mut version_id_marker = String::new();
-    loop {
-        let result = client
-            .list_object_versions(&ListObjectVersionsRequest {
-                bucket: Some(bucket.to_string()),
-                key_marker: (!key_marker.is_empty()).then(|| key_marker.clone()),
-                version_id_marker: (!version_id_marker.is_empty())
-                    .then(|| version_id_marker.clone()),
-                ..Default::default()
-            })
-            .await
-            .expect("list_object_versions failed");
-
-        for version in result.versions() {
-            delete_version(
-                client,
-                bucket,
-                version.key.as_deref(),
-                version.version_id.as_deref(),
-            )
-            .await;
-        }
-        for marker in result.delete_markers() {
-            delete_version(
-                client,
-                bucket,
-                marker.key.as_deref(),
-                marker.version_id.as_deref(),
-            )
-            .await;
-        }
-
-        if !result.is_truncated() {
-            break;
-        }
-        key_marker = result.next_key_marker().to_string();
-        version_id_marker = result.next_version_id_marker().to_string();
-    }
-}
-
-async fn delete_version(
-    client: &Client,
-    bucket: &str,
-    key: Option<&str>,
-    version_id: Option<&str>,
-) {
+/// Deletes one version, addressed by its version id.
+async fn delete_version(client: &Client, bucket: &str, key: &str, version_id: &str) {
     let result = client
         .delete_object(&DeleteObjectRequest {
             bucket: Some(bucket.to_string()),
-            key: Some(key.unwrap_or_default().to_string()),
-            version_id: version_id.map(str::to_string),
+            key: Some(key.to_string()),
+            version_id: Some(version_id.to_string()),
             ..Default::default()
         })
         .await
         .expect("delete_object failed");
-    assert!(result.status() == 204 || result.status() == 200);
+    assert_eq!(result.status(), 204);
 }
-
 #[tokio::test]
 #[serial_test::serial]
 async fn test_put_get_bucket_versioning() {
@@ -223,7 +174,20 @@ async fn test_list_object_versions() {
         0
     );
 
-    purge_versions(&client, &bucket).await;
+    // Naming the version id removes that version for good.
+    delete_version(&client, &bucket, &key, version_ids[0].as_deref().unwrap()).await;
+    let result = client
+        .list_object_versions(&ListObjectVersionsRequest {
+            bucket: Some(bucket.clone()),
+            prefix: Some(key.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect("list_object_versions failed");
+    assert_eq!(result.versions().len(), 1);
+    assert_eq!(result.versions()[0].version_id, version_ids[1]);
+    assert_eq!(result.delete_markers().len(), 1);
+
     delete_bucket(&client, &bucket).await;
 }
 
@@ -298,7 +262,6 @@ async fn test_list_object_versions_pagination_and_delimiter() {
         ]
     );
 
-    purge_versions(&client, &bucket).await;
     delete_bucket(&client, &bucket).await;
 }
 

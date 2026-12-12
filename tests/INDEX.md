@@ -44,7 +44,10 @@ When these variables are absent, each test prints a skip notice and returns.
 Conventions:
 
 - Every test creates its own bucket from `OSS_TEST_BUCKET_PREFIX`, runs against
-  it, and deletes it afterwards.
+  it, and deletes it afterwards. `delete_bucket` purges versions, delete markers
+  and multipart uploads first, since a versioned bucket refuses a plain delete.
+- libtest has no suite-level teardown, so the first `create_bucket` of a run also
+  sweeps the leftover `<prefix>-rust-` buckets from earlier interrupted runs.
 - Tests assert actual response content (status, headers, body, error
   code/message), not just non-empty results.
 - Scenarios cover: normal case, invalid input, resource not exist, invalid
@@ -61,8 +64,7 @@ Conventions:
   than waiting for the restore to finish.
 - Versioning state is not readable the instant `PutBucketVersioning` succeeds, so
   those tests poll `GetBucketVersioning` until the expected state appears before
-  depending on it. A versioned bucket also keeps every version and delete marker,
-  so the tests list and delete them all before removing the bucket.
+  depending on it.
 
 | Module | Covers |
 |--------|--------|

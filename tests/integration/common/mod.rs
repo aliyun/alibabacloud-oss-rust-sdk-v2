@@ -6,6 +6,7 @@
 #![allow(dead_code)]
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use base64::Engine;
@@ -15,7 +16,9 @@ use alibabacloud_oss_sdk_rust_v2::client::Client;
 use alibabacloud_oss_sdk_rust_v2::config::Config;
 use alibabacloud_oss_sdk_rust_v2::credential::StaticCredentialsProvider;
 use alibabacloud_oss_sdk_rust_v2::models::{
-    CreateBucketConfiguration, DeleteBucketRequest, PutBucketRequest,
+    AbortMultipartUploadRequest, CreateBucketConfiguration, Delete, DeleteBucketRequest,
+    DeleteMultipleObjectsRequest, ListBucketsRequest, ListMultipartUploadsRequest,
+    ListObjectVersionsRequest, ObjectIdentifier, PutBucketRequest,
 };
 use alibabacloud_oss_sdk_rust_v2::models::{GetObjectRequest, PutObjectRequest, PutObjectResult};
 use alibabacloud_oss_sdk_rust_v2::{BodyDataReader, RequestBody, ServiceError, SignatureVersion};
@@ -96,8 +99,8 @@ pub fn default_client(cfg: &EnvConfig) -> Client {
     make_client(cfg, &cfg.access_key_id, &cfg.access_key_secret)
 }
 
-/// Builds a globally unique, valid bucket name from the configured prefix.
-pub fn unique_bucket_name(prefix: &str) -> String {
+/// Returns the DNS-safe bucket name prefix this suite owns.
+fn suite_bucket_prefix(prefix: &str) -> String {
     let sanitized: String = prefix
         .to_lowercase()
         .chars()
@@ -111,7 +114,20 @@ pub fn unique_bucket_name(prefix: &str) -> String {
         .collect();
     let sanitized = sanitized.trim_matches('-');
     let keep = sanitized.len().min(40);
-    format!("{}-rust-{}", &sanitized[..keep], millis())
+    format!("{}{}", &sanitized[..keep], SUITE_TAG)
+}
+
+/// Builds a globally unique, valid bucket name from the configured prefix.
+pub fn unique_bucket_name(prefix: &str) -> String {
+    format!("{}{}", suite_bucket_prefix(prefix), millis())
+}
+
+/// Recovers the suite prefix from a bucket name, empty when the tag is missing.
+fn suite_bucket_prefix_from(bucket: &str) -> String {
+    match bucket.split_once(SUITE_TAG) {
+        Some((head, _)) => format!("{}{}", head, SUITE_TAG),
+        None => String::new(),
+    }
 }
 
 pub fn unique_key(base: &str) -> String {
@@ -125,7 +141,26 @@ fn millis() -> u128 {
         .as_millis()
 }
 
+/// Separates this suite's buckets from other data in the account.
+const SUITE_TAG: &str = "-rust-";
+
+/// Guards the one-off sweep for buckets leaked by earlier runs.
+static BUCKETS_SWEPT: AtomicBool = AtomicBool::new(false);
+
+/// The largest key count a DeleteMultipleObjects request accepts.
+const DELETE_BATCH: usize = 1000;
+
+/// Creates the test bucket, sweeping the buckets leaked by earlier runs first.
 pub async fn create_bucket(client: &Client, bucket: &str) {
+    let owned_prefix = suite_bucket_prefix_from(bucket);
+    assert!(
+        owned_prefix.is_empty() || bucket.starts_with(&owned_prefix),
+        "{bucket} does not look like a suite bucket"
+    );
+    if !owned_prefix.is_empty() && !BUCKETS_SWEPT.swap(true, Ordering::AcqRel) {
+        clean_buckets_by_prefix(client, &owned_prefix).await;
+    }
+
     let result = client
         .put_bucket(&PutBucketRequest {
             bucket: Some(bucket.to_string()),
@@ -140,7 +175,11 @@ pub async fn create_bucket(client: &Client, bucket: &str) {
     assert_eq!(result.status(), 200);
 }
 
+/// Deletes `bucket`, first removing whatever it still holds.
 pub async fn delete_bucket(client: &Client, bucket: &str) {
+    purge_bucket(client, bucket)
+        .await
+        .expect("purge_bucket failed");
     let result = client
         .delete_bucket(&DeleteBucketRequest {
             bucket: Some(bucket.to_string()),
@@ -149,6 +188,162 @@ pub async fn delete_bucket(client: &Client, bucket: &str) {
         .await
         .expect("delete_bucket failed");
     assert_eq!(result.status(), 204);
+}
+
+/// Removes everything that keeps a bucket alive.
+pub async fn purge_bucket(client: &Client, bucket: &str) -> Result<(), TestError> {
+    loop {
+        let mut objects = Vec::new();
+        let mut key_marker = String::new();
+        let mut version_id_marker = String::new();
+        loop {
+            let result = client
+                .list_object_versions(&ListObjectVersionsRequest {
+                    bucket: Some(bucket.to_string()),
+                    key_marker: (!key_marker.is_empty()).then(|| key_marker.clone()),
+                    version_id_marker: (!version_id_marker.is_empty())
+                        .then(|| version_id_marker.clone()),
+                    ..Default::default()
+                })
+                .await?;
+            for version in result.versions() {
+                objects.push(ObjectIdentifier {
+                    key: version.key.clone().unwrap_or_default(),
+                    version_id: version.version_id.clone(),
+                });
+            }
+            for marker in result.delete_markers() {
+                objects.push(ObjectIdentifier {
+                    key: marker.key.clone().unwrap_or_default(),
+                    version_id: marker.version_id.clone(),
+                });
+            }
+            if !result.is_truncated() {
+                break;
+            }
+            key_marker = result.next_key_marker().to_string();
+            version_id_marker = result.next_version_id_marker().to_string();
+        }
+
+        let mut found = objects.len();
+        let mut uploads = 0usize;
+        let mut key_marker = String::new();
+        let mut upload_id_marker = String::new();
+        loop {
+            let result = client
+                .list_multipart_uploads(&ListMultipartUploadsRequest {
+                    bucket: Some(bucket.to_string()),
+                    key_marker: (!key_marker.is_empty()).then(|| key_marker.clone()),
+                    upload_id_marker: (!upload_id_marker.is_empty())
+                        .then(|| upload_id_marker.clone()),
+                    ..Default::default()
+                })
+                .await?;
+            for upload in result.uploads() {
+                client
+                    .abort_multipart_upload(&AbortMultipartUploadRequest {
+                        bucket: Some(bucket.to_string()),
+                        key: upload.key.clone(),
+                        upload_id: upload.upload_id.clone(),
+                        ..Default::default()
+                    })
+                    .await?;
+                uploads += 1;
+            }
+            if !result.is_truncated() {
+                break;
+            }
+            key_marker = result.next_key_marker().to_string();
+            upload_id_marker = result.next_upload_marker().to_string();
+        }
+
+        // A delete that names no version id would only write another marker.
+        while !objects.is_empty() {
+            let take = objects.len().min(DELETE_BATCH);
+            let chunk: Vec<ObjectIdentifier> = objects.drain(..take).collect();
+            client
+                .delete_multiple_objects(&DeleteMultipleObjectsRequest {
+                    bucket: Some(bucket.to_string()),
+                    delete: Some(Delete {
+                        objects: chunk,
+                        quiet: Some(true),
+                    }),
+                    ..Default::default()
+                })
+                .await?;
+        }
+
+        found += uploads;
+        if found == 0 {
+            break;
+        }
+    }
+
+    Ok(())
+}
+
+/// Deletes every bucket under `prefix`, logging instead of raising failures.
+async fn clean_buckets_by_prefix(client: &Client, prefix: &str) {
+    assert!(
+        !prefix.is_empty(),
+        "an empty bucket prefix is not sweepable"
+    );
+
+    // Bounded so a bucket that resists deletion cannot loop forever.
+    for _ in 0..3 {
+        match buckets_with_prefix(client, prefix).await {
+            Ok(names) if names.is_empty() => break,
+            Ok(names) => {
+                for name in names {
+                    if let Err(err) = purge_bucket(client, &name).await {
+                        eprintln!("failed to purge the leaked bucket {name}: {err}");
+                        continue;
+                    }
+                    if let Err(err) = client
+                        .delete_bucket(&DeleteBucketRequest {
+                            bucket: Some(name.clone()),
+                            ..Default::default()
+                        })
+                        .await
+                    {
+                        eprintln!("failed to delete the leaked bucket {name}: {err}");
+                    }
+                }
+            }
+            Err(err) => {
+                eprintln!("failed to list the leaked buckets: {err}");
+                break;
+            }
+        }
+    }
+}
+
+/// Returns the names of the buckets under `prefix`.
+async fn buckets_with_prefix(client: &Client, prefix: &str) -> Result<Vec<String>, TestError> {
+    let mut names = Vec::new();
+    let mut marker = String::new();
+    loop {
+        let result = client
+            .list_buckets(&ListBucketsRequest {
+                prefix: Some(prefix.to_string()),
+                marker: (!marker.is_empty()).then(|| marker.clone()),
+                max_keys: Some(1000),
+                ..Default::default()
+            })
+            .await?;
+        names.extend(
+            result
+                .buckets()
+                .iter()
+                .filter(|b| b.name.as_deref().is_some_and(|n| n.starts_with(prefix)))
+                .map(|b| b.name.clone().unwrap_or_default()),
+        );
+        if !result.is_truncated() {
+            break;
+        }
+        marker = result.next_marker().to_string();
+    }
+    Ok(names)
 }
 
 pub fn service_error<'a>(err: &'a (dyn std::error::Error + 'static)) -> &'a ServiceError {

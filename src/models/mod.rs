@@ -9,6 +9,7 @@ mod object_basic;
 mod object_multipart;
 mod object_symlink;
 mod object_tagging;
+mod region;
 mod service;
 
 pub use bucket_acl::*;
@@ -20,4 +21,5 @@ pub use object_basic::*;
 pub use object_multipart::*;
 pub use object_symlink::*;
 pub use object_tagging::*;
+pub use region::*;
 pub use service::*;

@@ -19,4 +19,5 @@ mod object_multipart;
 mod object_symlink;
 mod object_tagging;
 mod presign;
+mod region;
 mod service_basic;

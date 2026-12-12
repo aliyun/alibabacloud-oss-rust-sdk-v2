@@ -65,6 +65,9 @@ Conventions:
 - Versioning state is not readable the instant `PutBucketVersioning` succeeds, so
   those tests poll `GetBucketVersioning` until the expected state appears before
   depending on it.
+- `GetBucketStat` counters lag several minutes behind writes, so that test asserts
+  only the zeros of a freshly created bucket; the whole body is covered by the
+  transform unit tests instead.
 
 | Module | Covers |
 |--------|--------|
@@ -81,6 +84,7 @@ Conventions:
 | `object_multipart` | Initiate/UploadPart/UploadPartCopy/ListParts/Complete/Abort/ListMultipartUploads |
 | `object_symlink` | PutSymlink (metadata, forbid-overwrite, missing target), GetSymlink (decoded target, missing key) |
 | `object_tagging` | PutObjectTagging (replace set, empty value), GetObjectTagging (empty set, missing key), DeleteObjectTagging (untagged object) |
+| `region` | GetBucketLocation (region, missing bucket), GetBucketStat (fresh bucket zeros, missing bucket), DescribeRegions (all regions, region filter) |
 | `service_basic` | ListBuckets |
 | `invoke_operation` | Raw OperationInput/OperationOutput path |
 

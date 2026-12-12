@@ -12,6 +12,7 @@ mod object_symlink;
 mod object_tagging;
 mod options;
 mod presign;
+mod region;
 mod service;
 
 pub use self::options::*;

@@ -13,6 +13,7 @@ my-bucket --key my-object`.
 | Sample | API |
 |--------|-----|
 | [list_buckets.rs](src/bin/list_buckets.rs) | ListBuckets |
+| [describe_regions.rs](src/bin/describe_regions.rs) | DescribeRegions |
 
 ## Bucket
 
@@ -23,6 +24,8 @@ my-bucket --key my-object`.
 | [get_bucket_acl.rs](src/bin/get_bucket_acl.rs) | GetBucketAcl |
 | [put_bucket_acl.rs](src/bin/put_bucket_acl.rs) | PutBucketAcl |
 | [get_bucket_info.rs](src/bin/get_bucket_info.rs) | GetBucketInfo |
+| [get_bucket_location.rs](src/bin/get_bucket_location.rs) | GetBucketLocation |
+| [get_bucket_stat.rs](src/bin/get_bucket_stat.rs) | GetBucketStat |
 | [list_objects.rs](src/bin/list_objects.rs) | ListObjects |
 | [list_objects_v2.rs](src/bin/list_objects_v2.rs) | ListObjectsV2 |
 | [put_bucket_versioning.rs](src/bin/put_bucket_versioning.rs) | PutBucketVersioning |

@@ -20,6 +20,7 @@ mod serde_object_basic;
 mod serde_object_multipart;
 mod serde_object_symlink;
 mod serde_object_tagging;
+mod serde_region;
 mod serde_service;
 mod serde_utils;
 
@@ -31,6 +32,7 @@ pub(crate) use self::serde_object_basic::*;
 pub(crate) use self::serde_object_multipart::*;
 pub(crate) use self::serde_object_symlink::*;
 pub(crate) use self::serde_object_tagging::*;
+pub(crate) use self::serde_region::*;
 pub(crate) use self::serde_service::*;
 pub(crate) use self::serde_utils::*;
 

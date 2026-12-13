@@ -288,6 +288,7 @@ pub(crate) fn from_copy_object(
 ) -> Result<OperationInput, Box<dyn std::error::Error + Send + Sync>> {
     require_non_empty("bucket", &request.bucket)?;
     require_non_empty("key", &request.key)?;
+    require_non_empty("source_key", &request.source_key)?;
     let mut input = OperationInput {
         op_name: "CopyObject".to_string(),
         method: http::Method::PUT,
@@ -343,17 +344,17 @@ pub(crate) fn from_copy_object(
         input.headers.insert("x-oss-tagging-directive", v);
     }
     merge_metadata(&mut input, &request.metadata);
-    // Build x-oss-copy-source from the split source fields, only when a
-    // non-empty source key is present.
-    if let Some(source_key) = request.source_key.as_deref().filter(|s| !s.is_empty()) {
-        let source = encode_copy_source(
-            input.bucket.as_deref().unwrap_or(""),
-            request.source_bucket.as_deref(),
-            source_key,
-            request.source_version_id.as_deref(),
-        );
-        input.headers.insert("x-oss-copy-source", source);
-    }
+    // Build x-oss-copy-source from the split source fields. The source key is
+    // percent-encoded including '/', so a name holding a header-hostile character
+    // still resolves to the object the caller named, and an empty source_bucket
+    // falls back to the destination bucket.
+    let source = encode_copy_source(
+        input.bucket.as_deref().unwrap_or(""),
+        request.source_bucket.as_deref(),
+        request.source_key.as_deref().unwrap_or_default(),
+        request.source_version_id.as_deref(),
+    );
+    input.headers.insert("x-oss-copy-source", source);
     // Always carry Content-MD5; no body → empty-body digest.
     input.headers.insert("Content-MD5", EMPTY_CONTENT_MD5);
 
@@ -1346,15 +1347,79 @@ mod tests {
     // ===== copy_object =====
 
     #[test]
-    fn from_copy_object_without_source_key_has_no_copy_source() {
+    fn from_copy_object_requires_source_key() {
         let request = CopyObjectRequest {
             bucket: Some("bucket".to_string()),
             key: Some("key".to_string()),
             ..Default::default()
         };
+        let err = from_copy_object(&request)
+            .expect_err("source key is required")
+            .to_string();
+        assert!(err.contains("source_key"), "{err}");
+
+        // An empty source key is rejected rather than quietly dropping the header,
+        // which is what the service would answer with a 400.
+        let request = CopyObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            source_key: Some(String::new()),
+            ..Default::default()
+        };
+        let err = from_copy_object(&request)
+            .expect_err("an empty source key is invalid")
+            .to_string();
+        assert!(err.contains("source_key"), "{err}");
+    }
+
+    #[test]
+    fn from_copy_object_source_bucket_falls_back_to_the_destination() {
+        // No source bucket at all: the copy reads from the destination bucket.
+        let request = CopyObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            source_key: Some("source-key".to_string()),
+            ..Default::default()
+        };
         let input = from_copy_object(&request).unwrap();
-        assert_eq!(input.headers.get("x-oss-copy-source"), None);
-        assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
+        assert_eq!(
+            input.headers.get("x-oss-copy-source"),
+            Some("/bucket/source-key")
+        );
+
+        // An empty source bucket is the same case.
+        let request = CopyObjectRequest {
+            source_bucket: Some(String::new()),
+            ..request
+        };
+        let input = from_copy_object(&request).unwrap();
+        assert_eq!(
+            input.headers.get("x-oss-copy-source"),
+            Some("/bucket/source-key")
+        );
+    }
+
+    #[test]
+    fn from_copy_object_encodes_the_source_key() {
+        let request = CopyObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            source_bucket: Some("source-bucket".to_string()),
+            source_key: Some("dir/测试 文件+a#b?c%d%2Ff.txt".to_string()),
+            source_version_id: Some("version-1".to_string()),
+            ..Default::default()
+        };
+
+        let input = from_copy_object(&request).unwrap();
+        // Every byte outside the unreserved set is escaped, so the only bare '?'
+        // left is the one the SDK adds for the version id, and a key carrying a
+        // literal escape survives the service-side decode intact.
+        assert_eq!(
+            input.headers.get("x-oss-copy-source"),
+            Some(
+                "/source-bucket/dir%2F%E6%B5%8B%E8%AF%95%20%E6%96%87%E4%BB%B6%2Ba%23b%3Fc%25d%252Ff.txt?versionId=version-1"
+            )
+        );
     }
 
     #[test]

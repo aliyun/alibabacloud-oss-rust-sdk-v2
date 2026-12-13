@@ -1,7 +1,7 @@
 //! Demonstrates: Copy an existing object as a part of a multipart upload.
 //!
 //! Run: cargo run --bin upload_part_copy -- --region <region> --bucket <bucket> --key <key> \
-//!          --upload-id <id> --source-bucket <sb> --source-key <sk> [--part-number <n>]
+//!          --upload-id <id> --source-key <sk> [--source-bucket <sb>] [--part-number <n>]
 
 use oss_samples_api::common;
 
@@ -11,7 +11,8 @@ use alibabacloud_oss_sdk_rust_v2::models::UploadPartCopyRequest;
 async fn main() {
     let args = common::parse_args();
     let upload_id = common::extra_arg("--upload-id").unwrap_or_default();
-    let source_bucket = common::extra_arg("--source-bucket").unwrap_or_default();
+    // Left out, the destination bucket is also the source bucket.
+    let source_bucket = common::extra_arg("--source-bucket");
     let source_key = common::extra_arg("--source-key").unwrap_or_default();
     let part_number = common::extra_arg("--part-number")
         .and_then(|v| v.parse::<i32>().ok())
@@ -20,11 +21,10 @@ async fn main() {
         || args.bucket.is_empty()
         || args.key.is_empty()
         || upload_id.is_empty()
-        || source_bucket.is_empty()
         || source_key.is_empty()
     {
         common::print_usage_and_exit(
-            " --bucket <b> --key <k> --upload-id <id> --source-bucket <sb> --source-key <sk> [--part-number <n>]",
+            " --bucket <b> --key <k> --upload-id <id> --source-key <sk> [--source-bucket <sb>] [--part-number <n>]",
         );
     }
     let client = common::create_client(&args);
@@ -35,7 +35,7 @@ async fn main() {
             key: Some(args.key.clone()),
             upload_id: Some(upload_id.clone()),
             part_number: Some(part_number),
-            source_bucket: Some(source_bucket.clone()),
+            source_bucket,
             source_key: Some(source_key.clone()),
             ..Default::default()
         })

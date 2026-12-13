@@ -23,8 +23,8 @@ async fn main() {
         .await
     {
         Ok(result) => {
-            // The accessor hands the target back decoded, which is the form the
-            // link was created with.
+            // The service reports the target percent-encoded, and the accessor hands
+            // the header back verbatim.
             println!(
                 "status code: {}, requestId: {}, target: {}, etag: {}",
                 result.status(),

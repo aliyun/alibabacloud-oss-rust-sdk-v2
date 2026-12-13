@@ -12,11 +12,12 @@
 //! GetObject/HeadObject, which never auto-add it. Content-Length is not set
 //! here — the transport resolves it from the body at send time.
 //!
-//! Decoding in `to_*` is driven by the response: a list operation percent-decodes
-//! its key-bearing elements only when the service echoes `EncodingType=url`, so a
-//! caller who turns the encoding off keeps the values it asked for. Opaque tokens
-//! — version ids, upload ids — are never encoded by the service and are never
-//! decoded here.
+//! Decoding in `to_*` is driven by the response: an operation percent-decodes its
+//! key-bearing elements — the list bodies, and the multipart `Key` — only when the
+//! service echoes `EncodingType=url`, so a caller who turns the encoding off keeps
+//! the values it asked for. Header-carried values such as the symlink target are
+//! handed back verbatim. Opaque tokens — version ids, upload ids — are never encoded
+//! by the service and are never decoded here.
 
 mod serde_bucket_acl;
 mod serde_bucket_basic;

@@ -42,7 +42,9 @@ async fn test_put_get_symlink() {
         .await
         .expect("get_symlink failed");
     assert_eq!(get.status(), 200);
-    assert_eq!(get.symlink_target(), target.as_str());
+    // The service returns the target percent-encoded, and the accessor hands the
+    // header back verbatim, so the escaped form is what the caller sees.
+    assert_eq!(get.symlink_target(), target.replace('/', "%2F"));
     assert!(!get.etag().is_empty());
 
     // The link resolves to the target when it is read as an object.

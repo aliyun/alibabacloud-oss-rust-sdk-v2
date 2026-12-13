@@ -2,8 +2,6 @@
 
 use super::RequestCommon;
 use crate::Headers;
-use crate::utils::url_decode;
-use std::borrow::Cow;
 use std::collections::HashMap;
 
 // ===== put_symlink =====
@@ -27,7 +25,8 @@ pub struct PutSymlinkRequest {
     ///
     /// The value is written to the `x-oss-symlink-target` header verbatim, so a
     /// name that carries characters a header cannot hold has to arrive already
-    /// encoded. [`GetSymlinkResult::symlink_target`] hands it back decoded.
+    /// encoded. [`GetSymlinkResult::symlink_target`] hands the header back
+    /// verbatim too, so an encoded name round-trips unchanged.
     pub symlink_target: Option<String>,
     /// Specifies whether the PutSymlink operation overwrites the object that has
     /// the same name as that of the symbolic link you want to create.
@@ -188,17 +187,13 @@ impl GetSymlinkResult {
 
     /// The target object to which the symbolic link points.
     ///
-    /// The service reports the target URL-encoded, so this decodes it back into
-    /// the form the link was created with; [`Self::headers`] still carries the
-    /// raw value.
+    /// The service reports the target in the URL-encoded form the API asks for, and
+    /// the header is handed back verbatim rather than decoded.
     ///
     /// Returns "" when the server did not return this value.
     #[inline]
-    pub fn symlink_target(&self) -> Cow<'_, str> {
-        match self.headers.get("x-oss-symlink-target") {
-            Some(value) => url_decode(value),
-            None => Cow::Borrowed(""),
-        }
+    pub fn symlink_target(&self) -> &str {
+        self.headers.get("x-oss-symlink-target").unwrap_or("")
     }
 
     /// Version of the object.

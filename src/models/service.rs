@@ -27,6 +27,9 @@ pub struct ListBucketsRequest {
     /// Limits the response to keys that begin with the specified prefix.
     pub prefix: Option<String>,
     /// The encoding type of the content in the response. Valid value: url.
+    /// The SDK does not request an encoding by default, and it decodes nothing:
+    /// bucket names are [a-z0-9-], so only a caller-supplied encoding would make
+    /// the echoed `prefix` arrive escaped.
     pub encoding_type: Option<String>,
     /// Common extension bag (custom headers / query parameters).
     pub common: RequestCommon,

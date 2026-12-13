@@ -27,7 +27,7 @@ pub(crate) fn from_initiate_multipart_upload(
         method: http::Method::POST,
         bucket: request.bucket.clone(),
         key: request.key.clone(),
-        parameters: params([("uploads", "")]),
+        parameters: params([("uploads", ""), ("encoding-type", "url")]),
         ..Default::default()
     };
 
@@ -70,6 +70,11 @@ pub(crate) fn from_initiate_multipart_upload(
     if let Some(v) = &request.storage_class {
         input.headers.insert("x-oss-storage-class", v);
     }
+    if let Some(v) = &request.encoding_type {
+        input
+            .parameters
+            .insert("encoding-type".to_string(), v.clone());
+    }
     merge_metadata(&mut input, &request.metadata);
     // Always carry Content-MD5; no body → empty-body digest.
     input.headers.insert("Content-MD5", EMPTY_CONTENT_MD5);
@@ -92,6 +97,11 @@ pub(crate) fn to_initiate_multipart_upload(
     };
 
     fill_common(&mut result.status, &mut result.headers, &mut output);
+
+    // The upload id is an opaque hex string, so the key is the only encoded field.
+    if is_url_encoding(result.encoding_type()) {
+        decode_url_fields(&mut [&mut result.key]);
+    }
 
     Ok(result)
 }
@@ -142,6 +152,7 @@ pub(crate) fn from_upload_part_copy(
 ) -> Result<OperationInput, Box<dyn std::error::Error + Send + Sync>> {
     require_non_empty("bucket", &request.bucket)?;
     require_non_empty("key", &request.key)?;
+    require_non_empty("source_key", &request.source_key)?;
     require_non_empty("upload_id", &request.upload_id)?;
     require_positive("part_number", request.part_number)?;
 
@@ -176,17 +187,17 @@ pub(crate) fn from_upload_part_copy(
             .headers
             .insert("x-oss-copy-source-if-modified-since", v);
     }
-    // Build x-oss-copy-source from the split source fields, only when a
-    // non-empty source key is present.
-    if let Some(source_key) = request.source_key.as_deref().filter(|s| !s.is_empty()) {
-        let source = encode_copy_source(
-            input.bucket.as_deref().unwrap_or(""),
-            request.source_bucket.as_deref(),
-            source_key,
-            request.source_version_id.as_deref(),
-        );
-        input.headers.insert("x-oss-copy-source", source);
-    }
+    // Build x-oss-copy-source from the split source fields. The source key is
+    // percent-encoded including '/', so a name holding a header-hostile character
+    // still resolves to the object the caller named, and an empty source_bucket
+    // falls back to the destination bucket.
+    let source = encode_copy_source(
+        input.bucket.as_deref().unwrap_or(""),
+        request.source_bucket.as_deref(),
+        request.source_key.as_deref().unwrap_or_default(),
+        request.source_version_id.as_deref(),
+    );
+    input.headers.insert("x-oss-copy-source", source);
     if let Some(v) = &request.part_number {
         input
             .parameters
@@ -303,6 +314,7 @@ pub(crate) fn from_complete_multipart_upload(
         method: http::Method::POST,
         bucket: request.bucket.clone(),
         key: request.key.clone(),
+        parameters: params([("encoding-type", "url")]),
         headers: Headers::from_iter([("Content-Type", "application/octet-stream")]),
         ..Default::default()
     };
@@ -369,6 +381,14 @@ pub(crate) fn to_complete_multipart_upload(
     }
 
     fill_common(&mut result.status, &mut result.headers, &mut output);
+
+    // The callback body is JSON and carries no encoding type. Otherwise the key is
+    // the only escaped field, since the location and the etag are already url-safe.
+    if !has_callback && is_url_encoding(result.encoding_type()) {
+        if let Some(xml) = &mut result.xml_body {
+            decode_url_fields(&mut [&mut xml.key]);
+        }
+    }
 
     Ok(result)
 }
@@ -616,6 +636,56 @@ mod tests {
     }
 
     #[test]
+    fn from_initiate_multipart_upload_defaults_encoding_type() {
+        let request = InitiateMultipartUploadRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            ..Default::default()
+        };
+
+        let input = from_initiate_multipart_upload(&request).unwrap();
+        assert_eq!(
+            input.parameters.get("uploads").map(String::as_str),
+            Some("")
+        );
+        assert_eq!(
+            input.parameters.get("encoding-type").map(String::as_str),
+            Some("url")
+        );
+    }
+
+    #[test]
+    fn from_initiate_multipart_upload_typed_overrides_common_and_defaults() {
+        let mut request = InitiateMultipartUploadRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            ..Default::default()
+        };
+        // Common is applied first, so it still wins over the SDK default; the typed
+        // property then wins over both.
+        request.set_parameter("encoding-type", "none");
+
+        let input = from_initiate_multipart_upload(&request).unwrap();
+        assert_eq!(
+            input.parameters.get("encoding-type").map(String::as_str),
+            Some("none")
+        );
+
+        let request = InitiateMultipartUploadRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            encoding_type: Some("url2".to_string()),
+            ..Default::default()
+        };
+
+        let input = from_initiate_multipart_upload(&request).unwrap();
+        assert_eq!(
+            input.parameters.get("encoding-type").map(String::as_str),
+            Some("url2")
+        );
+    }
+
+    #[test]
     fn to_initiate_multipart_upload_parses_xml() {
         let output = output_with_body(
             "<InitiateMultipartUploadResult><Bucket>bucket</Bucket><Key>key</Key><UploadId>upload-1</UploadId></InitiateMultipartUploadResult>",
@@ -631,6 +701,28 @@ mod tests {
         assert!(result.encoding_type.is_none());
         assert_eq!(result.encoding_type(), "");
         assert_eq!(result.status, 200);
+    }
+
+    #[test]
+    fn to_initiate_multipart_upload_decodes_the_key() {
+        let output = output_with_body(
+            "<InitiateMultipartUploadResult><Bucket>bucket</Bucket><Key>a%2Fb</Key><UploadId>upload-1</UploadId><EncodingType>url</EncodingType></InitiateMultipartUploadResult>",
+        );
+
+        let result = to_initiate_multipart_upload(output).unwrap();
+        assert_eq!(result.encoding_type(), "url");
+        assert_eq!(result.key(), "a/b");
+        assert_eq!(result.upload_id(), "upload-1");
+    }
+
+    #[test]
+    fn to_initiate_multipart_upload_keeps_the_wire_form_without_encoding_type() {
+        let output = output_with_body(
+            "<InitiateMultipartUploadResult><Key>a%2Fb</Key><UploadId>upload-1</UploadId></InitiateMultipartUploadResult>",
+        );
+
+        let result = to_initiate_multipart_upload(output).unwrap();
+        assert_eq!(result.key(), "a%2Fb");
     }
 
     // ===== upload_part =====
@@ -780,7 +872,7 @@ mod tests {
     }
 
     #[test]
-    fn from_upload_part_copy_without_source_key_has_no_copy_source() {
+    fn from_upload_part_copy_requires_source_key() {
         let request = UploadPartCopyRequest {
             bucket: Some("bucket".to_string()),
             key: Some("key".to_string()),
@@ -788,9 +880,69 @@ mod tests {
             upload_id: Some("upload-1".to_string()),
             ..Default::default()
         };
+        let err = from_upload_part_copy(&request)
+            .expect_err("source key is required")
+            .to_string();
+        assert!(err.contains("source_key"), "{err}");
+
+        let request = UploadPartCopyRequest {
+            source_key: Some(String::new()),
+            ..request
+        };
+        let err = from_upload_part_copy(&request)
+            .expect_err("an empty source key is invalid")
+            .to_string();
+        assert!(err.contains("source_key"), "{err}");
+    }
+
+    #[test]
+    fn from_upload_part_copy_source_bucket_falls_back_to_the_destination() {
+        let request = UploadPartCopyRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            part_number: Some(1),
+            upload_id: Some("upload-1".to_string()),
+            source_key: Some("source-key".to_string()),
+            ..Default::default()
+        };
         let input = from_upload_part_copy(&request).unwrap();
-        assert_eq!(input.headers.get("x-oss-copy-source"), None);
-        assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
+        assert_eq!(
+            input.headers.get("x-oss-copy-source"),
+            Some("/bucket/source-key")
+        );
+
+        // An empty source bucket is the same case.
+        let request = UploadPartCopyRequest {
+            source_bucket: Some(String::new()),
+            ..request
+        };
+        let input = from_upload_part_copy(&request).unwrap();
+        assert_eq!(
+            input.headers.get("x-oss-copy-source"),
+            Some("/bucket/source-key")
+        );
+    }
+
+    #[test]
+    fn from_upload_part_copy_encodes_the_source_key() {
+        let request = UploadPartCopyRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            part_number: Some(1),
+            upload_id: Some("upload-1".to_string()),
+            source_bucket: Some("source-bucket".to_string()),
+            source_key: Some("dir/测试 文件+a#b?c%d%2Ff.txt".to_string()),
+            source_version_id: Some("version-1".to_string()),
+            ..Default::default()
+        };
+
+        let input = from_upload_part_copy(&request).unwrap();
+        assert_eq!(
+            input.headers.get("x-oss-copy-source"),
+            Some(
+                "/source-bucket/dir%2F%E6%B5%8B%E8%AF%95%20%E6%96%87%E4%BB%B6%2Ba%23b%3Fc%25d%252Ff.txt?versionId=version-1"
+            )
+        );
     }
 
     #[test]
@@ -929,6 +1081,10 @@ mod tests {
             Some("upload-1")
         );
         assert_eq!(
+            input.parameters.get("encoding-type").map(String::as_str),
+            Some("url")
+        );
+        assert_eq!(
             input.headers.get("Content-Type"),
             Some("application/octet-stream")
         );
@@ -950,6 +1106,23 @@ mod tests {
     }
 
     #[test]
+    fn from_complete_multipart_upload_encoding_type_wins_over_the_default() {
+        let request = CompleteMultipartUploadRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            upload_id: Some("upload-1".to_string()),
+            encoding_type: Some("none".to_string()),
+            ..Default::default()
+        };
+
+        let input = from_complete_multipart_upload(&request).unwrap();
+        assert_eq!(
+            input.parameters.get("encoding-type").map(String::as_str),
+            Some("none")
+        );
+    }
+
+    #[test]
     fn to_complete_multipart_upload_parses_xml_and_headers() {
         let mut output = output_with_body(
             "<CompleteMultipartUploadResult><Location>http://bucket.oss.example.com/key</Location><Bucket>bucket</Bucket><Key>key</Key><ETag>\"etag\"</ETag></CompleteMultipartUploadResult>",
@@ -963,6 +1136,29 @@ mod tests {
         assert_eq!(result.etag(), "\"etag\"");
         assert_eq!(result.version_id(), "version-1");
         assert_eq!(result.callback_result(), None);
+    }
+
+    #[test]
+    fn to_complete_multipart_upload_decodes_the_key() {
+        let output = output_with_body(
+            "<CompleteMultipartUploadResult><Bucket>bucket</Bucket><Key>a%2Fb</Key><ETag>\"etag\"</ETag><EncodingType>url</EncodingType></CompleteMultipartUploadResult>",
+        );
+
+        let result = to_complete_multipart_upload(output, false).unwrap();
+        assert_eq!(result.encoding_type(), "url");
+        assert_eq!(result.key(), "a/b");
+        assert_eq!(result.etag(), "\"etag\"");
+    }
+
+    #[test]
+    fn to_complete_multipart_upload_keeps_the_wire_form_without_encoding_type() {
+        let output = output_with_body(
+            "<CompleteMultipartUploadResult><Key>a%2Fb</Key></CompleteMultipartUploadResult>",
+        );
+
+        let result = to_complete_multipart_upload(output, false).unwrap();
+        assert_eq!(result.encoding_type(), "");
+        assert_eq!(result.key(), "a%2Fb");
     }
 
     /// A callback is answered with the callback server's JSON instead of the XML

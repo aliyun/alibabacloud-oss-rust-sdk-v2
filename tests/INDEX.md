@@ -86,10 +86,10 @@ Conventions:
 | `object_acl` | PutObjectAcl, GetObjectAcl |
 | `object_meta` | GetObjectMeta, HeadObject metadata |
 | `object_append` | AppendObject (chained position/CRC64, stale position, detected Content-Type, V1 signature), SealAppendObject (sealed time, stale position) |
-| `object_copy` | CopyObject: basic, metadata REPLACE, forbid-overwrite, missing source |
-| `object_multipart` | Initiate/UploadPart/UploadPartCopy/ListParts/Complete/Abort/ListMultipartUploads |
+| `object_copy` | CopyObject: basic, metadata REPLACE, forbid-overwrite, missing source, required source key, encoded source names |
+| `object_multipart` | Initiate/UploadPart/UploadPartCopy (plain and encoded source)/ListParts/Complete/Abort/ListMultipartUploads |
 | `object_process` | ProcessObject (resize + sys/saveas JSON, unknown instruction, missing key, invalid credentials), AsyncProcessObject (task body or refusal, invalid credentials) |
-| `object_symlink` | PutSymlink (metadata, forbid-overwrite, missing target), GetSymlink (decoded target, missing key) |
+| `object_symlink` | PutSymlink (metadata, forbid-overwrite, missing target), GetSymlink (verbatim encoded target, missing key) |
 | `object_tagging` | PutObjectTagging (replace set, empty value), GetObjectTagging (empty set, missing key), DeleteObjectTagging (untagged object) |
 | `paginator` | ListObjects (marker), ListObjectsV2 (continuation token, stream form), ListObjectVersions (key + version id markers), ListParts (part number), ListMultipartUploads (key + upload id markers), ListBuckets (marker) |
 | `region` | GetBucketLocation (region, missing bucket), GetBucketStat (fresh bucket zeros, missing bucket), DescribeRegions (all regions, region filter) |

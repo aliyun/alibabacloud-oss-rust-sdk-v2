@@ -224,8 +224,9 @@ mod tests {
         ]);
         let result = to_get_symlink(output).unwrap();
         assert_eq!(result.status(), 200);
-        // The service encodes the target, the accessor hands it back decoded.
-        assert_eq!(result.symlink_target(), "dir/target.txt");
+        // The service encodes the target, and the accessor hands the header back
+        // verbatim rather than decoding it.
+        assert_eq!(result.symlink_target(), "dir%2Ftarget.txt");
         assert_eq!(
             result.headers().get("x-oss-symlink-target"),
             Some("dir%2Ftarget.txt")

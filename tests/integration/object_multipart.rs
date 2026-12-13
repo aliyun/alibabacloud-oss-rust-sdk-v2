@@ -213,6 +213,79 @@ async fn test_upload_part_copy() {
     delete_bucket(&client, &bucket).await;
 }
 
+/// UploadPartCopy encodes the source key the same way CopyObject does, so a part can
+/// be copied from a name that carries a slash, a space or a literal escape.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_upload_part_copy_special_char_source() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let source = "test-oss-object/中文 目录/part%2F源+数据.bin";
+    let key = unique_key("mpc-special-dst");
+
+    create_bucket(&client, &bucket).await;
+
+    let content = vec![b'c'; 100 * 1024];
+    client
+        .put_object(&alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(source.to_string()),
+            body: Some(RequestBody::from_bytes(Bytes::from(content.clone()))),
+            ..Default::default()
+        })
+        .await
+        .expect("put_object source failed");
+
+    let upload_id = initiate(&client, &bucket, &key).await;
+
+    let copied = client
+        .upload_part_copy(&UploadPartCopyRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            upload_id: Some(upload_id.clone()),
+            part_number: Some(1),
+            source_bucket: Some(bucket.clone()),
+            source_key: Some(source.to_string()),
+            ..Default::default()
+        })
+        .await
+        .expect("upload_part_copy failed");
+    assert_eq!(copied.status(), 200);
+    let etag = copied.etag().to_string();
+
+    client
+        .complete_multipart_upload(&CompleteMultipartUploadRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            upload_id: Some(upload_id.clone()),
+            complete_multipart_upload: Some(CompleteMultipartUpload {
+                parts: vec![Part {
+                    part_number: Some(1),
+                    etag: Some(etag),
+                    ..Default::default()
+                }],
+            }),
+            ..Default::default()
+        })
+        .await
+        .expect("complete_multipart_upload failed");
+
+    assert_eq!(get_data(&client, &bucket, &key).await, content);
+
+    for k in [source.to_string(), key] {
+        client
+            .delete_object(&DeleteObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(k),
+                ..Default::default()
+            })
+            .await
+            .expect("delete_object failed");
+    }
+    delete_bucket(&client, &bucket).await;
+}
+
 #[tokio::test]
 #[serial_test::serial]
 async fn test_abort_multipart_upload() {

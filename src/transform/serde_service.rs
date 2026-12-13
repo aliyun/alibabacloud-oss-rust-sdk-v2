@@ -1,6 +1,6 @@
 //! Serde for service operations.
 
-use super::{decode_url_fields, fill_common, merge_common, params, take_buffered_body};
+use super::{fill_common, merge_common, take_buffered_body};
 use crate::Headers;
 use crate::models::{ListBucketsRequest, ListBucketsResult, ListBucketsResultXml, ToWire};
 use crate::utils::EMPTY_CONTENT_MD5;
@@ -12,8 +12,6 @@ pub(crate) fn from_list_buckets(
     let mut input = OperationInput {
         op_name: "ListBuckets".to_string(),
         method: http::Method::GET,
-        // Set encoding-type=url by default
-        parameters: params([("encoding-type", "url")]),
         headers: Headers::from_iter([("Content-Type", "application/octet-stream")]),
         ..Default::default()
     };
@@ -63,11 +61,6 @@ pub(crate) fn to_list_buckets(
     };
 
     fill_common(&mut result.status, &mut result.headers, &mut output);
-
-    // The result carries no EncodingType, and the request always asks for url
-    // encoding, so the echo of `prefix` is decoded unconditionally. Bucket names
-    // are [a-z0-9-], so only a caller-supplied prefix can hold an escape.
-    decode_url_fields(&mut [&mut result.prefix]);
 
     Ok(result)
 }
@@ -121,10 +114,8 @@ mod tests {
         let request = ListBucketsRequest::default();
 
         let input = from_list_buckets(&request).unwrap();
-        assert_eq!(
-            input.parameters.get("encoding-type").map(String::as_str),
-            Some("url")
-        );
+        // Bucket names are [a-z0-9-], so the SDK does not ask for an encoding.
+        assert!(!input.parameters.contains_key("encoding-type"));
         assert!(!input.parameters.contains_key("marker"));
         assert!(!input.parameters.contains_key("max-keys"));
         assert_eq!(input.headers.get("x-oss-resource-group-id"), None);
@@ -154,12 +145,9 @@ mod tests {
         request.set_parameter("Encoding-Type", "URL");
 
         let input = from_list_buckets(&request).unwrap();
-        // Query keys are case-sensitive: the SDK default "encoding-type" stays,
-        // and the user's "Encoding-Type" is a separate key.
-        assert_eq!(
-            input.parameters.get("encoding-type").map(String::as_str),
-            Some("url")
-        );
+        // Query keys are case-sensitive: the user's "Encoding-Type" is a separate
+        // key from the typed "encoding-type", which this request leaves unset.
+        assert!(!input.parameters.contains_key("encoding-type"));
         assert_eq!(
             input.parameters.get("Encoding-Type").map(String::as_str),
             Some("URL")
@@ -167,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn to_list_buckets_parses_xml_and_decodes_prefix() {
+    fn to_list_buckets_parses_xml() {
         let output = OperationOutput {
             status: 200,
             body: crate::ResponseBody::Buffered(Bytes::from_static(b"<ListAllMyBucketsResult><Prefix>p%2F</Prefix><Marker>marker</Marker><MaxKeys>100</MaxKeys><IsTruncated>false</IsTruncated><Buckets><Bucket><Name>b1</Name><Location>oss-cn-hangzhou</Location><CreationDate>2024-01-01T00:00:00Z</CreationDate></Bucket></Buckets></ListAllMyBucketsResult>")),
@@ -175,7 +163,8 @@ mod tests {
         };
 
         let result = to_list_buckets(output).unwrap();
-        assert_eq!(result.prefix(), "p/");
+        // Nothing asked for an encoding, so the echo stays exactly as written.
+        assert_eq!(result.prefix(), "p%2F");
         assert_eq!(result.marker(), "marker");
         assert_eq!(result.max_keys(), 100);
         assert!(!result.is_truncated());

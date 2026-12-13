@@ -53,6 +53,9 @@ pub struct InitiateMultipartUploadRequest {
     pub object_acl: Option<String>,
     /// The storage class of the object.
     pub storage_class: Option<String>,
+    /// The encoding type of the object name in the response. Valid value: url.
+    /// The SDK requests url encoding, so the returned key arrives decoded.
+    pub encoding_type: Option<String>,
     /// User-defined metadata, serialized as `x-oss-meta-*` request headers.
     pub metadata: HashMap<String, String>,
     /// Common extension bag (custom headers / query parameters).
@@ -316,11 +319,13 @@ pub struct UploadPartCopyRequest {
     /// Copy condition: only copy if the source object has been modified since this time.
     /// The time must be in GMT. Example: Fri, 13 Nov 2015 14:47:53 GMT.
     pub copy_source_if_modified_since: Option<String>,
-    /// The name of the source bucket. When empty, the destination `bucket` is
-    /// used as the source bucket.
+    /// The name of the source bucket. Required when the source lives in another
+    /// bucket; when it is empty, the destination `bucket` names the source bucket.
     pub source_bucket: Option<String>,
-    /// The name of the source object. Required; URL-encoded into the
-    /// `x-oss-copy-source` header.
+    /// The name of the source object. Required, and missing is rejected before the
+    /// request is sent. The value is percent-encoded into the `x-oss-copy-source`
+    /// header — every byte outside `[A-Za-z0-9-._~]`, '/' included — so a name
+    /// carrying a header-hostile character still resolves to itself.
     pub source_key: Option<String>,
     /// The version ID of the source object. When set, appended to the
     /// `x-oss-copy-source` header as `?versionId=...`.
@@ -729,7 +734,8 @@ pub struct CompleteMultipartUploadRequest {
     pub callback: Option<String>,
     /// Configure custom parameters by using the callback-var parameter.
     pub callback_var: Option<String>,
-    /// The encoding type of the object names in the response.
+    /// The encoding type of the object names in the response. Valid value: url.
+    /// The SDK requests url encoding, so the returned key arrives decoded.
     pub encoding_type: Option<String>,
     /// The upload ID of the multipart upload.
     pub upload_id: Option<String>,

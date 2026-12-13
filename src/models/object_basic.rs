@@ -1008,11 +1008,13 @@ pub struct CopyObjectRequest {
     pub tagging: Option<String>,
     /// Specifies how to handle object tagging during the copy operation.
     pub tagging_directive: Option<String>,
-    /// The name of the source bucket. When empty, the destination `bucket` is
-    /// used as the source bucket.
+    /// The name of the source bucket. Required when the source lives in another
+    /// bucket; when it is empty, the destination `bucket` names the source bucket.
     pub source_bucket: Option<String>,
-    /// The name of the source object. Required; URL-encoded into the
-    /// `x-oss-copy-source` header.
+    /// The name of the source object. Required, and missing is rejected before the
+    /// request is sent. The value is percent-encoded into the `x-oss-copy-source`
+    /// header — every byte outside `[A-Za-z0-9-._~]`, '/' included — so a name
+    /// carrying a header-hostile character still resolves to itself.
     pub source_key: Option<String>,
     /// The version ID of the source object. When set, appended to the
     /// `x-oss-copy-source` header as `?versionId=...`.

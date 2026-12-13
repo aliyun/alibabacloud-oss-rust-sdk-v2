@@ -29,6 +29,7 @@ alibabacloud-oss-rust-sdk-v2 是 OSS 在 Rust 编程语言下的第二版 SDK（
 - **V4 与 V1 签名** -- OSS4-HMAC-SHA256（V4）及旧版 V1 请求签名
 - **多种凭证提供者** -- 环境变量、静态凭证（含 STS Token）、ECS RAM 角色、外部进程、匿名、自定义提供者
 - **灵活的请求体** -- 支持文本、字节、异步流构造
+- **分页器** -- `paginator()` 遍历列举接口的每一页，支持 `has_next()`/`next_page()` 与 `Stream` 两种方式
 - **可配置的传输与 Endpoint** -- 超时、代理、path-style/CNAME、内网/双栈/传输加速 Endpoint
 - **日志** -- 可配置的日志级别与自定义日志输出
 

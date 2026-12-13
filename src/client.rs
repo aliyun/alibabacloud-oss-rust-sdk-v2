@@ -12,11 +12,13 @@ mod object_multipart;
 mod object_symlink;
 mod object_tagging;
 mod options;
+mod paginator;
 mod presign;
 mod region;
 mod service;
 
 pub use self::options::*;
+pub use self::paginator::Paginable;
 pub use self::presign::{PresignOptions, PresignResult, Presignable};
 use crate::config::Config;
 use crate::internal;

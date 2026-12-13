@@ -6,6 +6,7 @@ mod credential_providers;
 mod errors;
 mod logging;
 mod mime_detect;
+mod paginator;
 mod retry;
 mod signer;
 mod upload_callback;

@@ -28,6 +28,7 @@ my-bucket --key my-object`.
 | [get_bucket_stat.rs](src/bin/get_bucket_stat.rs) | GetBucketStat |
 | [list_objects.rs](src/bin/list_objects.rs) | ListObjects |
 | [list_objects_v2.rs](src/bin/list_objects_v2.rs) | ListObjectsV2 |
+| [list_objects_v2_paginator.rs](src/bin/list_objects_v2_paginator.rs) | ListObjectsV2 through its paginator |
 | [put_bucket_versioning.rs](src/bin/put_bucket_versioning.rs) | PutBucketVersioning |
 | [get_bucket_versioning.rs](src/bin/get_bucket_versioning.rs) | GetBucketVersioning |
 | [list_object_versions.rs](src/bin/list_object_versions.rs) | ListObjectVersions |

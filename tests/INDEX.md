@@ -9,7 +9,7 @@ Rust convention.
 
 | Directory | Description |
 |-----------|-------------|
-| [unit/](unit/main.rs) | Offline unit tests: API models, credential providers, errors, logging, retry, signer |
+| [unit/](unit/main.rs) | Offline unit tests: API models, credential providers, errors, logging, paginators, retry, signer |
 | [integration/](integration/main.rs) | Integration tests against a real OSS endpoint, one module per API group |
 
 Each directory is a test target through its `main.rs`, which cargo discovers
@@ -85,6 +85,7 @@ Conventions:
 | `object_multipart` | Initiate/UploadPart/UploadPartCopy/ListParts/Complete/Abort/ListMultipartUploads |
 | `object_symlink` | PutSymlink (metadata, forbid-overwrite, missing target), GetSymlink (decoded target, missing key) |
 | `object_tagging` | PutObjectTagging (replace set, empty value), GetObjectTagging (empty set, missing key), DeleteObjectTagging (untagged object) |
+| `paginator` | ListObjects (marker), ListObjectsV2 (continuation token, stream form), ListObjectVersions (key + version id markers), ListParts (part number), ListMultipartUploads (key + upload id markers), ListBuckets (marker) |
 | `region` | GetBucketLocation (region, missing bucket), GetBucketStat (fresh bucket zeros, missing bucket), DescribeRegions (all regions, region filter) |
 | `service_basic` | ListBuckets |
 | `invoke_operation` | Raw OperationInput/OperationOutput path |

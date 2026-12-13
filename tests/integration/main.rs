@@ -19,6 +19,7 @@ mod object_meta;
 mod object_multipart;
 mod object_symlink;
 mod object_tagging;
+mod paginator;
 mod presign;
 mod region;
 mod service_basic;

@@ -6,6 +6,7 @@ pub mod credential;
 pub(crate) mod internal;
 pub mod log;
 pub mod models;
+pub mod paginator;
 pub mod retry;
 pub mod signer;
 pub(crate) mod transform;

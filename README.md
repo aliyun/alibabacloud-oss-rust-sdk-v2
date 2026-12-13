@@ -29,6 +29,7 @@ alibabacloud-oss-rust-sdk-v2 is the developer preview for the v2 of the OSS SDK 
 - **V4 & V1 Signatures** -- OSS4-HMAC-SHA256 (V4) and legacy V1 request signing
 - **Multiple Credential Providers** -- environment variables, static credentials (incl. STS token), ECS RAM role, external process, anonymous, custom providers
 - **Flexible Request Body** -- construct from text, bytes, or an async stream
+- **Paginators** -- `paginator()` walks every page of a listing, through `has_next()`/`next_page()` or a `Stream`
 - **Configurable Transport & Endpoints** -- timeouts, proxy, path-style/CNAME, internal/dual-stack/accelerate endpoints
 - **Logging** -- configurable log level and custom log printer
 

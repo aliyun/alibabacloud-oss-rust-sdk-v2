@@ -30,6 +30,7 @@ alibabacloud-oss-rust-sdk-v2 is the developer preview for the v2 of the OSS SDK 
 - **Multiple Credential Providers** -- environment variables, static credentials (incl. STS token), ECS RAM role, external process, anonymous, custom providers
 - **Flexible Request Body** -- construct from text, bytes, or an async stream
 - **Paginators** -- `paginator()` walks every page of a listing, through `has_next()`/`next_page()` or a `Stream`
+- **Existence Checks** -- `is_object_exist()` and `is_bucket_exist()` turn one metadata request into a `bool`
 - **Configurable Transport & Endpoints** -- timeouts, proxy, path-style/CNAME, internal/dual-stack/accelerate endpoints
 - **Logging** -- configurable log level and custom log printer
 

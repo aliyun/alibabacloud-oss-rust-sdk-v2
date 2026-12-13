@@ -9,7 +9,7 @@ Rust convention.
 
 | Directory | Description |
 |-----------|-------------|
-| [unit/](unit/main.rs) | Offline unit tests: API models, credential providers, errors, logging, paginators, retry, signer |
+| [unit/](unit/main.rs) | Offline unit tests: API models, credential providers, errors, extension methods, logging, paginators, retry, signer |
 | [integration/](integration/main.rs) | Integration tests against a real OSS endpoint, one module per API group |
 
 Each directory is a test target through its `main.rs`, which cargo discovers
@@ -72,6 +72,7 @@ Conventions:
 | Module | Covers |
 |--------|--------|
 | `client_integration` | Client lifecycle: normal flow, invalid input, missing resources, invalid credentials |
+| `extensions` | IsObjectExist (uploaded, deleted, never written, missing bucket, invalid credentials), IsBucketExist (created, never created, deleted, invalid credentials), both with per-operation options |
 | `bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |
 | `bucket_acl` | PutBucketAcl, GetBucketAcl |
 | `bucket_objects` | ListObjects (prefix, delimiter, marker pagination) and ListObjectsV2: prefix, delimiter, pagination |

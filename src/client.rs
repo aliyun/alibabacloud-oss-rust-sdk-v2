@@ -5,6 +5,7 @@ mod bucket_acl;
 mod bucket_basic;
 mod bucket_referer;
 mod bucket_versioning;
+mod extensions;
 mod invoke_operation;
 mod object_acl;
 mod object_basic;

@@ -70,6 +70,13 @@ my-bucket --key my-object`.
 | [abort_multipart_upload.rs](src/bin/abort_multipart_upload.rs) | AbortMultipartUpload |
 | [list_multipart_uploads.rs](src/bin/list_multipart_uploads.rs) | ListMultipartUploads |
 
+## Extension
+
+| Sample | API |
+|--------|-----|
+| [is_object_exist.rs](src/bin/is_object_exist.rs) | IsObjectExist (built on GetObjectMeta) |
+| [is_bucket_exist.rs](src/bin/is_bucket_exist.rs) | IsBucketExist (built on GetBucketAcl) |
+
 ## Generic
 
 | Sample | API |

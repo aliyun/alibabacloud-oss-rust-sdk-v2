@@ -10,6 +10,7 @@ mod bucket_objects;
 mod bucket_referer;
 mod bucket_versioning;
 mod client_integration;
+mod extensions;
 mod invoke_operation;
 mod object_acl;
 mod object_append;

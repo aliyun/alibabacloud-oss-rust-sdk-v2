@@ -6,11 +6,12 @@ use super::{
 };
 use crate::models::ToWire;
 use crate::models::{
-    AppendObjectRequest, AppendObjectResult, CleanRestoredObjectRequest, CleanRestoredObjectResult,
-    CopyObjectRequest, CopyObjectResult, CopyObjectResultXml, Delete, DeleteMultipleObjectsRequest,
-    DeleteMultipleObjectsResult, DeleteMultipleObjectsResultXml, DeleteObjectRequest,
-    DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult, GetObjectRequest,
-    GetObjectResult, HeadObjectRequest, HeadObjectResult, PutObjectRequest, PutObjectResult,
+    AppendObjectRequest, AppendObjectResult, AsyncProcessObjectRequest, AsyncProcessObjectResult,
+    CleanRestoredObjectRequest, CleanRestoredObjectResult, CopyObjectRequest, CopyObjectResult,
+    CopyObjectResultXml, Delete, DeleteMultipleObjectsRequest, DeleteMultipleObjectsResult,
+    DeleteMultipleObjectsResultXml, DeleteObjectRequest, DeleteObjectResult, GetObjectMetaRequest,
+    GetObjectMetaResult, GetObjectRequest, GetObjectResult, HeadObjectRequest, HeadObjectResult,
+    ProcessObjectRequest, ProcessObjectResult, PutObjectRequest, PutObjectResult,
     RestoreObjectRequest, RestoreObjectResult, SealAppendObjectRequest, SealAppendObjectResult,
 };
 use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5, xml_escape, xml_escape_key};
@@ -712,6 +713,93 @@ pub(crate) fn to_clean_restored_object(
     mut output: OperationOutput,
 ) -> Result<CleanRestoredObjectResult, Box<dyn std::error::Error + Send + Sync>> {
     let mut result = CleanRestoredObjectResult::default();
+    fill_common(&mut result.status, &mut result.headers, &mut output);
+    Ok(result)
+}
+
+pub(crate) fn from_process_object(
+    request: &ProcessObjectRequest,
+) -> Result<OperationInput, Box<dyn std::error::Error + Send + Sync>> {
+    require_non_empty("bucket", &request.bucket)?;
+    require_non_empty("key", &request.key)?;
+    require_non_empty("process", &request.process)?;
+    let mut input = OperationInput {
+        op_name: "ProcessObject".to_string(),
+        method: http::Method::POST,
+        bucket: request.bucket.clone(),
+        key: request.key.clone(),
+        parameters: params([("x-oss-process", "")]),
+        headers: Headers::from_iter([("Content-Type", "application/xml")]),
+        ..Default::default()
+    };
+
+    // Common extension first, then typed properties (typed wins).
+    merge_common(&mut input, &request.common);
+
+    // Encode typed properties onto the wire (once).
+    // The instruction is repeated as a form-style body, and the digest covers that body.
+    if let Some(v) = &request.process {
+        let body = format!("x-oss-process={}", v);
+        input
+            .headers
+            .insert("Content-MD5", calc_content_md5(body.as_bytes()));
+        input.body = Some(RequestBody::from_string(body));
+    }
+
+    Ok(input)
+}
+
+pub(crate) fn to_process_object(
+    mut output: OperationOutput,
+) -> Result<ProcessObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+    let body = String::from_utf8_lossy(&take_buffered_body(&mut output)).into_owned();
+    let mut result = ProcessObjectResult {
+        body,
+        ..Default::default()
+    };
+    fill_common(&mut result.status, &mut result.headers, &mut output);
+    Ok(result)
+}
+
+pub(crate) fn from_async_process_object(
+    request: &AsyncProcessObjectRequest,
+) -> Result<OperationInput, Box<dyn std::error::Error + Send + Sync>> {
+    require_non_empty("bucket", &request.bucket)?;
+    require_non_empty("key", &request.key)?;
+    require_non_empty("process", &request.process)?;
+    let mut input = OperationInput {
+        op_name: "AsyncProcessObject".to_string(),
+        method: http::Method::POST,
+        bucket: request.bucket.clone(),
+        key: request.key.clone(),
+        parameters: params([("x-oss-async-process", "")]),
+        headers: Headers::from_iter([("Content-Type", "application/xml")]),
+        ..Default::default()
+    };
+
+    // Common extension first, then typed properties (typed wins).
+    merge_common(&mut input, &request.common);
+
+    // Encode typed properties onto the wire (once).
+    if let Some(v) = &request.process {
+        let body = format!("x-oss-async-process={}", v);
+        input
+            .headers
+            .insert("Content-MD5", calc_content_md5(body.as_bytes()));
+        input.body = Some(RequestBody::from_string(body));
+    }
+
+    Ok(input)
+}
+
+pub(crate) fn to_async_process_object(
+    mut output: OperationOutput,
+) -> Result<AsyncProcessObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+    let body = String::from_utf8_lossy(&take_buffered_body(&mut output)).into_owned();
+    let mut result = AsyncProcessObjectResult {
+        body,
+        ..Default::default()
+    };
     fill_common(&mut result.status, &mut result.headers, &mut output);
     Ok(result)
 }
@@ -1955,5 +2043,141 @@ mod tests {
         let result = to_clean_restored_object(output).unwrap();
         assert_eq!(result.status(), 200);
         assert_eq!(result.headers().get("x-oss-request-id"), Some("req-1"));
+    }
+
+    // ===== process_object =====
+
+    #[tokio::test]
+    async fn from_process_object_maps_fields() {
+        let request = ProcessObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            process: Some("image/resize,w_100".to_string()),
+            ..Default::default()
+        };
+
+        let input = from_process_object(&request).unwrap();
+        assert_eq!(input.op_name, "ProcessObject");
+        assert_eq!(input.method, http::Method::POST);
+        assert_eq!(input.bucket.as_deref(), Some("bucket"));
+        assert_eq!(input.key.as_deref(), Some("key"));
+        assert_eq!(
+            input.parameters.get("x-oss-process").map(String::as_str),
+            Some("")
+        );
+        assert_eq!(input.headers.get("Content-Type"), Some("application/xml"));
+
+        let expected_body = "x-oss-process=image/resize,w_100";
+        assert_eq!(drain_input_body(&input).await, expected_body.as_bytes());
+        assert_eq!(
+            input.headers.get("Content-MD5"),
+            Some("hGT5ZufNzYaV12SFcAMmfQ==")
+        );
+    }
+
+    #[test]
+    fn from_process_object_requires_bucket_key_and_process() {
+        let err = from_process_object(&ProcessObjectRequest::default())
+            .expect_err("bucket is required")
+            .to_string();
+        assert!(err.contains("bucket"), "{err}");
+
+        let request = ProcessObjectRequest {
+            bucket: Some("bucket".to_string()),
+            ..Default::default()
+        };
+        let err = from_process_object(&request)
+            .expect_err("key is required")
+            .to_string();
+        assert!(err.contains("key"), "{err}");
+
+        let request = ProcessObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            ..Default::default()
+        };
+        let err = from_process_object(&request)
+            .expect_err("process is required")
+            .to_string();
+        assert!(err.contains("process"), "{err}");
+    }
+
+    #[test]
+    fn to_process_object_keeps_the_json_body() {
+        let output = OperationOutput {
+            status: 200,
+            headers: Headers::from_iter([("content-type", "application/json")]),
+            body: crate::ResponseBody::Buffered(Bytes::from(
+                r#"{"bucket":"bucket","object":"key","status":"OK"}"#,
+            )),
+            ..Default::default()
+        };
+
+        let result = to_process_object(output).unwrap();
+        assert_eq!(result.status(), 200);
+        assert_eq!(
+            result.body(),
+            r#"{"bucket":"bucket","object":"key","status":"OK"}"#
+        );
+    }
+
+    #[test]
+    fn to_process_object_defaults_when_there_is_no_body() {
+        let result = to_process_object(OperationOutput::default()).unwrap();
+        assert_eq!(result.body(), "");
+    }
+
+    // ===== async_process_object =====
+
+    #[tokio::test]
+    async fn from_async_process_object_maps_fields() {
+        let request = AsyncProcessObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            process: Some("video/convert,f_mp4".to_string()),
+            ..Default::default()
+        };
+
+        let input = from_async_process_object(&request).unwrap();
+        assert_eq!(input.op_name, "AsyncProcessObject");
+        assert_eq!(input.method, http::Method::POST);
+        assert_eq!(
+            input
+                .parameters
+                .get("x-oss-async-process")
+                .map(String::as_str),
+            Some("")
+        );
+        assert!(!input.parameters.contains_key("x-oss-process"));
+        assert_eq!(input.headers.get("Content-Type"), Some("application/xml"));
+
+        let expected_body = "x-oss-async-process=video/convert,f_mp4";
+        assert_eq!(drain_input_body(&input).await, expected_body.as_bytes());
+        assert_eq!(
+            input.headers.get("Content-MD5"),
+            Some("RJTEkn9TMOd8JsEECKfVaA==")
+        );
+    }
+
+    #[test]
+    fn from_async_process_object_requires_bucket_key_and_process() {
+        let request = AsyncProcessObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("key".to_string()),
+            ..Default::default()
+        };
+        let err = from_async_process_object(&request)
+            .expect_err("process is required")
+            .to_string();
+        assert!(err.contains("process"), "{err}");
+    }
+
+    #[test]
+    fn to_async_process_object_keeps_the_json_body() {
+        let output = output_with_body(r#"{"EventId":"event-1","TaskId":"task-1"}"#);
+
+        let result = to_async_process_object(output).unwrap();
+        assert_eq!(result.status(), 200);
+        assert_eq!(result.body(), r#"{"EventId":"event-1","TaskId":"task-1"}"#);
     }
 }

@@ -50,6 +50,8 @@ my-bucket --key my-object`.
 | [seal_append_object.rs](src/bin/seal_append_object.rs) | SealAppendObject |
 | [restore_object.rs](src/bin/restore_object.rs) | RestoreObject |
 | [clean_restored_object.rs](src/bin/clean_restored_object.rs) | CleanRestoredObject |
+| [process_object.rs](src/bin/process_object.rs) | ProcessObject |
+| [async_process_object.rs](src/bin/async_process_object.rs) | AsyncProcessObject |
 | [put_symlink.rs](src/bin/put_symlink.rs) | PutSymlink |
 | [get_symlink.rs](src/bin/get_symlink.rs) | GetSymlink |
 | [put_object_tagging.rs](src/bin/put_object_tagging.rs) | PutObjectTagging |

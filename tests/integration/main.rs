@@ -18,6 +18,7 @@ mod object_basic;
 mod object_copy;
 mod object_meta;
 mod object_multipart;
+mod object_process;
 mod object_symlink;
 mod object_tagging;
 mod paginator;

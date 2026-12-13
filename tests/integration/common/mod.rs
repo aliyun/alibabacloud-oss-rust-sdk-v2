@@ -351,6 +351,14 @@ pub fn service_error<'a>(err: &'a (dyn std::error::Error + 'static)) -> &'a Serv
         .expect("expected a ServiceError")
 }
 
+/// Reads a file from `tests/data`, which holds what the tests upload.
+pub fn data(name: &str) -> Vec<u8> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/data")
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{} is not readable: {e}", path.display()))
+}
+
 /// Uploads a text object and asserts a 200 response with an ETag.
 pub async fn put_text(client: &Client, bucket: &str, key: &str, content: &str) -> PutObjectResult {
     let result = client

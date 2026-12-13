@@ -5,12 +5,13 @@ use std::future::Future;
 use crate::OperationOptions;
 use crate::check_crc64;
 use crate::models::{
-    AppendObjectRequest, AppendObjectResult, CleanRestoredObjectRequest, CleanRestoredObjectResult,
-    CopyObjectRequest, CopyObjectResult, DeleteMultipleObjectsRequest, DeleteMultipleObjectsResult,
-    DeleteObjectRequest, DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult,
-    GetObjectRequest, GetObjectResult, HeadObjectRequest, HeadObjectResult, PutObjectRequest,
-    PutObjectResult, RestoreObjectRequest, RestoreObjectResult, SealAppendObjectRequest,
-    SealAppendObjectResult,
+    AppendObjectRequest, AppendObjectResult, AsyncProcessObjectRequest, AsyncProcessObjectResult,
+    CleanRestoredObjectRequest, CleanRestoredObjectResult, CopyObjectRequest, CopyObjectResult,
+    DeleteMultipleObjectsRequest, DeleteMultipleObjectsResult, DeleteObjectRequest,
+    DeleteObjectResult, GetObjectMetaRequest, GetObjectMetaResult, GetObjectRequest,
+    GetObjectResult, HeadObjectRequest, HeadObjectResult, ProcessObjectRequest,
+    ProcessObjectResult, PutObjectRequest, PutObjectResult, RestoreObjectRequest,
+    RestoreObjectResult, SealAppendObjectRequest, SealAppendObjectResult,
 };
 use crate::transform;
 
@@ -1312,5 +1313,221 @@ impl super::Client {
         let input = transform::from_clean_restored_object(request)?;
         let output = self.inner.invoke_operation(input, options).await?;
         transform::to_clean_restored_object(output)
+    }
+
+    /// Applies a processing instruction to an object and saves the result.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::process_object_with_options`] to override
+    /// them for a single request.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `ProcessObjectRequest` naming the object and carrying the
+    ///   instruction.
+    ///
+    /// # Returns
+    ///
+    /// Returns a `Result` containing the `ProcessObjectResult`, whose body is the JSON
+    /// describing the object the service saved, or an error if the operation fails.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::ProcessObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = ProcessObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-image.png".to_string()),
+    ///     process: Some("image/resize,w_100|sys/saveas,o_cGFkL2EucG5n,b_bXktYnVja2V0".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// match client.process_object(&request).await {
+    ///     Ok(result) => {
+    ///         println!("Saved with body: {}", result.body());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Failed to process object: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub fn process_object<'a>(
+        &'a self,
+        request: &'a ProcessObjectRequest,
+    ) -> impl Future<Output = Result<ProcessObjectResult, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + 'a {
+        self.process_object_with_options(request, OperationOptions::default())
+    }
+
+    /// Applies a processing instruction to an object, overriding the
+    /// per-operation options.
+    ///
+    /// Behaves exactly like [`Self::process_object`], except that the fields
+    /// set in `options` take precedence over the client configuration for this
+    /// single request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `ProcessObjectRequest` naming the object and carrying the
+    ///   instruction.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::ProcessObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = ProcessObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-image.png".to_string()),
+    ///     process: Some("image/resize,w_100|sys/saveas,o_cGFkL2EucG5n,b_bXktYnVja2V0".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.process_object_with_options(&request, options).await {
+    ///     Ok(result) => {
+    ///         println!("Saved with body: {}", result.body());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Failed to process object: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn process_object_with_options(
+        &self,
+        request: &ProcessObjectRequest,
+        options: OperationOptions,
+    ) -> Result<ProcessObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+        let input = transform::from_process_object(request)?;
+        let output = self.inner.invoke_operation(input, options).await?;
+        transform::to_process_object(output)
+    }
+
+    /// Submits a processing instruction to be applied to an object in the
+    /// background.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::async_process_object_with_options`] to override
+    /// them for a single request.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `AsyncProcessObjectRequest` naming the object and carrying
+    ///   the instruction.
+    ///
+    /// # Returns
+    ///
+    /// Returns a `Result` containing the `AsyncProcessObjectResult`, whose body is the
+    /// JSON identifying the submitted task, or an error if the operation fails.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::AsyncProcessObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = AsyncProcessObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-video.mp4".to_string()),
+    ///     process: Some("video/convert,f_mp4|sys/saveas,o_cGFkL2EubXA0,b_bXktYnVja2V0".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// match client.async_process_object(&request).await {
+    ///     Ok(result) => {
+    ///         println!("Submitted with body: {}", result.body());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Failed to async process object: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub fn async_process_object<'a>(
+        &'a self,
+        request: &'a AsyncProcessObjectRequest,
+    ) -> impl Future<
+        Output = Result<AsyncProcessObjectResult, Box<dyn std::error::Error + Send + Sync>>,
+    > + Send
+    + 'a {
+        self.async_process_object_with_options(request, OperationOptions::default())
+    }
+
+    /// Submits a processing instruction to be applied to an object, overriding
+    /// the per-operation options.
+    ///
+    /// Behaves exactly like [`Self::async_process_object`], except that the fields
+    /// set in `options` take precedence over the client configuration for this
+    /// single request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `AsyncProcessObjectRequest` naming the object and carrying
+    ///   the instruction.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::AsyncProcessObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = AsyncProcessObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("my-video.mp4".to_string()),
+    ///     process: Some("video/convert,f_mp4|sys/saveas,o_cGFkL2EubXA0,b_bXktYnVja2V0".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.async_process_object_with_options(&request, options).await {
+    ///     Ok(result) => {
+    ///         println!("Submitted with body: {}", result.body());
+    ///     }
+    ///     Err(err) => {
+    ///         eprintln!("Failed to async process object: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn async_process_object_with_options(
+        &self,
+        request: &AsyncProcessObjectRequest,
+        options: OperationOptions,
+    ) -> Result<AsyncProcessObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+        let input = transform::from_async_process_object(request)?;
+        let output = self.inner.invoke_operation(input, options).await?;
+        transform::to_async_process_object(output)
     }
 }

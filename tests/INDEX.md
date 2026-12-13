@@ -11,6 +11,7 @@ Rust convention.
 |-----------|-------------|
 | [unit/](unit/main.rs) | Offline unit tests: API models, credential providers, errors, extension methods, logging, paginators, retry, signer |
 | [integration/](integration/main.rs) | Integration tests against a real OSS endpoint, one module per API group |
+| [data/](data) | Fixture files the integration tests upload, such as `example.jpg` for the image processing tests |
 
 Each directory is a test target through its `main.rs`, which cargo discovers
 automatically, so `Cargo.toml` declares no test targets. Adding a test file
@@ -48,6 +49,9 @@ Conventions:
   and multipart uploads first, since a versioned bucket refuses a plain delete.
 - libtest has no suite-level teardown, so the first `create_bucket` of a run also
   sweeps the leftover `<prefix>-rust-` buckets from earlier interrupted runs.
+- Fixtures that a test uploads live in `tests/data` and are read through the shared
+  `data` helper, which resolves the name against the crate root rather than the
+  working directory.
 - Tests assert actual response content (status, headers, body, error
   code/message), not just non-empty results.
 - Scenarios cover: normal case, invalid input, resource not exist, invalid
@@ -84,6 +88,7 @@ Conventions:
 | `object_append` | AppendObject (chained position/CRC64, stale position, detected Content-Type, V1 signature), SealAppendObject (sealed time, stale position) |
 | `object_copy` | CopyObject: basic, metadata REPLACE, forbid-overwrite, missing source |
 | `object_multipart` | Initiate/UploadPart/UploadPartCopy/ListParts/Complete/Abort/ListMultipartUploads |
+| `object_process` | ProcessObject (resize + sys/saveas JSON, unknown instruction, missing key, invalid credentials), AsyncProcessObject (task body or refusal, invalid credentials) |
 | `object_symlink` | PutSymlink (metadata, forbid-overwrite, missing target), GetSymlink (decoded target, missing key) |
 | `object_tagging` | PutObjectTagging (replace set, empty value), GetObjectTagging (empty set, missing key), DeleteObjectTagging (untagged object) |
 | `paginator` | ListObjects (marker), ListObjectsV2 (continuation token, stream form), ListObjectVersions (key + version id markers), ListParts (part number), ListMultipartUploads (key + upload id markers), ListBuckets (marker) |

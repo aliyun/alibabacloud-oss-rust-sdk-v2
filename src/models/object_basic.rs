@@ -1951,3 +1951,169 @@ impl CleanRestoredObjectResult {
         &self.headers
     }
 }
+
+// ===== process_object =====
+
+/// Request for [`Client::process_object`](crate::client::Client::process_object).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
+pub struct ProcessObjectRequest {
+    /// The name of the bucket.
+    pub bucket: Option<String>,
+    /// The full path of the object.
+    pub key: Option<String>,
+    /// The image or video processing instruction, such as
+    /// `image/resize,w_100|sys/saveas,o_{base64 key},b_{base64 bucket}`.
+    pub process: Option<String>,
+    /// Common extension bag (custom headers / query parameters).
+    pub common: RequestCommon,
+}
+
+impl ProcessObjectRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The result for the ProcessObject operation.
+#[derive(Debug, Default)]
+pub struct ProcessObjectResult {
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+    pub(crate) body: String,
+}
+
+impl ProcessObjectResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The raw JSON response body, which describes the saved object.
+    #[inline]
+    pub fn body(&self) -> &str {
+        &self.body
+    }
+}
+
+// ===== async_process_object =====
+
+/// Request for [`Client::async_process_object`](crate::client::Client::async_process_object).
+///
+/// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
+/// literally or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
+pub struct AsyncProcessObjectRequest {
+    /// The name of the bucket.
+    pub bucket: Option<String>,
+    /// The full path of the object.
+    pub key: Option<String>,
+    /// The asynchronous processing instruction, such as
+    /// `video/convert,f_mp4|sys/saveas,o_{base64 key},b_{base64 bucket}`.
+    pub process: Option<String>,
+    /// Common extension bag (custom headers / query parameters).
+    pub common: RequestCommon,
+}
+
+impl AsyncProcessObjectRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The result for the AsyncProcessObject operation.
+#[derive(Debug, Default)]
+pub struct AsyncProcessObjectResult {
+    pub(crate) status: i32,
+    pub(crate) headers: Headers,
+    pub(crate) body: String,
+}
+
+impl AsyncProcessObjectResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The raw JSON response body, which describes the submitted task.
+    #[inline]
+    pub fn body(&self) -> &str {
+        &self.body
+    }
+}

@@ -177,14 +177,17 @@ impl std::fmt::Debug for OperationInput {
 /// callbacks travel on the operation metadata, not here.
 #[derive(Debug, Clone, Default)]
 pub struct OperationOptions {
-    /// Maximum number of retry attempts for this request.
+    /// Maximum number of attempts for this request, the first one included.
+    ///
+    /// `Some(0)` sends the request once without retrying; leave the field unset to
+    /// use the client-level retryer.
     pub retry_max_attempts: Option<u32>,
     /// Read/write timeout applied to a single request attempt.
     pub read_write_timeout: Option<Duration>,
 }
 
 impl OperationOptions {
-    /// Sets the maximum number of retry attempts for this request.
+    /// Sets the maximum number of attempts for this request, the first one included.
     pub fn with_retry_max_attempts(mut self, value: u32) -> Self {
         self.retry_max_attempts = Some(value);
         self

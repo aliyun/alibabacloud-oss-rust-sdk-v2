@@ -190,7 +190,7 @@ impl ClientImpl {
         input: OperationInput,
         opts: OperationOptions,
     ) -> Result<OperationOutput, Box<dyn std::error::Error + Send + Sync>> {
-        self.verify_operation(&input, &opts)?;
+        self.verify_operation(&input)?;
 
         let mut context = ExecuteContext::default();
         self.apply_operation_options(&mut context, &input, &opts);
@@ -223,7 +223,7 @@ impl ClientImpl {
         input: OperationInput,
         expiration: Option<DateTime<Utc>>,
     ) -> Result<PresignResult, Box<dyn std::error::Error + Send + Sync>> {
-        self.verify_operation(&input, &OperationOptions::default())?;
+        self.verify_operation(&input)?;
 
         // A missing credentials provider is rejected.
         let provider = match &self.options.credentials_provider {
@@ -321,22 +321,13 @@ impl ClientImpl {
     }
 
     /// Validates the operation input and the resolved client options: input
-    /// fields, the per-operation retry limit, and the endpoint / V4-region
-    /// requirements.
+    /// fields and the endpoint / V4-region requirements.
     fn verify_operation(
         &self,
         input: &OperationInput,
-        opts: &OperationOptions,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Input fields: method, bucket name, object name.
         input.validate()?;
-
-        if opts.retry_max_attempts == Some(0) {
-            return Err(Box::new(ClientError::new(
-                "InvalidParameter",
-                "retry_max_attempts must be greater than zero",
-            )));
-        }
 
         if let Some(bucket) = &input.bucket {
             if bucket.is_empty() {
@@ -1090,30 +1081,13 @@ mod tests {
     fn verify_operation_rejects_unset_endpoint() {
         let inner = ClientImpl::new(&Config::default(), &[]).unwrap();
 
-        let err = inner
-            .verify_operation(&resolver_test_input(), &OperationOptions::default())
-            .unwrap_err();
+        let err = inner.verify_operation(&resolver_test_input()).unwrap_err();
 
         let client_error = err
             .downcast_ref::<ClientError>()
             .expect("expected ClientError");
         assert_eq!(client_error.code(), "InvalidConfiguration");
         assert_eq!(client_error.message(), "endpoint is not set");
-    }
-
-    #[test]
-    fn verify_operation_rejects_zero_retry_attempts() {
-        let inner = ClientImpl::new(&Config::default().with_region("cn-hangzhou"), &[]).unwrap();
-        let opts = OperationOptions::default().with_retry_max_attempts(0);
-
-        let err = inner
-            .verify_operation(&resolver_test_input(), &opts)
-            .unwrap_err();
-
-        let client_error = err
-            .downcast_ref::<ClientError>()
-            .expect("expected ClientError");
-        assert_eq!(client_error.code(), "InvalidParameter");
     }
 
     #[test]

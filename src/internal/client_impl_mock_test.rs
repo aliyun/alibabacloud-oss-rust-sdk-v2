@@ -372,6 +372,26 @@ async fn config_retry_max_attempts_from_operation_options() {
 }
 
 #[tokio::test]
+async fn config_retry_max_attempts_zero_means_no_retry() {
+    let mock = Arc::new(MockTransport::new());
+    for id in ["id-1", "id-2", "id-3"] {
+        mock.push_response(StatusCode::INTERNAL_SERVER_ERROR, id, "");
+    }
+    let inner = mock_client(base_config(), mock.clone());
+
+    let opts = OperationOptions::default().with_retry_max_attempts(0);
+    let err = inner
+        .invoke_operation(put_bucket_acl_input(), opts)
+        .await
+        .unwrap_err();
+
+    assert_eq!(mock.request_count(), 1);
+    let service_error = err.downcast_ref::<ServiceError>().unwrap();
+    assert_eq!(service_error.status_code(), 500);
+    assert_eq!(service_error.request_id(), "id-1");
+}
+
+#[tokio::test]
 async fn config_retry_max_attempts_nop_retryer() {
     let mock = Arc::new(MockTransport::new());
     for id in ["id-1", "id-2", "id-3", "id-4"] {

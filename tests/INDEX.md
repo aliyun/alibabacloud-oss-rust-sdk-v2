@@ -79,6 +79,12 @@ Conventions:
   fields propagate the same way too, but an unconfigured bucket refuses the read
   with `404 NoSuchUserDefinedLogFieldsConfig`, so those tests poll until the read
   answers with the written sets and until it refuses again after the delete.
+- Encryption state propagates the same way, so those tests poll `GetBucketEncryption`
+  until the rule carries the written algorithm. A bucket without a rule refuses the
+  read with `404 NoSuchServerSideEncryptionRule`, which is also what a delete leaves
+  behind, so the tests poll until the read answers again and until it refuses. A rule
+  without an `SSEAlgorithm` element is serialized faithfully and refused by the
+  service with `400 MalformedXML`.
 - `GetBucketStat` counters lag several minutes behind writes, so that test asserts
   only the zeros of a freshly created bucket; the whole body is covered by the
   transform unit tests instead.
@@ -90,6 +96,7 @@ Conventions:
 | `bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |
 | `bucket_acl` | PutBucketAcl, GetBucketAcl |
 | `bucket_cors` | PutBucketCors (full rules, overwrite semantics, V1 signature), GetBucketCors (rules, response vary, missing bucket), DeleteBucketCors (NoSuchCORSConfiguration, missing bucket) |
+| `bucket_encryption` | PutBucketEncryption (AES256, KMS with the data encryption, whole-rule overwrite, malformed rule, V1 signature), GetBucketEncryption (unset bucket, missing bucket), DeleteBucketEncryption (204, missing bucket) |
 | `bucket_logging` | PutBucketLogging (enabled target/prefix, added role, overwrite semantics, V1 signature), GetBucketLogging (disabled bucket, missing bucket), DeleteBucketLogging (204, missing bucket), PutUserDefinedLogFieldsConfig (header and parameter sets, overwrite semantics), GetUserDefinedLogFieldsConfig (unconfigured bucket, missing bucket), DeleteUserDefinedLogFieldsConfig (204, missing bucket) |
 | `bucket_objects` | ListObjects (prefix, delimiter, marker pagination) and ListObjectsV2: prefix, delimiter, pagination |
 | `bucket_referer` | PutBucketReferer (whitelist + blacklist, overwrite semantics, V1 signature), GetBucketReferer (allow flags, missing bucket) |

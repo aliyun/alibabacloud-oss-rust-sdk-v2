@@ -3,6 +3,7 @@
 mod bucket_acl;
 mod bucket_basic;
 mod bucket_cors;
+mod bucket_encryption;
 mod bucket_logging;
 mod bucket_referer;
 mod bucket_versioning;
@@ -18,6 +19,7 @@ mod service;
 pub use bucket_acl::*;
 pub use bucket_basic::*;
 pub use bucket_cors::*;
+pub use bucket_encryption::*;
 pub use bucket_logging::*;
 pub use bucket_referer::*;
 pub use bucket_versioning::*;

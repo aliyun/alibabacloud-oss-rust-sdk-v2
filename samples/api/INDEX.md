@@ -38,6 +38,9 @@ my-bucket --key my-object`.
 | [put_bucket_cors.rs](src/bin/put_bucket_cors.rs) | PutBucketCors |
 | [get_bucket_cors.rs](src/bin/get_bucket_cors.rs) | GetBucketCors |
 | [delete_bucket_cors.rs](src/bin/delete_bucket_cors.rs) | DeleteBucketCors |
+| [put_bucket_encryption.rs](src/bin/put_bucket_encryption.rs) | PutBucketEncryption |
+| [get_bucket_encryption.rs](src/bin/get_bucket_encryption.rs) | GetBucketEncryption |
+| [delete_bucket_encryption.rs](src/bin/delete_bucket_encryption.rs) | DeleteBucketEncryption |
 | [put_bucket_logging.rs](src/bin/put_bucket_logging.rs) | PutBucketLogging |
 | [get_bucket_logging.rs](src/bin/get_bucket_logging.rs) | GetBucketLogging |
 | [delete_bucket_logging.rs](src/bin/delete_bucket_logging.rs) | DeleteBucketLogging |

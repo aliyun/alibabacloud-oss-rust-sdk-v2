@@ -13,6 +13,7 @@ my-bucket --key my-object`.
 | Sample | API |
 |--------|-----|
 | [list_buckets.rs](src/bin/list_buckets.rs) | ListBuckets |
+| [list_buckets_paginator.rs](src/bin/list_buckets_paginator.rs) | ListBuckets through its paginator |
 | [describe_regions.rs](src/bin/describe_regions.rs) | DescribeRegions |
 
 ## Bucket

@@ -146,6 +146,19 @@ Conventions:
   `accessmonitor` stays out of the V1 signed subresource list, which the V1 test covers by having
   both operations succeed through such a client.
 
+- The HTTPS configuration propagates the same way, so those tests poll `GetBucketHttpsConfig`
+  until the TLS container carries the written versions — which they compare as a set, because
+  the service publishes the list it accepted in an order of its own and collapses a repeat. A
+  bucket that never wrote the configuration refuses the read with
+  `404 NoSuchHttpsConfig`, and once written the answer carries both containers: the cipher
+  suites a bucket never named read back as a disabled container rather than as a missing one.
+  There is no DELETE: writing `Enable` as `false` is how the restriction goes back, and the
+  containers stay. Every body the service cannot use is refused and leaves the setting
+  untouched — TLS on without a version is `400 MalformedXML`, a `TLS` container without
+  `Enable` is `0045-00000103`, cipher suites without TLS management on are `0045-00000125`, an
+  enabled container that names no suite is `0045-00000122`, and an unsupported suite name is
+  `0045-00000123` — while a version the service does not serve is written as it is given.
+
 | Module | Covers |
 |--------|--------|
 | `client_integration` | Client lifecycle: normal flow, invalid input, missing resources, invalid credentials |
@@ -155,6 +168,7 @@ Conventions:
 | `bucket_acl` | PutBucketAcl, GetBucketAcl |
 | `bucket_cors` | PutBucketCors (full rules, overwrite semantics, V1 signature), GetBucketCors (rules, response vary, missing bucket), DeleteBucketCors (NoSuchCORSConfiguration, missing bucket) |
 | `bucket_encryption` | PutBucketEncryption (AES256, KMS with the data encryption, whole-rule overwrite, malformed rule, V1 signature), GetBucketEncryption (unset bucket, missing bucket), DeleteBucketEncryption (204, missing bucket) |
+| `bucket_https_config` | PutBucketHttpsConfig (TLS versions, custom cipher suites, an unsupported suite, a flag without a version, a container without the flag, cipher suites without TLS or without a suite, V1 signature), GetBucketHttpsConfig (unconfigured bucket, both containers of the answer, the disabled state, missing bucket) |
 | `bucket_logging` | PutBucketLogging (enabled target/prefix, added role, overwrite semantics, V1 signature), GetBucketLogging (disabled bucket, missing bucket), DeleteBucketLogging (204, missing bucket), PutUserDefinedLogFieldsConfig (header and parameter sets, overwrite semantics), GetUserDefinedLogFieldsConfig (unconfigured bucket, missing bucket), DeleteUserDefinedLogFieldsConfig (204, missing bucket) |
 | `bucket_policy` | PutBucketPolicy (deny statement, overwrite semantics, non-JSON and empty-statement documents, public statement, V1 signature), GetBucketPolicy (verbatim document, missing policy, missing bucket), DeleteBucketPolicy (204, twice), GetBucketPolicyStatus (not public without a policy, its own subresource) |
 | `bucket_objects` | ListObjects (prefix, delimiter, marker pagination) and ListObjectsV2: prefix, delimiter, pagination |

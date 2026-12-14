@@ -9,6 +9,7 @@ mod bucket_acl;
 mod bucket_basic;
 mod bucket_cors;
 mod bucket_encryption;
+mod bucket_https_config;
 mod bucket_logging;
 mod bucket_objects;
 mod bucket_policy;

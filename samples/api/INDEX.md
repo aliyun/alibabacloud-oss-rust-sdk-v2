@@ -62,6 +62,8 @@ my-bucket --key my-object`.
 | [get_bucket_transfer_acceleration.rs](src/bin/get_bucket_transfer_acceleration.rs) | GetBucketTransferAcceleration |
 | [put_bucket_access_monitor.rs](src/bin/put_bucket_access_monitor.rs) | PutBucketAccessMonitor |
 | [get_bucket_access_monitor.rs](src/bin/get_bucket_access_monitor.rs) | GetBucketAccessMonitor |
+| [put_bucket_https_config.rs](src/bin/put_bucket_https_config.rs) | PutBucketHttpsConfig |
+| [get_bucket_https_config.rs](src/bin/get_bucket_https_config.rs) | GetBucketHttpsConfig |
 
 ## Object
 

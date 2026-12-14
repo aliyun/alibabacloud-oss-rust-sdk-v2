@@ -103,6 +103,15 @@ Conventions:
   refused writes leave the setting untouched. The bucket owner is exempt from
   `x-oss-request-payer`, so the object test asserts that both a request that names the
   payer and one that does not succeed for the owning account.
+- Bucket tags always answer the read: a bucket without tags returns an empty `<Tagging>`
+  body rather than the 404 that logging, encryption or a policy report. The set a PUT
+  writes is the whole set, and the service is the one that judges it — a body without
+  tags is `400 MalformedXML`, a key the body repeats is `400 RepeatedTags`, an
+  `Aliyun`-prefixed or empty key is `400 InvalidArgument`, and a set past 20 tags is
+  `400 TooManyTags` — so leaving a bucket untagged goes through DELETE rather than
+  through an empty PUT. A DELETE whose `tagging` subresource carries a list of keys
+  removes only those tags, which the test reaches through `set_parameter` because the
+  request has no typed field for it.
 
 | Module | Covers |
 |--------|--------|
@@ -117,6 +126,7 @@ Conventions:
 | `bucket_objects` | ListObjects (prefix, delimiter, marker pagination) and ListObjectsV2: prefix, delimiter, pagination |
 | `bucket_referer` | PutBucketReferer (whitelist + blacklist, overwrite semantics, V1 signature), GetBucketReferer (allow flags, missing bucket) |
 | `bucket_request_payment` | PutBucketRequestPayment (BucketOwner/Requester, overwrite semantics, unknown and missing payer, V1 signature), GetBucketRequestPayment (default of a fresh bucket, the payer header of an object request, missing bucket) |
+| `bucket_tags` | PutBucketTags (tag set, replace semantics, empty and repeated and reserved keys, count limit, V1 signature), GetBucketTags (untagged bucket, escaped characters, missing bucket), DeleteBucketTags (204, twice, selected keys, missing bucket) |
 | `bucket_versioning` | PutBucketVersioning (Enabled/Suspended, invalid status), GetBucketVersioning (unconfigured bucket), ListObjectVersions (versions + delete markers, delimiter, pagination, missing bucket) |
 | `object_basic` | PutObject (text/bytes/empty/stream/headers), GetObject (full/range/streaming), HeadObject, DeleteObject, DeleteMultipleObjects, RestoreObject (accepted, already in progress), CleanRestoredObject (task running) |
 | `object_acl` | PutObjectAcl, GetObjectAcl |

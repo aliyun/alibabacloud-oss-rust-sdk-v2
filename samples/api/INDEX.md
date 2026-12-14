@@ -53,6 +53,9 @@ my-bucket --key my-object`.
 | [get_bucket_policy_status.rs](src/bin/get_bucket_policy_status.rs) | GetBucketPolicyStatus |
 | [put_bucket_request_payment.rs](src/bin/put_bucket_request_payment.rs) | PutBucketRequestPayment |
 | [get_bucket_request_payment.rs](src/bin/get_bucket_request_payment.rs) | GetBucketRequestPayment |
+| [put_bucket_tags.rs](src/bin/put_bucket_tags.rs) | PutBucketTags |
+| [get_bucket_tags.rs](src/bin/get_bucket_tags.rs) | GetBucketTags |
+| [delete_bucket_tags.rs](src/bin/delete_bucket_tags.rs) | DeleteBucketTags (all tags, or the keys the subresource names) |
 
 ## Object
 

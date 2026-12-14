@@ -41,8 +41,8 @@ async fn main() {
     // The operation has no Delete counterpart: writing `--tls-enabled false` is how the
     // restriction goes back. The service only knows TLSv1.2 and TLSv1.3 as versions to serve
     // cipher suites over, so a suite set needs TLS management on.
-    let versions = common::extra_arg("--tls-versions")
-        .unwrap_or_else(|| "TLSv1.2,TLSv1.3".to_string());
+    let versions =
+        common::extra_arg("--tls-versions").unwrap_or_else(|| "TLSv1.2,TLSv1.3".to_string());
     let versions = split_list(&versions);
     let cipher_enabled = common::extra_arg("--cipher-enabled");
     let cipher_suite = cipher_enabled.as_deref().map(|enable| CipherSuite {

@@ -36,11 +36,7 @@ async fn main() {
                 "status code: {}, requestId: {}, resource group: {}",
                 result.status(),
                 common::request_id(result.headers()),
-                if id.is_empty() {
-                    "<default>"
-                } else {
-                    &id
-                }
+                if id.is_empty() { "<default>" } else { &id }
             );
         }
         Err(e) => {

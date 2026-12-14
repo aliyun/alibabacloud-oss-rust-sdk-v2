@@ -34,5 +34,6 @@ mod object_symlink;
 mod object_tagging;
 mod paginator;
 mod presign;
+mod public_access_block;
 mod region;
 mod service_basic;

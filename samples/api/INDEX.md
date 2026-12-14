@@ -15,6 +15,9 @@ my-bucket --key my-object`.
 | [list_buckets.rs](src/bin/list_buckets.rs) | ListBuckets |
 | [list_buckets_paginator.rs](src/bin/list_buckets_paginator.rs) | ListBuckets through its paginator |
 | [describe_regions.rs](src/bin/describe_regions.rs) | DescribeRegions |
+| [put_public_access_block.rs](src/bin/put_public_access_block.rs) | PutPublicAccessBlock |
+| [get_public_access_block.rs](src/bin/get_public_access_block.rs) | GetPublicAccessBlock |
+| [delete_public_access_block.rs](src/bin/delete_public_access_block.rs) | DeletePublicAccessBlock |
 
 ## Bucket
 
@@ -66,6 +69,9 @@ my-bucket --key my-object`.
 | [get_bucket_https_config.rs](src/bin/get_bucket_https_config.rs) | GetBucketHttpsConfig |
 | [put_bucket_archive_direct_read.rs](src/bin/put_bucket_archive_direct_read.rs) | PutBucketArchiveDirectRead |
 | [get_bucket_archive_direct_read.rs](src/bin/get_bucket_archive_direct_read.rs) | GetBucketArchiveDirectRead |
+| [put_bucket_public_access_block.rs](src/bin/put_bucket_public_access_block.rs) | PutBucketPublicAccessBlock |
+| [get_bucket_public_access_block.rs](src/bin/get_bucket_public_access_block.rs) | GetBucketPublicAccessBlock |
+| [delete_bucket_public_access_block.rs](src/bin/delete_bucket_public_access_block.rs) | DeleteBucketPublicAccessBlock |
 
 ## Object
 

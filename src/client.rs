@@ -26,6 +26,7 @@ mod object_tagging;
 mod options;
 mod paginator;
 mod presign;
+mod public_access_block;
 mod region;
 mod service;
 

@@ -170,6 +170,21 @@ Conventions:
   `accessmonitor`, `bucketArchiveDirectRead` is a V1 signed subresource, so the signer whitelists it
   and the V1 test covers both operations through such a client.
 
+- Public access block is the bucket setting with an account-level twin: one
+  `PublicAccessBlockConfiguration` container carrying a single `BlockPublicAccess` flag, written,
+  read and deleted under the `publicAccessBlock` subresource at both levels. The bucket operations
+  name the bucket in the host; the account operations name nothing, which is what the signer test
+  pins as the `/?publicAccessBlock` canonicalized resource. A container that leaves the flag out is
+  refused with `400 MalformedXML` at both levels, while a request without the container fails in the
+  transform layer. The delete is the reset rather than the other way round: it takes the container
+  away, and the read afterwards reports `false` — so the difference between writing `false` and
+  deleting is the container, not the value. `GetBucketInfo` carries the bucket flag too, so the
+  module compares the two reads the way access tracking and transfer acceleration do. Like the TS
+  SDK's static list, `publicAccessBlock` is a V1 signed subresource, so the signer whitelists it and
+  the V1 test covers both levels through such a client. The account setting is shared state the other
+  modules could trip over, so every test that touches it reads the original value first and puts it
+  back at the end, serialized.
+
 | Module | Covers |
 |--------|--------|
 | `client_integration` | Client lifecycle: normal flow, invalid input, missing resources, invalid credentials |
@@ -200,6 +215,7 @@ Conventions:
 | `object_symlink` | PutSymlink (metadata, forbid-overwrite, missing target), GetSymlink (verbatim encoded target, missing key) |
 | `object_tagging` | PutObjectTagging (replace set, empty value), GetObjectTagging (empty set, missing key), DeleteObjectTagging (untagged object) |
 | `paginator` | ListObjects (marker), ListObjectsV2 (continuation token, stream form), ListObjectVersions (key + version id markers), ListParts (part number), ListMultipartUploads (key + upload id markers), ListBuckets (marker) |
+| `public_access_block` | PutPublicAccessBlock (enabled, disabled, a container without the flag, V1 signature), GetPublicAccessBlock (the account flag, invalid credentials), DeletePublicAccessBlock (204), PutBucketPublicAccessBlock (enabled, disabled, a container without the flag, required bucket, required configuration, V1 signature, missing bucket), GetBucketPublicAccessBlock (the flag GetBucketInfo words the same way, missing bucket, invalid credentials), DeleteBucketPublicAccessBlock (204, the read afterwards, missing bucket) |
 | `region` | GetBucketLocation (region, missing bucket), GetBucketStat (fresh bucket zeros, missing bucket), DescribeRegions (all regions, region filter) |
 | `service_basic` | ListBuckets |
 | `invoke_operation` | Raw OperationInput/OperationOutput path |

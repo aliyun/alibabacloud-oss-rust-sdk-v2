@@ -57,6 +57,7 @@ const REQUIRED_SIGNED_PARAMETERS: &[&str] = &[
     "transferAcceleration",
     "httpsConfig",
     "bucketArchiveDirectRead",
+    "publicAccessBlock",
 ];
 
 /// This module provides the implementation of the SignerV1 struct, which is
@@ -1093,6 +1094,58 @@ mod tests {
                 ),
                 sign_ctx.string_to_sign
             );
+        }
+    }
+
+    /// The subresource is signed at both levels, and the account-level request has no bucket to
+    /// name, so its canonicalized resource is the bare host.
+    #[tokio::test]
+    async fn test_auth_header_public_access_block() {
+        let cred = get_cred("ak", "sk", &[]).await;
+        let sign_time: DateTime<Utc> =
+            DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT")
+                .unwrap()
+                .into();
+
+        for (uri, bucket, resource) in [
+            (
+                "http://oss-cn-hangzhou.aliyuncs.com/?publicAccessBlock",
+                None,
+                "/?publicAccessBlock",
+            ),
+            (
+                "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?publicAccessBlock",
+                Some("examplebucket"),
+                "/examplebucket/?publicAccessBlock",
+            ),
+        ] {
+            for method in [http::Method::PUT, http::Method::GET, http::Method::DELETE] {
+                let mut request = RequestMessage::new(method.clone(), uri.to_string());
+                request
+                    .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
+                    .unwrap();
+                request
+                    .insert_header("Content-MD5", "1B2M2Y8AsgTpgAmY7PhCfg==")
+                    .unwrap();
+                request
+                    .insert_header("Content-Type", "application/xml")
+                    .unwrap();
+                let sign_ctx = &mut SigningContext {
+                    bucket: bucket.map(String::from),
+                    credentials: cred.clone().into(),
+                    time: sign_time.into(),
+                    ..Default::default()
+                };
+                let _ = SignerV1 {}.sign(sign_ctx, &mut request);
+                assert_eq!(
+                    format!(
+                        "{method}\n1B2M2Y8AsgTpgAmY7PhCfg==\napplication/xml\n\
+                         Wed, 28 Dec 2022 10:27:41 GMT\nx-oss-date:Wed, 28 Dec 2022 10:27:41 GMT\n\
+                         {resource}"
+                    ),
+                    sign_ctx.string_to_sign
+                );
+            }
         }
     }
 

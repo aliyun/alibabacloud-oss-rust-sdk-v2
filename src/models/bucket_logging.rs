@@ -10,8 +10,6 @@ use std::collections::HashMap;
 
 /// The container that stores the information about access log collection,
 /// serialized as the `<LoggingEnabled>` XML element.
-///
-/// This element is present only while logging is enabled.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct LoggingEnabled {
     /// The bucket that stores access logs.
@@ -33,8 +31,6 @@ pub struct LoggingEnabled {
 pub struct BucketLoggingStatus {
     /// The container that stores the access logging information. This element is
     /// returned if logging is enabled and is not returned if logging is disabled.
-    /// A bucket that never enabled logging answers with the element left empty, so
-    /// the target is what tells the two states apart.
     #[serde(rename = "LoggingEnabled", skip_serializing_if = "Option::is_none")]
     pub logging_enabled: Option<LoggingEnabled>,
 }
@@ -166,9 +162,8 @@ impl GetBucketLoggingRequest {
 /// The result for the GetBucketLogging operation.
 #[derive(Debug, Default)]
 pub struct GetBucketLoggingResult {
-    /// The container that stores the logging state read back from the bucket.
-    /// `None` when the response carries no body; within it, a `logging_enabled`
-    /// without a target means logging is disabled.
+    /// The container that stores the logging state of the bucket. `None` when the
+    /// response carries no body.
     pub bucket_logging_status: Option<BucketLoggingStatus>,
 
     pub(crate) status: i32,
@@ -424,8 +419,8 @@ impl GetUserDefinedLogFieldsConfigRequest {
 /// The result for the GetUserDefinedLogFieldsConfig operation.
 #[derive(Debug, Default)]
 pub struct GetUserDefinedLogFieldsConfigResult {
-    /// The container for the user-defined logging configuration read back from the
-    /// bucket. `None` when the response carries no body.
+    /// The container that stores the user-defined log fields of the bucket. `None`
+    /// when the response carries no body.
     pub user_defined_log_fields_configuration: Option<UserDefinedLogFieldsConfiguration>,
 
     pub(crate) status: i32,

@@ -10,9 +10,6 @@ use std::collections::HashMap;
 
 /// The container that stores the default server-side encryption method, serialized
 /// as the `<ApplyServerSideEncryptionByDefault>` XML element.
-///
-/// The whole rule is replaced on every write, so a field the new body leaves out
-/// is dropped rather than kept.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct ApplyServerSideEncryptionByDefault {
     /// The server-side encryption algorithm that is used to encrypt objects in the
@@ -36,10 +33,7 @@ pub struct ApplyServerSideEncryptionByDefault {
 /// serialized as the `<ServerSideEncryptionRule>` XML root element.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct ServerSideEncryptionRule {
-    /// The container that stores the default server-side encryption method. A bucket
-    /// that never configured a rule does not answer with a body at all: the read
-    /// fails with `NoSuchServerSideEncryptionRule`, which is also the state a delete
-    /// leaves behind.
+    /// The container that stores the default server-side encryption method.
     #[serde(
         rename = "ApplyServerSideEncryptionByDefault",
         skip_serializing_if = "Option::is_none"
@@ -174,9 +168,8 @@ impl GetBucketEncryptionRequest {
 /// The result for the GetBucketEncryption operation.
 #[derive(Debug, Default)]
 pub struct GetBucketEncryptionResult {
-    /// The container that stores the encryption rule read back from the bucket.
-    /// `None` when the response carries no body; a bucket without a rule fails the
-    /// read instead.
+    /// The container that stores the server-side encryption rule of the bucket.
+    /// `None` when the response carries no body.
     pub server_side_encryption_rule: Option<ServerSideEncryptionRule>,
 
     pub(crate) status: i32,

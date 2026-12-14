@@ -275,7 +275,6 @@ mod tests {
                 .referers,
             vec!["http://www.refuse.com".to_string()]
         );
-        assert!(!result.allow_empty_referer());
         assert_eq!(result.status(), 200);
     }
 
@@ -290,7 +289,7 @@ mod tests {
             .referer_configuration
             .as_ref()
             .expect("a configuration body");
-        assert!(result.allow_empty_referer());
+        assert_eq!(config.allow_empty_referer, Some(true));
         assert_eq!(config.allow_truncate_query_string, None);
         assert!(config.referer_list.is_none());
         assert!(config.referer_blacklist.is_none());
@@ -302,7 +301,6 @@ mod tests {
 
         let result = to_get_bucket_referer(output).unwrap();
         assert!(result.referer_configuration.is_none());
-        assert!(!result.allow_empty_referer());
         assert_eq!(result.status(), 200);
     }
 

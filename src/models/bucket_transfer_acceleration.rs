@@ -11,12 +11,8 @@ use std::collections::HashMap;
 /// as the `<TransferAccelerationConfiguration>` XML root element.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct TransferAccelerationConfiguration {
-    /// Whether objects in the bucket are served through the acceleration endpoint. The
-    /// acceleration domain of the account has to be enabled in the console before the
-    /// setting means anything, but the flag itself is per bucket, and disabling it through
-    /// this element is what the setting has instead of a Delete counterpart: once a bucket
-    /// has carried the container, the read keeps answering with `false` rather than
-    /// refusing again.
+    /// Specifies whether to enable transfer acceleration for the bucket. Valid values
+    /// are `true` and `false`.
     #[serde(rename = "Enabled", skip_serializing_if = "Option::is_none")]
     pub enabled: Option<bool>,
 }
@@ -35,11 +31,7 @@ pub struct PutBucketTransferAccelerationRequest {
     /// The name of the bucket.
     pub bucket: Option<String>,
 
-    /// The setting to write, carried in the XML request body. The operation takes the
-    /// whole container rather than merging it, so a write of `<Enabled>true</Enabled>`
-    /// and a write of `<Enabled>false</Enabled>` are the only two states, and disabling
-    /// is what the operation has instead of a Delete counterpart. A container that leaves
-    /// the element out is serialized faithfully and refused with `MalformedXML`.
+    /// The transfer acceleration setting to apply.
     pub transfer_acceleration_configuration: Option<TransferAccelerationConfiguration>,
 
     /// Common extension bag (custom headers / query parameters).
@@ -157,10 +149,8 @@ impl GetBucketTransferAccelerationRequest {
 /// The result for the GetBucketTransferAcceleration operation.
 #[derive(Debug, Default)]
 pub struct GetBucketTransferAccelerationResult {
-    /// The container that stores the setting read back from the bucket. `None` when the
-    /// response carries no body. A bucket that never carried the container refuses the read
-    /// with `NoSuchTransferAccelerationConfiguration`, the way an unset logging or encryption
-    /// configuration does.
+    /// The container that stores the transfer acceleration setting of the bucket.
+    /// `None` when the response carries no body.
     pub transfer_acceleration_configuration: Option<TransferAccelerationConfiguration>,
 
     pub(crate) status: i32,

@@ -203,8 +203,8 @@ impl GetBucketCorsRequest {
 /// The result for the GetBucketCors operation.
 #[derive(Debug, Default)]
 pub struct GetBucketCorsResult {
-    /// The container that stores the rules and the `ResponseVary` flag read back
-    /// from the bucket. `None` when the response carries no body.
+    /// The container that stores the CORS configuration of the bucket. `None` when
+    /// the response carries no body.
     pub cors_configuration: Option<CORSConfiguration>,
 
     pub(crate) status: i32,
@@ -303,9 +303,6 @@ impl DeleteBucketCorsResult {
 
 /// Request for [`Client::option_object`](crate::client::Client::option_object).
 ///
-/// The preflight names an object the way an object request does, but the answer it gets is decided
-/// by the CORS rules of the bucket: the operation carries no body and reads no object data.
-///
 /// Typed property fields are `pub`: construct it literally
 /// (`OptionObjectRequest { bucket, key, origin, access_control_request_method, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through
@@ -364,9 +361,6 @@ impl OptionObjectRequest {
 }
 
 /// The result for the OptionObject operation.
-///
-/// The answer is the set of response headers, and a preflight the rules do not match simply leaves
-/// the corresponding header out rather than answering empty.
 #[derive(Debug, Default)]
 pub struct OptionObjectResult {
     pub(crate) status: i32,
@@ -388,15 +382,13 @@ impl OptionObjectResult {
         &self.headers
     }
 
-    /// The methods the matched rule allows. `None` when the request is denied, since a denied
-    /// preflight does not carry the header.
+    /// The methods the matched rule allows.
     #[inline]
     pub fn access_control_allow_methods(&self) -> Option<&str> {
         self.headers.get("access-control-allow-methods")
     }
 
-    /// The request headers the matched rule allows. `None` when the request includes a header that
-    /// is not allowed, since the response then leaves the header out.
+    /// The request headers the matched rule allows.
     #[inline]
     pub fn access_control_allow_headers(&self) -> Option<&str> {
         self.headers.get("access-control-allow-headers")
@@ -408,8 +400,7 @@ impl OptionObjectResult {
         self.headers.get("access-control-expose-headers")
     }
 
-    /// The duration, in seconds, that the browser may cache the preflight result. `None` when the
-    /// matched rule names no `MaxAgeSeconds` element.
+    /// The duration, in seconds, that the browser may cache the preflight result.
     #[inline]
     pub fn access_control_max_age(&self) -> Option<i64> {
         self.headers
@@ -417,7 +408,7 @@ impl OptionObjectResult {
             .and_then(|value| value.parse::<i64>().ok())
     }
 
-    /// The origin the matched rule echoes back. `None` when the request is denied.
+    /// The origin the matched rule echoes back.
     #[inline]
     pub fn access_control_allow_origin(&self) -> Option<&str> {
         self.headers.get("access-control-allow-origin")

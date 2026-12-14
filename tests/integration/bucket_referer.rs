@@ -92,7 +92,7 @@ async fn test_put_get_bucket_referer() {
         .referer_configuration
         .as_ref()
         .expect("a configuration body");
-    assert!(!result.allow_empty_referer());
+    assert_eq!(config.allow_empty_referer, Some(false));
     assert_eq!(config.allow_truncate_query_string, Some(true));
     assert_eq!(config.truncate_path, Some(true));
     assert_eq!(
@@ -162,7 +162,7 @@ async fn test_put_bucket_referer_overwrites() {
         .referer_configuration
         .as_ref()
         .expect("a configuration body");
-    assert!(result.allow_empty_referer());
+    assert_eq!(config.allow_empty_referer, Some(true));
     assert_eq!(
         config.referer_list.as_ref().expect("a whitelist").referers,
         vec!["http://www.taobao.com".to_string()]
@@ -208,7 +208,11 @@ async fn test_bucket_referer_with_the_v1_signature() {
     .await;
 
     let result = wait_referer(&client, &bucket, 1).await;
-    assert!(!result.allow_empty_referer());
+    let config = result
+        .referer_configuration
+        .as_ref()
+        .expect("a configuration body");
+    assert_eq!(config.allow_empty_referer, Some(false));
 
     delete_bucket(&client, &bucket).await;
 }

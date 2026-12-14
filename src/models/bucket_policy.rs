@@ -10,13 +10,9 @@ use std::collections::HashMap;
 
 /// The container that stores the public-access verdict derived from the bucket
 /// policy, serialized as the `<PolicyStatus>` XML root element.
-///
-/// The verdict describes the policy the bucket carries, so it is readable even while
-/// no policy exists: such a bucket reports `IsPublic` as `false`.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct PolicyStatus {
-    /// Indicates whether the current bucket policy allows public access. The service
-    /// answers `true` or `false`, and reads as `None` only when the element is absent.
+    /// Indicates whether the current bucket policy allows public access.
     #[serde(rename = "IsPublic", skip_serializing_if = "Option::is_none")]
     pub is_public: Option<bool>,
 }
@@ -34,12 +30,8 @@ pub struct PutBucketPolicyRequest {
     pub bucket: Option<String>,
 
     /// The bucket policy, written as a JSON document that carries the `Version` and
-    /// `Statement` elements. The document is sent verbatim, and a body the service
-    /// cannot parse is refused with `InvalidPolicyDocument`; a `Statement` set that
-    /// names nothing counts as one.
-    ///
-    /// A statement that grants public access is only accepted while the bucket allows
-    /// public access.
+    /// `Statement` elements. A statement that grants public access is only accepted
+    /// while the bucket allows public access.
     pub body: Option<String>,
 
     /// Common extension bag (custom headers / query parameters).

@@ -11,11 +11,8 @@ use std::collections::HashMap;
 /// `<AccessMonitorConfiguration>` XML root element.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct AccessMonitorConfiguration {
-    /// The access tracking status of the bucket. The service knows only the two values
-    /// below, and compares them case-sensitively.
-    ///
-    /// * `Enabled`: access tracking is enabled.
-    /// * `Disabled`: access tracking is disabled.
+    /// The access tracking status of the bucket. Valid values are `Enabled` and
+    /// `Disabled`.
     #[serde(rename = "Status", skip_serializing_if = "Option::is_none")]
     pub status: Option<String>,
 }
@@ -34,8 +31,7 @@ pub struct PutBucketAccessMonitorRequest {
     /// The name of the bucket.
     pub bucket: Option<String>,
 
-    /// The request body schema, which the operation requires. It is sent as it is built
-    /// here, and a container without a usable status comes back as `MalformedXML`.
+    /// The access tracking status to apply.
     pub access_monitor_configuration: Option<AccessMonitorConfiguration>,
 
     /// Common extension bag (custom headers / query parameters).
@@ -153,9 +149,8 @@ impl GetBucketAccessMonitorRequest {
 /// The result for the GetBucketAccessMonitor operation.
 #[derive(Debug, Default)]
 pub struct GetBucketAccessMonitorResult {
-    /// The setting read back from the bucket. Every bucket has a tracking state — a bucket
-    /// nobody configured answers with `Disabled` — so the read never refuses the way an
-    /// unset logging, encryption or transfer acceleration configuration does.
+    /// The container that stores the access tracking status of the bucket. `None`
+    /// when the response carries no body.
     pub access_monitor_configuration: Option<AccessMonitorConfiguration>,
 
     pub(crate) status: i32,

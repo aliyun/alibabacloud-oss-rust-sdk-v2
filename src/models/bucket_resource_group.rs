@@ -11,11 +11,8 @@ use std::collections::HashMap;
 /// `<BucketResourceGroupConfiguration>` XML root element.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct BucketResourceGroupConfiguration {
-    /// The ID of the resource group the bucket belongs to. OSS organizes resources
-    /// into resource groups so that they can be administered and billed as a set; a
-    /// bucket created without naming one lands in the default resource group of the
-    /// account. That group has an ID of its own rather than a fixed placeholder, so a
-    /// write that means to move back reads the ID first or sends an empty one.
+    /// The ID of the resource group the bucket belongs to. A bucket created without
+    /// naming one belongs to the default resource group of the account.
     #[serde(rename = "ResourceGroupId", skip_serializing_if = "Option::is_none")]
     pub resource_group_id: Option<String>,
 }
@@ -34,11 +31,7 @@ pub struct PutBucketResourceGroupRequest {
     /// The name of the bucket.
     pub bucket: Option<String>,
 
-    /// The resource group to move the bucket into. An ID the account does not own or
-    /// cannot use is refused with `ResourceGroupIdPreCheckError`, and a configuration that
-    /// leaves the ID out altogether is refused with `MalformedXML`. An empty ID is accepted
-    /// and reads back as the default group, which is the way a bucket is moved back: the
-    /// operation has no Delete counterpart.
+    /// The resource group to move the bucket into.
     pub bucket_resource_group_configuration: Option<BucketResourceGroupConfiguration>,
 
     /// Common extension bag (custom headers / query parameters).
@@ -156,11 +149,8 @@ impl GetBucketResourceGroupRequest {
 /// The result for the GetBucketResourceGroup operation.
 #[derive(Debug, Default)]
 pub struct GetBucketResourceGroupResult {
-    /// The container that stores the resource group read back from the bucket. `None`
-    /// when the response carries no body. The setting always has something to report:
-    /// a bucket created without an explicit resource group answers with the ID of the
-    /// default resource group of the account, so the read does not fail the way an
-    /// unset logging or encryption configuration does.
+    /// The container that stores the resource group of the bucket. `None` when the
+    /// response carries no body.
     pub bucket_resource_group_configuration: Option<BucketResourceGroupConfiguration>,
 
     pub(crate) status: i32,

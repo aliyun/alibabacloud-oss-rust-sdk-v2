@@ -23,15 +23,16 @@ async fn main() {
     {
         Ok(result) => {
             println!(
-                "status code: {}, requestId: {}, allowEmptyReferer: {}",
+                "status code: {}, requestId: {}",
                 result.status(),
                 common::request_id(result.headers()),
-                result.allow_empty_referer()
             );
             if let Some(config) = result.referer_configuration.as_ref() {
                 println!(
-                    "allowTruncateQueryString: {:?}, truncatePath: {:?}",
-                    config.allow_truncate_query_string, config.truncate_path
+                    "allowEmptyReferer: {:?}, allowTruncateQueryString: {:?}, truncatePath: {:?}",
+                    config.allow_empty_referer,
+                    config.allow_truncate_query_string,
+                    config.truncate_path
                 );
                 if let Some(list) = config.referer_list.as_ref() {
                     for referer in &list.referers {

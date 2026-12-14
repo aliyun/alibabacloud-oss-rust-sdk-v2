@@ -16,9 +16,8 @@ use std::collections::HashMap;
 /// `<PublicAccessBlockConfiguration>` XML root element.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct PublicAccessBlockConfiguration {
-    /// Specifies whether to enable Block Public Access. Valid values are `true` and `false`
-    /// (the default). With it on, the account's or the bucket's resources that grant access to
-    /// everyone are ignored rather than served.
+    /// Specifies whether to enable Block Public Access. Valid values are `true` and
+    /// `false`.
     #[serde(rename = "BlockPublicAccess", skip_serializing_if = "Option::is_none")]
     pub block_public_access: Option<bool>,
 }

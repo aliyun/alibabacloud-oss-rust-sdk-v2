@@ -21,12 +21,8 @@ pub struct PutBucketTagsRequest {
     /// The name of the bucket.
     pub bucket: Option<String>,
 
-    /// The tags to configure. The set replaces every tag the bucket already has, so a
-    /// tag the new body leaves out is removed with it; clearing all of them is what
-    /// [`DeleteBucketTagsRequest`] does, because a body without tags is refused with
-    /// `MalformedXML`. The service takes at most 20 tags, refuses a key it reserves for
-    /// itself (`Aliyun`-prefixed, and an empty key) with `InvalidArgument`, and refuses a
-    /// key the body repeats with `RepeatedTags` rather than keeping one of them.
+    /// The tags to configure. The set replaces every tag the bucket already has.
+    /// You can configure up to 20 tags in each request.
     pub tagging: Option<Tagging>,
 
     /// Common extension bag (custom headers / query parameters).
@@ -177,9 +173,7 @@ impl GetBucketTagsResult {
         &self.headers
     }
 
-    /// The tags the bucket carries, in the order the service returned them. An
-    /// untagged bucket has none to report, which is not an error: unlike logging or
-    /// encryption, the read answers 200 with an empty `<Tagging>` body.
+    /// The tags the bucket carries, in the order the service returned them.
     #[inline]
     pub fn tags(&self) -> &Vec<Tag> {
         &self.tags

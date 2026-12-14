@@ -12,10 +12,8 @@ use std::collections::HashMap;
 /// `<RequestPaymentConfiguration>` XML root element.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct RequestPaymentConfiguration {
-    /// Who pays the request and traffic fees. Valid values are `BucketOwner`, the
-    /// default of a bucket that never configured the setting, and `Requester`, which
-    /// makes an anonymous or RAM-user caller pay and requires it to send the
-    /// `x-oss-request-payer` header with every request to the bucket.
+    /// Who pays the request and traffic fees. Valid values are `BucketOwner` and
+    /// `Requester`.
     #[serde(rename = "Payer", skip_serializing_if = "Option::is_none")]
     pub payer: Option<String>,
 }
@@ -34,9 +32,7 @@ pub struct PutBucketRequestPaymentRequest {
     /// The name of the bucket.
     pub bucket: Option<String>,
 
-    /// The payment configuration to apply. A value outside `BucketOwner` and
-    /// `Requester` is serialized faithfully and refused by the service with
-    /// `MalformedXML`.
+    /// The payment configuration to apply.
     pub request_payment_configuration: Option<RequestPaymentConfiguration>,
 
     /// Common extension bag (custom headers / query parameters).
@@ -154,10 +150,7 @@ impl GetBucketRequestPaymentRequest {
 /// The result for the GetBucketRequestPayment operation.
 #[derive(Debug, Default)]
 pub struct GetBucketRequestPaymentResult {
-    /// The container that stores the payer read back from the bucket. `None` when the
-    /// response carries no body. Unlike logging or encryption, the setting always has a
-    /// value to report: a bucket that never configured it answers with the default
-    /// `BucketOwner`.
+    /// The container that stores the payer of the bucket.
     pub request_payment_configuration: Option<RequestPaymentConfiguration>,
 
     pub(crate) status: i32,

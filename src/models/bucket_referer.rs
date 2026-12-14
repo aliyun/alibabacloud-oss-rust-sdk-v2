@@ -214,17 +214,4 @@ impl GetBucketRefererResult {
     pub fn headers(&self) -> &Headers {
         &self.headers
     }
-
-    /// Whether a request whose Referer field is empty is allowed, or `false`
-    /// when the server did not return the flag.
-    ///
-    /// Convenience shortcut for `referer_configuration.allow_empty_referer`;
-    /// read the struct member directly when the full container is needed.
-    #[inline]
-    pub fn allow_empty_referer(&self) -> bool {
-        self.referer_configuration
-            .as_ref()
-            .and_then(|config| config.allow_empty_referer)
-            .unwrap_or(false)
-    }
 }

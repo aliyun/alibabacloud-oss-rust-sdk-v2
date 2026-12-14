@@ -20,7 +20,7 @@ my-bucket --key my-object`.
 
 | Sample | API |
 |--------|-----|
-| [put_bucket.rs](src/bin/put_bucket.rs) | PutBucket |
+| [put_bucket.rs](src/bin/put_bucket.rs) | PutBucket (with an optional `--resource-group-id`) |
 | [delete_bucket.rs](src/bin/delete_bucket.rs) | DeleteBucket |
 | [get_bucket_acl.rs](src/bin/get_bucket_acl.rs) | GetBucketAcl |
 | [put_bucket_acl.rs](src/bin/put_bucket_acl.rs) | PutBucketAcl |
@@ -53,6 +53,8 @@ my-bucket --key my-object`.
 | [get_bucket_policy_status.rs](src/bin/get_bucket_policy_status.rs) | GetBucketPolicyStatus |
 | [put_bucket_request_payment.rs](src/bin/put_bucket_request_payment.rs) | PutBucketRequestPayment |
 | [get_bucket_request_payment.rs](src/bin/get_bucket_request_payment.rs) | GetBucketRequestPayment |
+| [put_bucket_resource_group.rs](src/bin/put_bucket_resource_group.rs) | PutBucketResourceGroup (an empty id moves the bucket back to the default group) |
+| [get_bucket_resource_group.rs](src/bin/get_bucket_resource_group.rs) | GetBucketResourceGroup |
 | [put_bucket_tags.rs](src/bin/put_bucket_tags.rs) | PutBucketTags |
 | [get_bucket_tags.rs](src/bin/get_bucket_tags.rs) | GetBucketTags |
 | [delete_bucket_tags.rs](src/bin/delete_bucket_tags.rs) | DeleteBucketTags (all tags, or the keys the subresource names) |

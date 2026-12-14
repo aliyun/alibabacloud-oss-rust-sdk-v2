@@ -32,6 +32,9 @@ pub(crate) fn from_put_bucket(
     if let Some(acl) = &request.acl {
         input.headers.insert("x-oss-acl", acl);
     }
+    if let Some(v) = &request.resource_group_id {
+        input.headers.insert("x-oss-resource-group-id", v);
+    }
 
     // The configuration is the XML body, sent only when present. Content-MD5 is
     // computed from the serialized body, or the empty-body digest when there is
@@ -358,6 +361,7 @@ mod tests {
         let request = PutBucketRequest {
             bucket: Some("bucket".to_string()),
             acl: Some("private".to_string()),
+            resource_group_id: Some("rg-aekz****".to_string()),
             create_bucket_configuration: Some(CreateBucketConfiguration {
                 storage_class: Some("IA".to_string()),
                 data_redundancy_type: Some("ZRS".to_string()),
@@ -370,6 +374,10 @@ mod tests {
         assert_eq!(input.method, http::Method::PUT);
         assert_eq!(input.bucket.as_deref(), Some("bucket"));
         assert_eq!(input.headers.get("x-oss-acl"), Some("private"));
+        assert_eq!(
+            input.headers.get("x-oss-resource-group-id"),
+            Some("rg-aekz****")
+        );
 
         let expected_xml = "<CreateBucketConfiguration><StorageClass>IA</StorageClass><DataRedundancyType>ZRS</DataRedundancyType></CreateBucketConfiguration>";
         assert_eq!(drain_input_body(&input).await, expected_xml.as_bytes());
@@ -389,6 +397,9 @@ mod tests {
         let input = from_put_bucket(&request).unwrap();
         assert!(input.body.is_none());
         assert_eq!(input.headers.get("x-oss-acl"), None);
+        // A bucket created without the header belongs to the default resource group, which
+        // is what leaving the header out means.
+        assert_eq!(input.headers.get("x-oss-resource-group-id"), None);
         assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
     }
 
@@ -397,14 +408,20 @@ mod tests {
         let mut request = PutBucketRequest {
             bucket: Some("bucket".to_string()),
             acl: Some("private".to_string()),
+            resource_group_id: Some("rg-aekz****".to_string()),
             ..Default::default()
         };
         // Different case, but header names normalize at merge time. Common is
         // applied first, then the typed property wins.
         request.set_header("x-oss-acl", "public-read");
+        request.set_header("X-OSS-Resource-Group-Id", "rg-from-bag");
 
         let input = from_put_bucket(&request).unwrap();
         assert_eq!(input.headers.get("x-oss-acl"), Some("private"));
+        assert_eq!(
+            input.headers.get("x-oss-resource-group-id"),
+            Some("rg-aekz****")
+        );
     }
 
     #[test]

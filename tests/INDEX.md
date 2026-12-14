@@ -112,6 +112,21 @@ Conventions:
   through an empty PUT. A DELETE whose `tagging` subresource carries a list of keys
   removes only those tags, which the test reaches through `set_parameter` because the
   request has no typed field for it.
+- A bucket belongs to a resource group whether or not anyone moved it, so `GetBucketResourceGroup`
+  answers `200` with the ID of the default group of the account rather than failing the way an
+  unset logging or encryption configuration does, and the ID agrees with the one `GetBucketInfo`
+  reports. There is no DELETE for the setting: an empty `ResourceGroupId` writes the default group
+  back, while a body that leaves the element out is refused with `400 MalformedXML`. The service
+  prechecks the ID, so a value the account cannot use comes back as `400 ResourceGroupIdPreCheckError`
+  — including the `rg-default-id` stand-in some siblings document — which is why the tests write the
+  ID they read. A write to a bucket that is gone is refused over the body before the bucket is looked
+  up, so it reports `MalformedXML` where the read reports `NoSuchBucket`.
+- `PutBucket` carries the same setting through the `x-oss-resource-group-id` header instead of a
+  body, so its refusals differ from those of the settings write: an unusable ID still fails the
+  precheck with `400 ResourceGroupIdPreCheckError`, but it happens before the bucket exists and
+  leaves nothing behind, and an empty header value is a `400 InvalidArgument` rather than the move
+  back to the default group. A creation that names no ID lands in that default group too, which is
+  why the header and the settings read report the same value.
 
 | Module | Covers |
 |--------|--------|
@@ -126,6 +141,7 @@ Conventions:
 | `bucket_objects` | ListObjects (prefix, delimiter, marker pagination) and ListObjectsV2: prefix, delimiter, pagination |
 | `bucket_referer` | PutBucketReferer (whitelist + blacklist, overwrite semantics, V1 signature), GetBucketReferer (allow flags, missing bucket) |
 | `bucket_request_payment` | PutBucketRequestPayment (BucketOwner/Requester, overwrite semantics, unknown and missing payer, V1 signature), GetBucketRequestPayment (default of a fresh bucket, the payer header of an object request, missing bucket) |
+| `bucket_resource_group` | PutBucketResourceGroup (the id the read reported, an empty id, an unusable id, a body without the id, V1 signature), GetBucketResourceGroup (the default group of a fresh bucket, the id GetBucketInfo agrees with, missing bucket), PutBucket (the id through the header, no header, an unusable id, an empty id) |
 | `bucket_tags` | PutBucketTags (tag set, replace semantics, empty and repeated and reserved keys, count limit, V1 signature), GetBucketTags (untagged bucket, escaped characters, missing bucket), DeleteBucketTags (204, twice, selected keys, missing bucket) |
 | `bucket_versioning` | PutBucketVersioning (Enabled/Suspended, invalid status), GetBucketVersioning (unconfigured bucket), ListObjectVersions (versions + delete markers, delimiter, pagination, missing bucket) |
 | `object_basic` | PutObject (text/bytes/empty/stream/headers), GetObject (full/range/streaming), HeadObject, DeleteObject, DeleteMultipleObjects, RestoreObject (accepted, already in progress), CleanRestoredObject (task running) |

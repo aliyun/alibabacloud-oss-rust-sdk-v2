@@ -252,6 +252,15 @@ pub struct PutBucketRequest {
     pub bucket: Option<String>,
     /// The ACL for the bucket.
     pub acl: Option<String>,
+    /// The resource group the bucket is created in, which is sent in the
+    /// `x-oss-resource-group-id` header. Without the header the bucket lands in the
+    /// default resource group of the account, and that group is what
+    /// [`Client::put_bucket_resource_group`](crate::client::Client::put_bucket_resource_group)
+    /// moves an existing bucket to. The service prechecks the value, so an ID the account
+    /// cannot use — including the `rg-default-id` placeholder some siblings document — is
+    /// refused with `ResourceGroupIdPreCheckError`, and an empty one with `InvalidArgument`.
+    /// An Anywhere Bucket takes no resource group at all.
+    pub resource_group_id: Option<String>,
     /// The bucket configuration carried in the XML request body. When `None`,
     /// no body is sent.
     pub create_bucket_configuration: Option<CreateBucketConfiguration>,

@@ -21,6 +21,7 @@
 
 mod serde_bucket_acl;
 mod serde_bucket_basic;
+mod serde_bucket_cors;
 mod serde_bucket_referer;
 mod serde_bucket_versioning;
 mod serde_object_acl;
@@ -34,6 +35,7 @@ mod serde_utils;
 
 pub(crate) use self::serde_bucket_acl::*;
 pub(crate) use self::serde_bucket_basic::*;
+pub(crate) use self::serde_bucket_cors::*;
 pub(crate) use self::serde_bucket_referer::*;
 pub(crate) use self::serde_bucket_versioning::*;
 pub(crate) use self::serde_object_acl::*;

@@ -35,6 +35,9 @@ my-bucket --key my-object`.
 | [list_object_versions.rs](src/bin/list_object_versions.rs) | ListObjectVersions |
 | [put_bucket_referer.rs](src/bin/put_bucket_referer.rs) | PutBucketReferer |
 | [get_bucket_referer.rs](src/bin/get_bucket_referer.rs) | GetBucketReferer |
+| [put_bucket_cors.rs](src/bin/put_bucket_cors.rs) | PutBucketCors |
+| [get_bucket_cors.rs](src/bin/get_bucket_cors.rs) | GetBucketCors |
+| [delete_bucket_cors.rs](src/bin/delete_bucket_cors.rs) | DeleteBucketCors |
 
 ## Object
 

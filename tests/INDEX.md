@@ -69,6 +69,9 @@ Conventions:
 - Versioning state is not readable the instant `PutBucketVersioning` succeeds, so
   those tests poll `GetBucketVersioning` until the expected state appears before
   depending on it.
+- A CORS configuration is likewise not published the instant `PutBucketCors`
+  succeeds, and not gone the instant `DeleteBucketCors` succeeds, so those
+  tests poll `GetBucketCors` until the expected rules appear or disappear.
 - `GetBucketStat` counters lag several minutes behind writes, so that test asserts
   only the zeros of a freshly created bucket; the whole body is covered by the
   transform unit tests instead.
@@ -79,6 +82,7 @@ Conventions:
 | `extensions` | IsObjectExist (uploaded, deleted, never written, missing bucket, invalid credentials), IsBucketExist (created, never created, deleted, invalid credentials), both with per-operation options |
 | `bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |
 | `bucket_acl` | PutBucketAcl, GetBucketAcl |
+| `bucket_cors` | PutBucketCors (full rules, overwrite semantics, V1 signature), GetBucketCors (rules, response vary, missing bucket), DeleteBucketCors (NoSuchCORSConfiguration, missing bucket) |
 | `bucket_objects` | ListObjects (prefix, delimiter, marker pagination) and ListObjectsV2: prefix, delimiter, pagination |
 | `bucket_referer` | PutBucketReferer (whitelist + blacklist, overwrite semantics, V1 signature), GetBucketReferer (allow flags, missing bucket) |
 | `bucket_versioning` | PutBucketVersioning (Enabled/Suspended, invalid status), GetBucketVersioning (unconfigured bucket), ListObjectVersions (versions + delete markers, delimiter, pagination, missing bucket) |

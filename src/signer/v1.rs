@@ -47,6 +47,7 @@ const REQUIRED_SIGNED_PARAMETERS: &[&str] = &[
     "symlink",
     "seal",
     "cleanRestoredObject",
+    "cors",
 ];
 
 /// This module provides the implementation of the SignerV1 struct, which is
@@ -651,6 +652,48 @@ mod tests {
              x-oss-date:Wed, 28 Dec 2022 10:27:41 GMT\n/examplebucket/?referer",
             sign_ctx.string_to_sign
         );
+    }
+
+    /// The CORS rules are managed through the `cors` subresource of a bucket, so
+    /// all three of its operations carry it into the canonicalized resource.
+    #[tokio::test]
+    async fn test_auth_header_bucket_cors() {
+        let cred = get_cred("ak", "sk", &[]).await;
+        let sign_time: DateTime<Utc> =
+            DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT")
+                .unwrap()
+                .into();
+
+        for method in [Method::PUT, Method::GET, Method::DELETE] {
+            let mut request = RequestMessage::new(
+                method.clone(),
+                "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?cors".to_string(),
+            );
+            request
+                .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
+                .unwrap();
+            request
+                .insert_header("Content-MD5", "1B2M2Y8AsgTpgAmY7PhCfg==")
+                .unwrap();
+            request
+                .insert_header("Content-Type", "application/xml")
+                .unwrap();
+            let sign_ctx = &mut SigningContext {
+                bucket: Some("examplebucket".into()),
+                credentials: cred.clone().into(),
+                time: sign_time.into(),
+                ..Default::default()
+            };
+            let _ = SignerV1 {}.sign(sign_ctx, &mut request);
+            assert_eq!(
+                format!(
+                    "{method}\n1B2M2Y8AsgTpgAmY7PhCfg==\napplication/xml\n\
+                     Wed, 28 Dec 2022 10:27:41 GMT\nx-oss-date:Wed, 28 Dec 2022 10:27:41 GMT\n\
+                     /examplebucket/?cors"
+                ),
+                sign_ctx.string_to_sign
+            );
+        }
     }
 
     #[tokio::test]

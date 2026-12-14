@@ -4,6 +4,7 @@
 mod bucket_acl;
 mod bucket_basic;
 mod bucket_cors;
+mod bucket_logging;
 mod bucket_referer;
 mod bucket_versioning;
 mod extensions;

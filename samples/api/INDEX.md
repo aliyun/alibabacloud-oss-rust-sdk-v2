@@ -38,6 +38,12 @@ my-bucket --key my-object`.
 | [put_bucket_cors.rs](src/bin/put_bucket_cors.rs) | PutBucketCors |
 | [get_bucket_cors.rs](src/bin/get_bucket_cors.rs) | GetBucketCors |
 | [delete_bucket_cors.rs](src/bin/delete_bucket_cors.rs) | DeleteBucketCors |
+| [put_bucket_logging.rs](src/bin/put_bucket_logging.rs) | PutBucketLogging |
+| [get_bucket_logging.rs](src/bin/get_bucket_logging.rs) | GetBucketLogging |
+| [delete_bucket_logging.rs](src/bin/delete_bucket_logging.rs) | DeleteBucketLogging |
+| [put_user_defined_log_fields_config.rs](src/bin/put_user_defined_log_fields_config.rs) | PutUserDefinedLogFieldsConfig |
+| [get_user_defined_log_fields_config.rs](src/bin/get_user_defined_log_fields_config.rs) | GetUserDefinedLogFieldsConfig |
+| [delete_user_defined_log_fields_config.rs](src/bin/delete_user_defined_log_fields_config.rs) | DeleteUserDefinedLogFieldsConfig |
 
 ## Object
 

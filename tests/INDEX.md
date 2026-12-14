@@ -72,6 +72,13 @@ Conventions:
 - A CORS configuration is likewise not published the instant `PutBucketCors`
   succeeds, and not gone the instant `DeleteBucketCors` succeeds, so those
   tests poll `GetBucketCors` until the expected rules appear or disappear.
+- Logging state propagates the same way, so those tests poll `GetBucketLogging`
+  until the `LoggingEnabled` element carries the written target, and until it is
+  gone again after the delete. A bucket that never enabled logging keeps the element
+  and leaves it empty, so the target is what tells the states apart. The custom log
+  fields propagate the same way too, but an unconfigured bucket refuses the read
+  with `404 NoSuchUserDefinedLogFieldsConfig`, so those tests poll until the read
+  answers with the written sets and until it refuses again after the delete.
 - `GetBucketStat` counters lag several minutes behind writes, so that test asserts
   only the zeros of a freshly created bucket; the whole body is covered by the
   transform unit tests instead.
@@ -83,6 +90,7 @@ Conventions:
 | `bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |
 | `bucket_acl` | PutBucketAcl, GetBucketAcl |
 | `bucket_cors` | PutBucketCors (full rules, overwrite semantics, V1 signature), GetBucketCors (rules, response vary, missing bucket), DeleteBucketCors (NoSuchCORSConfiguration, missing bucket) |
+| `bucket_logging` | PutBucketLogging (enabled target/prefix, added role, overwrite semantics, V1 signature), GetBucketLogging (disabled bucket, missing bucket), DeleteBucketLogging (204, missing bucket), PutUserDefinedLogFieldsConfig (header and parameter sets, overwrite semantics), GetUserDefinedLogFieldsConfig (unconfigured bucket, missing bucket), DeleteUserDefinedLogFieldsConfig (204, missing bucket) |
 | `bucket_objects` | ListObjects (prefix, delimiter, marker pagination) and ListObjectsV2: prefix, delimiter, pagination |
 | `bucket_referer` | PutBucketReferer (whitelist + blacklist, overwrite semantics, V1 signature), GetBucketReferer (allow flags, missing bucket) |
 | `bucket_versioning` | PutBucketVersioning (Enabled/Suspended, invalid status), GetBucketVersioning (unconfigured bucket), ListObjectVersions (versions + delete markers, delimiter, pagination, missing bucket) |

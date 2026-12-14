@@ -127,6 +127,14 @@ Conventions:
   leaves nothing behind, and an empty header value is a `400 InvalidArgument` rather than the move
   back to the default group. A creation that names no ID lands in that default group too, which is
   why the header and the settings read report the same value.
+- The transfer acceleration flag propagates the same way, so those tests poll `GetBucketTransferAcceleration`
+  until it carries the written value and `GetBucketInfo` until its `TransferAcceleration` element words the
+  same state. Unlike the payment setting, an unconfigured bucket has no default to report: the read refuses
+  with `404 NoSuchTransferAccelerationConfiguration`, while the info read words the absence as `Disabled`.
+  Once written, the container stays — a write of `false` leaves the read answering `false` rather than
+  refusing again — which is how the setting goes back, since there is no DELETE. A body without the
+  `Enabled` element is refused with `400 MalformedXML`, and a write to a bucket that is gone reports
+  `NoSuchBucket` rather than the `MalformedXML` the resource group write reports.
 
 | Module | Covers |
 |--------|--------|
@@ -143,6 +151,7 @@ Conventions:
 | `bucket_request_payment` | PutBucketRequestPayment (BucketOwner/Requester, overwrite semantics, unknown and missing payer, V1 signature), GetBucketRequestPayment (default of a fresh bucket, the payer header of an object request, missing bucket) |
 | `bucket_resource_group` | PutBucketResourceGroup (the id the read reported, an empty id, an unusable id, a body without the id, V1 signature), GetBucketResourceGroup (the default group of a fresh bucket, the id GetBucketInfo agrees with, missing bucket), PutBucket (the id through the header, no header, an unusable id, an empty id) |
 | `bucket_tags` | PutBucketTags (tag set, replace semantics, empty and repeated and reserved keys, count limit, V1 signature), GetBucketTags (untagged bucket, escaped characters, missing bucket), DeleteBucketTags (204, twice, selected keys, missing bucket) |
+| `bucket_transfer_acceleration` | PutBucketTransferAcceleration (enabled, disabled, a body without the flag, V1 signature), GetBucketTransferAcceleration (unconfigured bucket, the state GetBucketInfo words the same way, missing bucket) |
 | `bucket_versioning` | PutBucketVersioning (Enabled/Suspended, invalid status), GetBucketVersioning (unconfigured bucket), ListObjectVersions (versions + delete markers, delimiter, pagination, missing bucket) |
 | `object_basic` | PutObject (text/bytes/empty/stream/headers), GetObject (full/range/streaming), HeadObject, DeleteObject, DeleteMultipleObjects, RestoreObject (accepted, already in progress), CleanRestoredObject (task running) |
 | `object_acl` | PutObjectAcl, GetObjectAcl |

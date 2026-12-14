@@ -15,6 +15,7 @@ mod bucket_referer;
 mod bucket_request_payment;
 mod bucket_resource_group;
 mod bucket_tags;
+mod bucket_transfer_acceleration;
 mod bucket_versioning;
 mod client_integration;
 mod extensions;

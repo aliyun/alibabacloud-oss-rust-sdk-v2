@@ -1,3 +1,5 @@
+//! Client configuration: the knobs a [`crate::client::Client`] is assembled from.
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -7,44 +9,128 @@ use crate::log::{LogLevel, LogPrinter};
 use crate::retry::Retryer;
 use crate::transport::HttpTransport;
 
+/// User-facing configuration for constructing a [`crate::client::Client`].
+///
+/// All fields are optional. Unset fields are resolved to their defaults during
+/// client construction, so changing a `Config` afterwards does not reach a client
+/// already built from it.
 #[derive(Default, Clone)]
 pub struct Config {
+    /// The region in which the bucket is located.
     pub region: Option<String>,
+
+    /// The domain names that other services can use to access OSS.
+    /// When set, overrides the endpoint derived from [`Config::region`].
     pub endpoint: Option<String>,
+
+    /// Specifies the maximum number of attempts an API client will call an
+    /// operation that fails with a retryable error.
     pub retry_max_attempts: Option<u32>,
+
+    /// Guides how HTTP requests should be retried in case of recoverable failures.
+    /// Defaults to a `StandardRetryer` with a full-jitter backoff if not set.
     pub retryer: Option<Arc<dyn Retryer>>,
+
+    /// The HTTP transport to invoke API calls with.
+    /// Defaults to a reqwest-based transport if not set.
     pub http_transport: Option<Arc<dyn HttpTransport>>,
+
+    /// The credentials provider to use when signing requests.
     pub credentials_provider: Option<Arc<dyn CredentialsProvider>>,
+
+    /// Allows you to enable the client to use path-style addressing, i.e.,
+    /// `https://oss-cn-hangzhou.aliyuncs.com/bucket/key`.
+    /// By default, the OSS client uses virtual hosted addressing, i.e.,
+    /// `https://bucket.oss-cn-hangzhou.aliyuncs.com/key`.
     pub use_path_style: Option<bool>,
+
+    /// If the endpoint is a CName, set this flag to true.
     pub use_cname: Option<bool>,
+
+    /// The connect timeout. The default is 5 seconds.
     pub connect_timeout: Option<Duration>,
+
+    /// The read and write timeout. The default is 10 seconds.
     pub read_write_timeout: Option<Duration>,
+
+    /// Skip server certificate verification.
     pub insecure_skip_verify: Option<bool>,
+
+    /// Enable http redirect or not. Default is disable.
     pub enabled_redirect: Option<bool>,
+
+    /// The proxy setting, i.e. `http://10.10.1.10:3128`.
     pub proxy_host: Option<String>,
+
+    /// Read the proxy setting from the environment variables: `all_proxy`, or the
+    /// `http_proxy` and `https_proxy` pair, each in either case.
     pub proxy_from_environment: Option<bool>,
+
+    /// The signature version when signing requests. Valid values are V4 and V1.
+    /// The default is V4.
     pub signature_version: Option<SignatureVersion>,
+
+    /// The level of the output log. Default is [`LogLevel::Off`].
     pub log_level: Option<LogLevel>,
+
+    /// An interface for the SDK to log messages to.
+    /// Defaults to a `StandardLogPrinter` writing to stdout if not set.
     pub log_printer: Option<Arc<dyn LogPrinter>>,
+
+    /// Forces the endpoint to be resolved as HTTP.
+    /// Set this to true to disable SSL.
     pub disable_ssl: Option<bool>,
+
+    /// Dual-stack endpoints are provided in some regions.
+    /// This allows an IPv4 client and an IPv6 client to access a bucket by using the
+    /// same endpoint. Set this to true to use a dual-stack endpoint for the requests.
     pub use_dual_stack_endpoint: Option<bool>,
+
+    /// OSS provides the transfer acceleration feature to accelerate data transfers of
+    /// uploads and downloads across countries and regions. Set this to true to use an
+    /// accelerate endpoint for the requests.
     pub use_accelerate_endpoint: Option<bool>,
+
+    /// You can use an internal endpoint to communicate between Alibaba Cloud services
+    /// located within the same region over the internal network. You are not charged
+    /// for the traffic generated over the internal network. Set this to true to use an
+    /// internal endpoint for the requests.
     pub use_internal_endpoint: Option<bool>,
+
+    /// Disable CRC64 integrity check for uploads.
+    /// When not set (default), CRC64 is checked for PutObject, AppendObject and
+    /// UploadPart.
     pub disable_upload_crc64_check: Option<bool>,
+
+    /// Disable CRC64 integrity check for downloads.
+    /// When not set (default), CRC64 is checked for the whole-object download paths,
+    /// which this SDK does not have yet.
     pub disable_download_crc64_check: Option<bool>,
-    /// Disables the automatic clock skew correction of the signing time.
+
+    /// Disable automatic clock skew correction.
+    /// When not set (default), the SDK detects and corrects clock skew.
     pub disable_clock_skew_correction: Option<bool>,
-    /// Disables adding a Content-Type detected from the object name.
+
+    /// Disable automatic Content-Type detection based on the object name.
+    /// When not set (default), Content-Type is auto-detected for PutObject,
+    /// AppendObject and InitiateMultipartUpload.
     pub disable_auto_detect_mime_type: Option<bool>,
+
+    /// Additional signable headers to include in the request signature.
     pub additional_headers: Vec<String>,
+
+    /// The optional user specific identifier appended to the User-Agent header.
     pub user_agent: Option<String>,
 }
 
 impl Config {
+    /// Creates a default configuration with all fields unset.
     pub fn new() -> Self {
         Config::default()
     }
 
+    /// Returns the SDK's default configuration, with the log level taken from the
+    /// `OSS_SDK_LOG_LEVEL` environment variable.
     pub fn load_default_config() -> Self {
         let mut config = Config::new();
         // load from env

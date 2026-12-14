@@ -60,8 +60,9 @@ impl StandardLogger {
 }
 
 impl Default for StandardLogger {
+    /// Returns a silent logger, at [`LogLevel::Off`].
     fn default() -> Self {
-        Self::new(Arc::new(StandardLogPrinter::default()), LogLevel::Info)
+        Self::new(Arc::new(StandardLogPrinter::default()), LogLevel::Off)
     }
 }
 
@@ -239,6 +240,6 @@ mod tests_log_logger {
     #[test]
     fn test_default_logger() {
         let logger = StandardLogger::default();
-        assert_eq!(logger.level(), LogLevel::Info);
+        assert_eq!(logger.level(), LogLevel::Off);
     }
 }

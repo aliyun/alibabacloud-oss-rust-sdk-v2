@@ -24,17 +24,17 @@ pub trait Logger: Send + Sync {
     fn level(&self) -> LogLevel;
 }
 
-/// Represents the log levels.
+/// Represents the log levels, ordered from silent to most verbose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Default)]
 pub enum LogLevel {
-    /// No logging.
+    /// No logging. The default.
+    #[default]
     Off,
     /// Error level logging.
     Error,
     /// Warning level logging.
     Warn,
     /// Information level logging.
-    #[default]
     Info,
     /// Debug level logging.
     Debug,

@@ -122,6 +122,8 @@ impl ClientImpl {
         let inner_options = ClientInnerOptions {
             clock_offset: AtomicI64::new(0),
             endpoint_url: parse_endpoint(options.endpoint.as_deref()),
+            // An unset log level resolves to LogLevel::Off, so a client built from
+            // a plain Config is silent.
             logger: Some(Arc::new(StandardLogger::new(
                 config
                     .log_printer
@@ -927,6 +929,39 @@ mod tests {
             .with_additional_headers(vec!["key1".to_string(), "key2".to_string()]);
         let inner = ClientImpl::new(&config, &[]).unwrap();
         assert_eq!(inner.options.additional_headers, vec!["key1", "key2"]);
+    }
+
+    /// An unset log level leaves the client's logger silent; a configured one is
+    /// taken as given.
+    #[test]
+    fn config_log_level_defaults_to_off() {
+        let inner = ClientImpl::new(&Config::default().with_region("cn-hangzhou"), &[]).unwrap();
+        assert_eq!(
+            inner
+                .inner_options
+                .logger
+                .as_ref()
+                .expect("a client always has a logger")
+                .level(),
+            crate::log::LogLevel::Off
+        );
+
+        let inner = ClientImpl::new(
+            &Config::default()
+                .with_region("cn-hangzhou")
+                .with_log_level(crate::log::LogLevel::Debug),
+            &[],
+        )
+        .unwrap();
+        assert_eq!(
+            inner
+                .inner_options
+                .logger
+                .as_ref()
+                .expect("a client always has a logger")
+                .level(),
+            crate::log::LogLevel::Debug
+        );
     }
 
     /// The configured transport is used as-is — the injection seam for mock

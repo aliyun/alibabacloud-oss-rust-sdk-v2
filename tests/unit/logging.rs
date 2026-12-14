@@ -18,7 +18,8 @@ fn test_log_level_variants() {
 
 #[test]
 fn test_log_level_default() {
-    assert_eq!(LogLevel::default(), LogLevel::Info);
+    // An unset level stays silent.
+    assert_eq!(LogLevel::default(), LogLevel::Off);
 }
 
 #[test]
@@ -57,7 +58,7 @@ fn test_logger_creation() {
 #[test]
 fn test_logger_default_level() {
     let logger = StandardLogger::default();
-    assert_eq!(logger.level(), LogLevel::Info);
+    assert_eq!(logger.level(), LogLevel::Off);
 }
 
 #[test]

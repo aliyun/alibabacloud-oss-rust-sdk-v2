@@ -19,6 +19,7 @@
 //! handed back verbatim. Opaque tokens — version ids, upload ids — are never encoded
 //! by the service and are never decoded here.
 
+mod serde_bucket_access_monitor;
 mod serde_bucket_acl;
 mod serde_bucket_basic;
 mod serde_bucket_cors;
@@ -40,6 +41,7 @@ mod serde_region;
 mod serde_service;
 mod serde_utils;
 
+pub(crate) use self::serde_bucket_access_monitor::*;
 pub(crate) use self::serde_bucket_acl::*;
 pub(crate) use self::serde_bucket_basic::*;
 pub(crate) use self::serde_bucket_cors::*;

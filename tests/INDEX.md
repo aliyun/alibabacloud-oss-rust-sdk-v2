@@ -135,12 +135,23 @@ Conventions:
   refusing again — which is how the setting goes back, since there is no DELETE. A body without the
   `Enabled` element is refused with `400 MalformedXML`, and a write to a bucket that is gone reports
   `NoSuchBucket` rather than the `MalformedXML` the resource group write reports.
+- Access tracking is the bucket setting that is never unconfigured: `GetBucketAccessMonitor`
+  answers a fresh bucket with `Disabled`, the way the payment setting answers `BucketOwner`, and
+  the `AccessMonitor` element of `GetBucketInfo` words the same state once the write has
+  propagated — which the tests poll for, because a read taken right after a PUT still answers with
+  the previous status. The service compares the status case-sensitively, so a lowercase `enabled`
+  is refused with `400 MalformedXML` (`0036-00000004`) just as a body that leaves the element out
+  is (`0036-00000002`), and a refused write leaves the setting where it was. There is no DELETE:
+  writing `Disabled` is how tracking goes back. Unlike the other bucket subresources,
+  `accessmonitor` stays out of the V1 signed subresource list, which the V1 test covers by having
+  both operations succeed through such a client.
 
 | Module | Covers |
 |--------|--------|
 | `client_integration` | Client lifecycle: normal flow, invalid input, missing resources, invalid credentials |
 | `extensions` | IsObjectExist (uploaded, deleted, never written, missing bucket, invalid credentials), IsBucketExist (created, never created, deleted, invalid credentials), both with per-operation options |
 | `bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |
+| `bucket_access_monitor` | PutBucketAccessMonitor (enabled, disabled, a body without the status, a lowercase status, V1 signature), GetBucketAccessMonitor (the default of a fresh bucket, the state GetBucketInfo words the same way, missing bucket) |
 | `bucket_acl` | PutBucketAcl, GetBucketAcl |
 | `bucket_cors` | PutBucketCors (full rules, overwrite semantics, V1 signature), GetBucketCors (rules, response vary, missing bucket), DeleteBucketCors (NoSuchCORSConfiguration, missing bucket) |
 | `bucket_encryption` | PutBucketEncryption (AES256, KMS with the data encryption, whole-rule overwrite, malformed rule, V1 signature), GetBucketEncryption (unset bucket, missing bucket), DeleteBucketEncryption (204, missing bucket) |

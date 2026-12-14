@@ -1,5 +1,6 @@
 //! Data models for OSS operations (requests, results, shared shapes).
 
+mod bucket_access_monitor;
 mod bucket_acl;
 mod bucket_basic;
 mod bucket_cors;
@@ -21,6 +22,7 @@ mod object_tagging;
 mod region;
 mod service;
 
+pub use bucket_access_monitor::*;
 pub use bucket_acl::*;
 pub use bucket_basic::*;
 pub use bucket_cors::*;

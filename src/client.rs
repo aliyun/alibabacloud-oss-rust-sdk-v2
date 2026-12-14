@@ -1,6 +1,7 @@
 //! OSS client: type declaration and construction.
 //! Operation methods live in the private submodules (impl super::Client).
 
+mod bucket_access_monitor;
 mod bucket_acl;
 mod bucket_basic;
 mod bucket_cors;

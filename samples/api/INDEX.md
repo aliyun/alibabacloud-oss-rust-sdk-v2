@@ -60,6 +60,8 @@ my-bucket --key my-object`.
 | [delete_bucket_tags.rs](src/bin/delete_bucket_tags.rs) | DeleteBucketTags |
 | [put_bucket_transfer_acceleration.rs](src/bin/put_bucket_transfer_acceleration.rs) | PutBucketTransferAcceleration |
 | [get_bucket_transfer_acceleration.rs](src/bin/get_bucket_transfer_acceleration.rs) | GetBucketTransferAcceleration |
+| [put_bucket_access_monitor.rs](src/bin/put_bucket_access_monitor.rs) | PutBucketAccessMonitor |
+| [get_bucket_access_monitor.rs](src/bin/get_bucket_access_monitor.rs) | GetBucketAccessMonitor |
 
 ## Object
 

@@ -64,6 +64,8 @@ my-bucket --key my-object`.
 | [get_bucket_access_monitor.rs](src/bin/get_bucket_access_monitor.rs) | GetBucketAccessMonitor |
 | [put_bucket_https_config.rs](src/bin/put_bucket_https_config.rs) | PutBucketHttpsConfig |
 | [get_bucket_https_config.rs](src/bin/get_bucket_https_config.rs) | GetBucketHttpsConfig |
+| [put_bucket_archive_direct_read.rs](src/bin/put_bucket_archive_direct_read.rs) | PutBucketArchiveDirectRead |
+| [get_bucket_archive_direct_read.rs](src/bin/get_bucket_archive_direct_read.rs) | GetBucketArchiveDirectRead |
 
 ## Object
 

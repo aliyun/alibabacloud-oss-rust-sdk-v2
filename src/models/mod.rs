@@ -2,6 +2,7 @@
 
 mod bucket_access_monitor;
 mod bucket_acl;
+mod bucket_archive_direct_read;
 mod bucket_basic;
 mod bucket_cors;
 mod bucket_encryption;
@@ -25,6 +26,7 @@ mod service;
 
 pub use bucket_access_monitor::*;
 pub use bucket_acl::*;
+pub use bucket_archive_direct_read::*;
 pub use bucket_basic::*;
 pub use bucket_cors::*;
 pub use bucket_encryption::*;

@@ -21,6 +21,7 @@
 
 mod serde_bucket_access_monitor;
 mod serde_bucket_acl;
+mod serde_bucket_archive_direct_read;
 mod serde_bucket_basic;
 mod serde_bucket_cors;
 mod serde_bucket_encryption;
@@ -44,6 +45,7 @@ mod serde_utils;
 
 pub(crate) use self::serde_bucket_access_monitor::*;
 pub(crate) use self::serde_bucket_acl::*;
+pub(crate) use self::serde_bucket_archive_direct_read::*;
 pub(crate) use self::serde_bucket_basic::*;
 pub(crate) use self::serde_bucket_cors::*;
 pub(crate) use self::serde_bucket_encryption::*;

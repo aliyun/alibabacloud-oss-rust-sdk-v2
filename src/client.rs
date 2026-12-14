@@ -3,6 +3,7 @@
 
 mod bucket_access_monitor;
 mod bucket_acl;
+mod bucket_archive_direct_read;
 mod bucket_basic;
 mod bucket_cors;
 mod bucket_encryption;

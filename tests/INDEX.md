@@ -159,6 +159,17 @@ Conventions:
   enabled container that names no suite is `0045-00000122`, and an unsupported suite name is
   `0045-00000123` — while a version the service does not serve is written as it is given.
 
+- Archive direct read answers the read whether or not anybody configured it: `GetBucketArchiveDirectRead`
+  reports `false` for a fresh bucket, the way the payment setting reports `BucketOwner`, and there is
+  no DELETE — writing `false` is how the setting goes back. The flag propagates, so those tests poll
+  `GetBucketArchiveDirectRead` until it carries the written value. The service requires the element in
+  the body, so a container that leaves it out is refused with `400 MalformedXML` (`0017-00000605`) and
+  the refused write leaves the setting where it was, while a request without the container fails in the
+  transform layer. No sibling SDK models the setting in `GetBucketInfo`, so there is no second read
+  to cross-check it against, the way access tracking or transfer acceleration have. Unlike
+  `accessmonitor`, `bucketArchiveDirectRead` is a V1 signed subresource, so the signer whitelists it
+  and the V1 test covers both operations through such a client.
+
 | Module | Covers |
 |--------|--------|
 | `client_integration` | Client lifecycle: normal flow, invalid input, missing resources, invalid credentials |
@@ -166,6 +177,7 @@ Conventions:
 | `bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |
 | `bucket_access_monitor` | PutBucketAccessMonitor (enabled, disabled, a body without the status, a lowercase status, V1 signature), GetBucketAccessMonitor (the default of a fresh bucket, the state GetBucketInfo words the same way, missing bucket) |
 | `bucket_acl` | PutBucketAcl, GetBucketAcl |
+| `bucket_archive_direct_read` | PutBucketArchiveDirectRead (enabled, disabled, a body without the flag, V1 signature), GetBucketArchiveDirectRead (the default of a fresh bucket, missing bucket) |
 | `bucket_cors` | PutBucketCors (full rules, overwrite semantics, V1 signature), GetBucketCors (rules, response vary, missing bucket), DeleteBucketCors (NoSuchCORSConfiguration, missing bucket) |
 | `bucket_encryption` | PutBucketEncryption (AES256, KMS with the data encryption, whole-rule overwrite, malformed rule, V1 signature), GetBucketEncryption (unset bucket, missing bucket), DeleteBucketEncryption (204, missing bucket) |
 | `bucket_https_config` | PutBucketHttpsConfig (TLS versions, custom cipher suites, an unsupported suite, a flag without a version, a container without the flag, cipher suites without TLS or without a suite, V1 signature), GetBucketHttpsConfig (unconfigured bucket, both containers of the answer, the disabled state, missing bucket) |

@@ -5,7 +5,7 @@ use std::future::Future;
 use crate::OperationOptions;
 use crate::models::{
     DeleteBucketCorsRequest, DeleteBucketCorsResult, GetBucketCorsRequest, GetBucketCorsResult,
-    PutBucketCorsRequest, PutBucketCorsResult,
+    OptionObjectRequest, OptionObjectResult, PutBucketCorsRequest, PutBucketCorsResult,
 };
 use crate::transform;
 
@@ -343,5 +343,123 @@ impl super::Client {
         let input = transform::from_delete_bucket_cors(request)?;
         let output = self.inner.invoke_operation(input, options).await?;
         transform::to_delete_bucket_cors(output)
+    }
+
+    /// Asks the bucket's CORS rules whether a cross-origin request for an object is allowed, which
+    /// is what a browser's preflight does before it sends the real request.
+    ///
+    /// The operation is the family's only OPTIONS request. It carries no body and no subresource, so
+    /// the answer arrives as response headers, and a preflight the rules do not match is reported by
+    /// the headers being absent rather than by an error. What the answer says is decided by the CORS
+    /// rules of the bucket, not by the object the request names.
+    ///
+    /// The request uses the retry and timeout settings from the client
+    /// configuration. Call [`Self::option_object_with_options`] to override them
+    /// for a single request.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The option object request.
+    ///
+    /// # Returns
+    ///
+    /// Returns a `Result` containing the option object result or an error.
+    ///
+    /// # Errors
+    ///
+    /// This function can return any error that implements the
+    /// `std::error::Error` trait.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::OptionObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = OptionObjectRequest {
+    ///     bucket: Some("example-bucket".to_string()),
+    ///     key: Some("example-object".to_string()),
+    ///     origin: Some("http://example.com".to_string()),
+    ///     access_control_request_method: Some("PUT".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// match client.option_object(&request).await {
+    ///     Ok(option_object_result) => {
+    ///         // Handle the option object result
+    ///     }
+    ///     Err(error) => {
+    ///         // Handle the error
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub fn option_object<'a>(
+        &'a self,
+        request: &'a OptionObjectRequest,
+    ) -> impl Future<Output = Result<OptionObjectResult, Box<dyn std::error::Error + Send + Sync>>>
+    + Send
+    + 'a {
+        self.option_object_with_options(request, OperationOptions::default())
+    }
+
+    /// Asks the bucket's CORS rules about a cross-origin request, overriding the per-operation
+    /// options.
+    ///
+    /// Behaves exactly like [`Self::option_object`], except that the fields set
+    /// in `options` take precedence over the client configuration for this single
+    /// request. Unset fields fall back to the client configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The option object request.
+    /// * `options` - The `OperationOptions` overriding the retry budget and the
+    ///   read/write timeout of a single attempt.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_sdk_rust_v2::models::OptionObjectRequest;
+    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
+    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = OptionObjectRequest {
+    ///     bucket: Some("example-bucket".to_string()),
+    ///     key: Some("example-object".to_string()),
+    ///     origin: Some("http://example.com".to_string()),
+    ///     access_control_request_method: Some("PUT".to_string()),
+    ///     access_control_request_headers: Some("x-oss-test1,x-oss-test2".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///
+    /// match client.option_object_with_options(&request, options).await {
+    ///     Ok(option_object_result) => {
+    ///         // Handle the option object result
+    ///     }
+    ///     Err(error) => {
+    ///         // Handle the error
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    pub async fn option_object_with_options(
+        &self,
+        request: &OptionObjectRequest,
+        options: OperationOptions,
+    ) -> Result<OptionObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+        let input = transform::from_option_object(request)?;
+        let output = self.inner.invoke_operation(input, options).await?;
+        transform::to_option_object(output)
     }
 }

@@ -298,3 +298,128 @@ impl DeleteBucketCorsResult {
         &self.headers
     }
 }
+
+// ===== option_object =====
+
+/// Request for [`Client::option_object`](crate::client::Client::option_object).
+///
+/// The preflight names an object the way an object request does, but the answer it gets is decided
+/// by the CORS rules of the bucket: the operation carries no body and reads no object data.
+///
+/// Typed property fields are `pub`: construct it literally
+/// (`OptionObjectRequest { bucket, key, origin, access_control_request_method, ..Default::default() }`)
+/// or assign the fields directly; reach new OSS features through
+/// `set_header`/`set_parameter`.
+#[derive(Default)]
+pub struct OptionObjectRequest {
+    /// The name of the bucket.
+    pub bucket: Option<String>,
+    /// The full path of the object.
+    pub key: Option<String>,
+    /// The origin of the request, which is used to identify a cross-origin request. Only one
+    /// `Origin` header can be specified in a cross-origin request.
+    pub origin: Option<String>,
+    /// The method to be used in the actual cross-origin request. Only one
+    /// `Access-Control-Request-Method` header can be specified in a cross-origin request.
+    pub access_control_request_method: Option<String>,
+    /// The custom headers to be sent in the actual cross-origin request, separated by commas (`,`).
+    /// Multiple headers can be specified in a cross-origin request.
+    pub access_control_request_headers: Option<String>,
+    /// Common extension bag (custom headers / query parameters).
+    pub common: RequestCommon,
+}
+
+impl OptionObjectRequest {
+    /// Returns the custom HTTP headers sent with the request.
+    #[inline]
+    pub fn get_headers(&self) -> &HashMap<String, String> {
+        &self.common.headers
+    }
+
+    /// Returns the custom URL query parameters sent with the request.
+    #[inline]
+    pub fn get_parameters(&self) -> &HashMap<String, String> {
+        &self.common.parameters
+    }
+
+    /// Adds or overwrites a custom HTTP header. Keys are stored verbatim here;
+    /// header names are normalized (case-insensitive) when merged into the input.
+    #[inline]
+    pub fn set_header(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.common.headers.insert(name.into(), value.into());
+        self
+    }
+
+    /// Adds or overwrites a custom URL query parameter. Query parameter keys
+    /// are case-sensitive: the key is stored exactly as given.
+    #[inline]
+    pub fn set_parameter(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
+        self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+/// The result for the OptionObject operation.
+///
+/// The answer is the set of response headers, and a preflight the rules do not match simply leaves
+/// the corresponding header out rather than answering empty.
+#[derive(Debug, Default)]
+pub struct OptionObjectResult {
+    pub(crate) status: i32,
+
+    pub(crate) headers: Headers,
+}
+
+impl OptionObjectResult {
+    /// The HTTP status code of the response (e.g. 200, 204), or `0` when
+    /// not set.
+    #[inline]
+    pub fn status(&self) -> i32 {
+        self.status
+    }
+
+    /// The HTTP headers of the response.
+    #[inline]
+    pub fn headers(&self) -> &Headers {
+        &self.headers
+    }
+
+    /// The methods the matched rule allows. `None` when the request is denied, since a denied
+    /// preflight does not carry the header.
+    #[inline]
+    pub fn access_control_allow_methods(&self) -> Option<&str> {
+        self.headers.get("access-control-allow-methods")
+    }
+
+    /// The request headers the matched rule allows. `None` when the request includes a header that
+    /// is not allowed, since the response then leaves the header out.
+    #[inline]
+    pub fn access_control_allow_headers(&self) -> Option<&str> {
+        self.headers.get("access-control-allow-headers")
+    }
+
+    /// The response headers a script on the requesting origin may read.
+    #[inline]
+    pub fn access_control_expose_headers(&self) -> Option<&str> {
+        self.headers.get("access-control-expose-headers")
+    }
+
+    /// The duration, in seconds, that the browser may cache the preflight result. `None` when the
+    /// matched rule names no `MaxAgeSeconds` element.
+    #[inline]
+    pub fn access_control_max_age(&self) -> Option<i64> {
+        self.headers
+            .get("access-control-max-age")
+            .and_then(|value| value.parse::<i64>().ok())
+    }
+
+    /// The origin the matched rule echoes back. `None` when the request is denied.
+    #[inline]
+    pub fn access_control_allow_origin(&self) -> Option<&str> {
+        self.headers.get("access-control-allow-origin")
+    }
+}

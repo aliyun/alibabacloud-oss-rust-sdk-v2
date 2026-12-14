@@ -4,7 +4,8 @@ use super::{fill_common, merge_common, params, require_non_empty, take_buffered_
 use crate::Headers;
 use crate::models::{
     CORSConfiguration, DeleteBucketCorsRequest, DeleteBucketCorsResult, GetBucketCorsRequest,
-    GetBucketCorsResult, PutBucketCorsRequest, PutBucketCorsResult,
+    GetBucketCorsResult, OptionObjectRequest, OptionObjectResult, PutBucketCorsRequest,
+    PutBucketCorsResult,
 };
 use crate::utils::{EMPTY_CONTENT_MD5, calc_content_md5};
 use crate::{OperationInput, OperationOutput, RequestBody, new_err_param_required};
@@ -109,6 +110,58 @@ pub(crate) fn to_delete_bucket_cors(
     mut output: OperationOutput,
 ) -> Result<DeleteBucketCorsResult, Box<dyn std::error::Error + Send + Sync>> {
     let mut result = DeleteBucketCorsResult::default();
+    fill_common(&mut result.status, &mut result.headers, &mut output);
+    Ok(result)
+}
+
+pub(crate) fn from_option_object(
+    request: &OptionObjectRequest,
+) -> Result<OperationInput, Box<dyn std::error::Error + Send + Sync>> {
+    require_non_empty("bucket", &request.bucket)?;
+    require_non_empty("key", &request.key)?;
+    // The family marks the same two headers required, so an incomplete preflight is refused here
+    // instead of being sent.
+    require_non_empty("origin", &request.origin)?;
+    require_non_empty(
+        "access_control_request_method",
+        &request.access_control_request_method,
+    )?;
+
+    // The preflight carries no query parameter: unlike the bucket-side CORS operations it is not a
+    // subresource request, and the answer arrives as response headers.
+    let mut input = OperationInput {
+        op_name: "OptionObject".to_string(),
+        method: http::Method::OPTIONS,
+        bucket: request.bucket.clone(),
+        key: request.key.clone(),
+        headers: Headers::from_iter([("Content-Type", "application/xml")]),
+        ..Default::default()
+    };
+
+    // Common extension first, then typed properties (typed wins).
+    merge_common(&mut input, &request.common);
+
+    if let Some(v) = &request.origin {
+        input.headers.insert("Origin", v);
+    }
+    if let Some(v) = &request.access_control_request_method {
+        input.headers.insert("Access-Control-Request-Method", v);
+    }
+    if let Some(v) = &request.access_control_request_headers {
+        input.headers.insert("Access-Control-Request-Headers", v);
+    }
+    // Always carry Content-MD5; no body → empty-body digest.
+    input.headers.insert("Content-MD5", EMPTY_CONTENT_MD5);
+
+    Ok(input)
+}
+
+pub(crate) fn to_option_object(
+    mut output: OperationOutput,
+) -> Result<OptionObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+    // The answer is the header set alone, so the body is never parsed: a denied preflight simply
+    // leaves the corresponding headers out.
+    let mut result = OptionObjectResult::default();
     fill_common(&mut result.status, &mut result.headers, &mut output);
     Ok(result)
 }
@@ -397,5 +450,149 @@ mod tests {
     #[test]
     fn to_get_bucket_cors_rejects_malformed_xml() {
         to_get_bucket_cors(output_with_body("<CORSConfiguration")).expect_err("malformed body");
+    }
+
+    fn option_request() -> OptionObjectRequest {
+        OptionObjectRequest {
+            bucket: Some("bucket".to_string()),
+            key: Some("object".to_string()),
+            origin: Some("http://example.com".to_string()),
+            access_control_request_method: Some("PUT".to_string()),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn from_option_object_carries_the_preflight_headers_and_no_query() {
+        let request = OptionObjectRequest {
+            access_control_request_headers: Some("x-oss-test1,x-oss-test2".to_string()),
+            ..option_request()
+        };
+
+        let input = from_option_object(&request).unwrap();
+        assert_eq!(input.op_name, "OptionObject");
+        assert_eq!(input.method, http::Method::OPTIONS);
+        assert_eq!(input.bucket.as_deref(), Some("bucket"));
+        assert_eq!(input.key.as_deref(), Some("object"));
+        // The preflight asks the bucket's rules, so it names no subresource.
+        assert!(input.parameters.is_empty());
+        assert_eq!(input.headers.get("Content-Type"), Some("application/xml"));
+        assert_eq!(
+            input.headers.get("Origin"),
+            Some("http://example.com"),
+            "the origin is sent under its own name, not an x-oss one"
+        );
+        assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
+        assert!(input.body.is_none(), "the preflight is a body-less request");
+
+        let mixed = input
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("access-control-request-method"))
+            .expect("the request method header");
+        assert_eq!(mixed.0, "Access-Control-Request-Method");
+        assert_eq!(mixed.1, "PUT");
+        assert_eq!(
+            input.headers.get("Access-Control-Request-Headers"),
+            Some("x-oss-test1,x-oss-test2")
+        );
+    }
+
+    #[test]
+    fn from_option_object_leaves_the_optional_headers_out() {
+        let input = from_option_object(&option_request()).unwrap();
+        assert!(
+            !input.headers.contains_key("Access-Control-Request-Headers"),
+            "an unset list carries no header"
+        );
+    }
+
+    #[test]
+    fn from_option_object_requires_the_preflight_fields() {
+        let err = from_option_object(&OptionObjectRequest::default())
+            .expect_err("bucket is required")
+            .to_string();
+        assert!(err.contains("missing required field, bucket."), "{err}");
+
+        let err = from_option_object(&OptionObjectRequest {
+            bucket: Some("bucket".to_string()),
+            ..Default::default()
+        })
+        .expect_err("key is required")
+        .to_string();
+        assert!(err.contains("missing required field, key."), "{err}");
+
+        let mut request = option_request();
+        request.origin = None;
+        let err = from_option_object(&request)
+            .expect_err("origin is required")
+            .to_string();
+        assert!(err.contains("missing required field, origin."), "{err}");
+
+        let mut request = option_request();
+        request.access_control_request_method = None;
+        let err = from_option_object(&request)
+            .expect_err("the request method is required")
+            .to_string();
+        assert!(
+            err.contains("missing required field, access_control_request_method."),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn from_option_object_merges_the_common_extension() {
+        let mut request = option_request();
+        request.set_header("Origin", "http://override.com");
+        request.set_parameter("acl", "");
+
+        let input = from_option_object(&request).unwrap();
+        // The literal defaults come first, so the common bag can carry a new name, and the typed
+        // property still wins over it.
+        assert_eq!(input.headers.get("Origin"), Some("http://example.com"));
+        assert_eq!(input.parameters.get("acl").map(String::as_str), Some(""));
+    }
+
+    #[test]
+    fn to_option_object_reads_the_answer_from_the_headers() {
+        let output = output_with_headers([
+            ("x-oss-request-id", "id-1234"),
+            ("Access-Control-Allow-Origin", "http://example.com"),
+            ("Access-Control-Allow-Methods", "PUT, POST"),
+            ("Access-Control-Allow-Headers", "x-oss-test1"),
+            ("Access-Control-Expose-Headers", "x-oss-test2"),
+            ("Access-Control-Max-Age", "60"),
+        ]);
+
+        let result = to_option_object(output).unwrap();
+        assert_eq!(result.status(), 200);
+        assert_eq!(
+            result.access_control_allow_origin(),
+            Some("http://example.com")
+        );
+        assert_eq!(result.access_control_allow_methods(), Some("PUT, POST"));
+        assert_eq!(result.access_control_allow_headers(), Some("x-oss-test1"));
+        assert_eq!(result.access_control_expose_headers(), Some("x-oss-test2"));
+        assert_eq!(result.access_control_max_age(), Some(60));
+    }
+
+    #[test]
+    fn to_option_object_reports_a_denied_preflight_as_absent_headers() {
+        let output = output_with_headers([("x-oss-request-id", "id-1234")]);
+
+        let result = to_option_object(output).unwrap();
+        assert_eq!(result.access_control_allow_origin(), None);
+        assert_eq!(result.access_control_allow_methods(), None);
+        assert_eq!(result.access_control_allow_headers(), None);
+        assert_eq!(result.access_control_expose_headers(), None);
+        assert_eq!(result.access_control_max_age(), None);
+    }
+
+    #[test]
+    fn to_option_object_reads_an_unparsable_max_age_as_absent() {
+        let output = output_with_headers([("Access-Control-Max-Age", "never")]);
+
+        let result = to_option_object(output).unwrap();
+        assert_eq!(result.access_control_max_age(), None);
     }
 }

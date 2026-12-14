@@ -1,5 +1,5 @@
 // Integration tests for bucket CORS operations: PutBucketCors, GetBucketCors,
-// DeleteBucketCors.
+// DeleteBucketCors, OptionObject.
 
 use std::time::Duration;
 
@@ -10,7 +10,7 @@ use alibabacloud_oss_sdk_rust_v2::SignatureVersion;
 use alibabacloud_oss_sdk_rust_v2::client::Client;
 use alibabacloud_oss_sdk_rust_v2::models::{
     CORSConfiguration, CORSRule, DeleteBucketCorsRequest, GetBucketCorsRequest,
-    PutBucketCorsRequest,
+    OptionObjectRequest, PutBucketCorsRequest,
 };
 
 /// A rule carrying every element, so a round trip proves each one is serialized
@@ -246,6 +246,107 @@ async fn test_bucket_cors_with_the_v1_signature() {
     assert_eq!(result.status(), 204);
 
     delete_bucket(&client, &bucket).await;
+}
+
+/// A preflight is answered from the CORS rules of the bucket, and the answer is the response header
+/// set rather than a body. Go's integration case asserts that an origin and a method one of the
+/// rules allows is answered `200`, which is what this covers; what the service writes into the
+/// `Access-Control-Allow-*` headers, and how a preflight the rules deny is answered, are left to a
+/// real-machine run.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_option_object_preflight() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("cors-preflight");
+
+    create_bucket(&client, &bucket).await;
+    put_text(&client, &bucket, &key, "hi oss").await;
+
+    put_cors(
+        &client,
+        &bucket,
+        CORSConfiguration {
+            cors_rules: vec![CORSRule {
+                allowed_origins: vec!["*".to_string()],
+                allowed_methods: vec!["PUT".to_string(), "GET".to_string()],
+                allowed_headers: vec!["*".to_string()],
+                expose_headers: vec!["ETag".to_string()],
+                max_age_seconds: Some(100),
+            }],
+            ..Default::default()
+        },
+    )
+    .await;
+    wait_cors(&client, &bucket, 1).await;
+
+    let result = client
+        .option_object(&OptionObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            origin: Some("http://www.aliyun.com".to_string()),
+            access_control_request_method: Some("PUT".to_string()),
+            access_control_request_headers: Some("x-oss-test1,x-oss-test2".to_string()),
+            ..Default::default()
+        })
+        .await
+        .expect("option_object failed");
+    assert_eq!(result.status(), 200);
+    assert!(result.headers().get("x-oss-request-id").is_some());
+
+    // The typed getters read the response headers, so the two views of the answer can never
+    // disagree about which headers the preflight carried.
+    assert_eq!(
+        result.access_control_allow_origin(),
+        result.headers().get("access-control-allow-origin")
+    );
+    assert_eq!(
+        result.access_control_allow_methods(),
+        result.headers().get("access-control-allow-methods")
+    );
+    assert_eq!(
+        result.access_control_allow_headers(),
+        result.headers().get("access-control-allow-headers")
+    );
+    assert_eq!(
+        result.access_control_expose_headers(),
+        result.headers().get("access-control-expose-headers")
+    );
+    assert_eq!(
+        result.access_control_max_age(),
+        result
+            .headers()
+            .get("access-control-max-age")
+            .and_then(|value| value.parse::<i64>().ok())
+    );
+
+    delete_bucket(&client, &bucket).await;
+}
+
+/// A preflight names an object, so it fails the way the other CORS operations do when the bucket is
+/// missing: Go asserts `404 NoSuchBucket` with EC `0015-00000101`.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_option_object_bucket_not_exist() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+
+    let err = client
+        .option_object(&OptionObjectRequest {
+            bucket: Some(bucket),
+            key: Some(unique_key("cors-preflight")),
+            origin: Some("http://www.aliyun.com".to_string()),
+            access_control_request_method: Some("PUT".to_string()),
+            ..Default::default()
+        })
+        .await
+        .expect_err("a preflight of a missing bucket should fail");
+    let e = service_error(err.as_ref());
+    assert_eq!(e.status_code(), 404);
+    assert_eq!(e.error_code(), "NoSuchBucket");
+    assert_eq!(e.ec(), "0015-00000101");
 }
 
 #[tokio::test]

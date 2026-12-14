@@ -41,6 +41,7 @@ my-bucket --key my-object`.
 | [put_bucket_cors.rs](src/bin/put_bucket_cors.rs) | PutBucketCors |
 | [get_bucket_cors.rs](src/bin/get_bucket_cors.rs) | GetBucketCors |
 | [delete_bucket_cors.rs](src/bin/delete_bucket_cors.rs) | DeleteBucketCors |
+| [option_object.rs](src/bin/option_object.rs) | OptionObject |
 | [put_bucket_encryption.rs](src/bin/put_bucket_encryption.rs) | PutBucketEncryption |
 | [get_bucket_encryption.rs](src/bin/get_bucket_encryption.rs) | GetBucketEncryption |
 | [delete_bucket_encryption.rs](src/bin/delete_bucket_encryption.rs) | DeleteBucketEncryption |

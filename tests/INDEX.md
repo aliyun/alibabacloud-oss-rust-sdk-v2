@@ -72,6 +72,13 @@ Conventions:
 - A CORS configuration is likewise not published the instant `PutBucketCors`
   succeeds, and not gone the instant `DeleteBucketCors` succeeds, so those
   tests poll `GetBucketCors` until the expected rules appear or disappear.
+- `OptionObject` is the family's only OPTIONS request. It names an object and carries no subresource,
+  so the answer is the response header set rather than a body, and the tests assert what Go's own CORS
+  case asserts: `200` for an origin and method an allowed rule covers, and `404 NoSuchBucket` with EC
+  `0015-00000101` when the bucket is missing. The rest of the answer — which values an accepted
+  preflight writes into the `Access-Control-Allow-*` headers, and whether a denied one leaves them out
+  — is left to a real-machine run, so the tests only check that each typed getter reads the header of
+  its name and never disagrees with `headers()`.
 - Logging state propagates the same way, so those tests poll `GetBucketLogging`
   until the `LoggingEnabled` element carries the written target, and until it is
   gone again after the delete. A bucket that never enabled logging keeps the element
@@ -193,7 +200,7 @@ Conventions:
 | `bucket_access_monitor` | PutBucketAccessMonitor (enabled, disabled, a body without the status, a lowercase status, V1 signature), GetBucketAccessMonitor (the default of a fresh bucket, the state GetBucketInfo words the same way, missing bucket) |
 | `bucket_acl` | PutBucketAcl, GetBucketAcl |
 | `bucket_archive_direct_read` | PutBucketArchiveDirectRead (enabled, disabled, a body without the flag, V1 signature), GetBucketArchiveDirectRead (the default of a fresh bucket, missing bucket) |
-| `bucket_cors` | PutBucketCors (full rules, overwrite semantics, V1 signature), GetBucketCors (rules, response vary, missing bucket), DeleteBucketCors (NoSuchCORSConfiguration, missing bucket) |
+| `bucket_cors` | PutBucketCors (full rules, overwrite semantics, V1 signature), GetBucketCors (rules, response vary, missing bucket), DeleteBucketCors (NoSuchCORSConfiguration, missing bucket), OptionObject (preflight, missing bucket) |
 | `bucket_encryption` | PutBucketEncryption (AES256, KMS with the data encryption, whole-rule overwrite, malformed rule, V1 signature), GetBucketEncryption (unset bucket, missing bucket), DeleteBucketEncryption (204, missing bucket) |
 | `bucket_https_config` | PutBucketHttpsConfig (TLS versions, custom cipher suites, an unsupported suite, a flag without a version, a container without the flag, cipher suites without TLS or without a suite, V1 signature), GetBucketHttpsConfig (unconfigured bucket, both containers of the answer, the disabled state, missing bucket) |
 | `bucket_logging` | PutBucketLogging (enabled target/prefix, added role, overwrite semantics, V1 signature), GetBucketLogging (disabled bucket, missing bucket), DeleteBucketLogging (204, missing bucket), PutUserDefinedLogFieldsConfig (header and parameter sets, overwrite semantics), GetUserDefinedLogFieldsConfig (unconfigured bucket, missing bucket), DeleteUserDefinedLogFieldsConfig (204, missing bucket) |

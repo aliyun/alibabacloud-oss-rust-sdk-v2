@@ -7,6 +7,7 @@ use crate::SignatureVersion;
 use crate::credential::CredentialsProvider;
 use crate::log::{LogLevel, LogPrinter};
 use crate::retry::Retryer;
+use crate::signer::Signer;
 use crate::transport::HttpTransport;
 
 /// User-facing configuration for constructing a [`crate::client::Client`].
@@ -69,6 +70,9 @@ pub struct Config {
     /// The signature version when signing requests. Valid values are V4 and V1.
     /// The default is V4.
     pub signature_version: Option<SignatureVersion>,
+
+    /// Custom signer instance. When set, overrides [`Config::signature_version`].
+    pub signer: Option<Arc<dyn Signer>>,
 
     /// The level of the output log. Default is [`LogLevel::Off`].
     pub log_level: Option<LogLevel>,
@@ -221,6 +225,11 @@ impl Config {
         self
     }
 
+    pub fn with_signer(mut self, signer: Arc<dyn Signer>) -> Self {
+        self.signer = Some(signer);
+        self
+    }
+
     pub fn with_log_level(mut self, log_level: LogLevel) -> Self {
         self.log_level = Some(log_level);
         self
@@ -310,6 +319,7 @@ mod tests {
         assert!(config.proxy_host.is_none());
         assert!(config.proxy_from_environment.is_none());
         assert!(config.signature_version.is_none());
+        assert!(config.signer.is_none());
         assert!(config.log_level.is_none());
         assert!(config.log_printer.is_none());
         assert!(config.disable_ssl.is_none());
@@ -429,6 +439,12 @@ mod tests {
     fn test_with_signature_version() {
         let config = Config::new().with_signature_version(SignatureVersion::V4);
         assert_eq!(config.signature_version, Some(SignatureVersion::V4));
+    }
+
+    #[test]
+    fn test_with_signer() {
+        let config = Config::new().with_signer(Arc::new(crate::signer::NopSigner));
+        assert!(config.signer.is_some());
     }
 
     #[test]

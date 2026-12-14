@@ -777,9 +777,13 @@ fn resolve_http_transport(
     )?))
 }
 
-/// Resolves the signer from the configured signature version, defaulting to
-/// V4. Always returns a concrete signer.
+/// Resolves the signer: the configured instance, else the one the configured
+/// signature version names, defaulting to V4. Always returns a concrete signer.
 fn resolve_signer(config: &Config) -> Arc<dyn Signer> {
+    if let Some(signer) = &config.signer {
+        return signer.clone();
+    }
+
     match config.signature_version.unwrap_or(SignatureVersion::V4) {
         SignatureVersion::V1 => Arc::new(SignerV1 {}),
         SignatureVersion::V4 => Arc::new(SignerV4 {}),
@@ -975,6 +979,20 @@ mod tests {
         let inner = ClientImpl::new(&config, &[]).unwrap();
 
         assert!(Arc::ptr_eq(&inner.options.http_transport, &transport));
+    }
+
+    /// A configured signer reaches the client options untouched, and the
+    /// signature version is not consulted.
+    #[test]
+    fn config_signer_is_used_as_is() {
+        let signer: Arc<dyn Signer> = Arc::new(crate::signer::NopSigner);
+        let config = Config::default()
+            .with_region("cn-hangzhou")
+            .with_signature_version(SignatureVersion::V1)
+            .with_signer(signer.clone());
+        let inner = ClientImpl::new(&config, &[]).unwrap();
+
+        assert!(Arc::ptr_eq(&inner.options.signer, &signer));
     }
 
     fn resolver_test_input() -> OperationInput {
@@ -1295,6 +1313,19 @@ mod tests {
         let signer = resolve_signer(&config);
 
         assert_eq!(signer.as_ref().type_id(), TypeId::of::<SignerV1>());
+    }
+
+    /// A configured instance wins over the configured signature version.
+    #[test]
+    fn test_resolve_signer_with_custom_signer() {
+        let signer: Arc<dyn Signer> = Arc::new(crate::signer::NopSigner);
+        let config = Config::default()
+            .with_signature_version(SignatureVersion::V1)
+            .with_signer(signer.clone());
+
+        let resolved = resolve_signer(&config);
+
+        assert!(Arc::ptr_eq(&resolved, &signer));
     }
 
     #[test]

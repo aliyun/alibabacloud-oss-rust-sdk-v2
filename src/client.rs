@@ -6,6 +6,7 @@ mod bucket_basic;
 mod bucket_cors;
 mod bucket_encryption;
 mod bucket_logging;
+mod bucket_policy;
 mod bucket_referer;
 mod bucket_versioning;
 mod extensions;

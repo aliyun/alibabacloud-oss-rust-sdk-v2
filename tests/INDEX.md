@@ -88,6 +88,14 @@ Conventions:
 - `GetBucketStat` counters lag several minutes behind writes, so that test asserts
   only the zeros of a freshly created bucket; the whole body is covered by the
   transform unit tests instead.
+- A bucket policy propagates the same way, so those tests poll `GetBucketPolicy` until
+  the document they wrote comes back and until the read refuses again after the delete. A
+  bucket that carries no policy fails the read with `404 NoSuchBucketPolicy`, while
+  `GetBucketPolicyStatus` always answers: the verdict is derived from the policy, so
+  a bucket without one reports `IsPublic` as `false`. A document the service cannot parse
+  is refused with `400 InvalidPolicyDocument`, and a statement that grants anonymous
+  access is refused with `403 AccessDenied` on accounts that block public access, so the
+  `IsPublic = true` path stays uncovered until the public access block APIs land.
 
 | Module | Covers |
 |--------|--------|
@@ -98,6 +106,7 @@ Conventions:
 | `bucket_cors` | PutBucketCors (full rules, overwrite semantics, V1 signature), GetBucketCors (rules, response vary, missing bucket), DeleteBucketCors (NoSuchCORSConfiguration, missing bucket) |
 | `bucket_encryption` | PutBucketEncryption (AES256, KMS with the data encryption, whole-rule overwrite, malformed rule, V1 signature), GetBucketEncryption (unset bucket, missing bucket), DeleteBucketEncryption (204, missing bucket) |
 | `bucket_logging` | PutBucketLogging (enabled target/prefix, added role, overwrite semantics, V1 signature), GetBucketLogging (disabled bucket, missing bucket), DeleteBucketLogging (204, missing bucket), PutUserDefinedLogFieldsConfig (header and parameter sets, overwrite semantics), GetUserDefinedLogFieldsConfig (unconfigured bucket, missing bucket), DeleteUserDefinedLogFieldsConfig (204, missing bucket) |
+| `bucket_policy` | PutBucketPolicy (deny statement, overwrite semantics, non-JSON and empty-statement documents, public statement, V1 signature), GetBucketPolicy (verbatim document, missing policy, missing bucket), DeleteBucketPolicy (204, twice), GetBucketPolicyStatus (not public without a policy, its own subresource) |
 | `bucket_objects` | ListObjects (prefix, delimiter, marker pagination) and ListObjectsV2: prefix, delimiter, pagination |
 | `bucket_referer` | PutBucketReferer (whitelist + blacklist, overwrite semantics, V1 signature), GetBucketReferer (allow flags, missing bucket) |
 | `bucket_versioning` | PutBucketVersioning (Enabled/Suspended, invalid status), GetBucketVersioning (unconfigured bucket), ListObjectVersions (versions + delete markers, delimiter, pagination, missing bucket) |

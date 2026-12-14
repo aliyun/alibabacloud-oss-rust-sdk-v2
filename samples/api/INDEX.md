@@ -47,6 +47,10 @@ my-bucket --key my-object`.
 | [put_user_defined_log_fields_config.rs](src/bin/put_user_defined_log_fields_config.rs) | PutUserDefinedLogFieldsConfig |
 | [get_user_defined_log_fields_config.rs](src/bin/get_user_defined_log_fields_config.rs) | GetUserDefinedLogFieldsConfig |
 | [delete_user_defined_log_fields_config.rs](src/bin/delete_user_defined_log_fields_config.rs) | DeleteUserDefinedLogFieldsConfig |
+| [put_bucket_policy.rs](src/bin/put_bucket_policy.rs) | PutBucketPolicy |
+| [get_bucket_policy.rs](src/bin/get_bucket_policy.rs) | GetBucketPolicy |
+| [delete_bucket_policy.rs](src/bin/delete_bucket_policy.rs) | DeleteBucketPolicy |
+| [get_bucket_policy_status.rs](src/bin/get_bucket_policy_status.rs) | GetBucketPolicyStatus |
 
 ## Object
 

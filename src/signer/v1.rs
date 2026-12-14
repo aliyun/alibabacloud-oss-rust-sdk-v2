@@ -50,6 +50,8 @@ const REQUIRED_SIGNED_PARAMETERS: &[&str] = &[
     "cors",
     "logging",
     "encryption",
+    "policy",
+    "policyStatus",
 ];
 
 /// This module provides the implementation of the SignerV1 struct, which is
@@ -778,6 +780,53 @@ mod tests {
                     "{method}\n1B2M2Y8AsgTpgAmY7PhCfg==\napplication/xml\n\
                      Wed, 28 Dec 2022 10:27:41 GMT\nx-oss-date:Wed, 28 Dec 2022 10:27:41 GMT\n\
                      /examplebucket/?encryption"
+                ),
+                sign_ctx.string_to_sign
+            );
+        }
+    }
+
+    /// A bucket policy is managed through the `policy` subresource and its
+    /// public-access verdict through `policyStatus`, so each of the four operations
+    /// carries its own subresource into the canonicalized resource. The write is the
+    /// only one whose body is a JSON document.
+    #[tokio::test]
+    async fn test_auth_header_bucket_policy() {
+        let cred = get_cred("ak", "sk", &[]).await;
+        let sign_time: DateTime<Utc> =
+            DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT")
+                .unwrap()
+                .into();
+
+        for (method, subresource, content_type) in [
+            (Method::PUT, "policy", "application/json"),
+            (Method::GET, "policy", "application/xml"),
+            (Method::DELETE, "policy", "application/xml"),
+            (Method::GET, "policyStatus", "application/xml"),
+        ] {
+            let mut request = RequestMessage::new(
+                method.clone(),
+                format!("http://examplebucket.oss-cn-hangzhou.aliyuncs.com/?{subresource}"),
+            );
+            request
+                .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
+                .unwrap();
+            request
+                .insert_header("Content-MD5", "1B2M2Y8AsgTpgAmY7PhCfg==")
+                .unwrap();
+            request.insert_header("Content-Type", content_type).unwrap();
+            let sign_ctx = &mut SigningContext {
+                bucket: Some("examplebucket".into()),
+                credentials: cred.clone().into(),
+                time: sign_time.into(),
+                ..Default::default()
+            };
+            let _ = SignerV1 {}.sign(sign_ctx, &mut request);
+            assert_eq!(
+                format!(
+                    "{method}\n1B2M2Y8AsgTpgAmY7PhCfg==\n{content_type}\n\
+                     Wed, 28 Dec 2022 10:27:41 GMT\nx-oss-date:Wed, 28 Dec 2022 10:27:41 GMT\n\
+                     /examplebucket/?{subresource}"
                 ),
                 sign_ctx.string_to_sign
             );

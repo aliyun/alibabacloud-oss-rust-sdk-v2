@@ -10,6 +10,7 @@ mod bucket_cors;
 mod bucket_encryption;
 mod bucket_logging;
 mod bucket_objects;
+mod bucket_policy;
 mod bucket_referer;
 mod bucket_versioning;
 mod client_integration;

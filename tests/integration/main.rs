@@ -12,6 +12,7 @@ mod bucket_logging;
 mod bucket_objects;
 mod bucket_policy;
 mod bucket_referer;
+mod bucket_request_payment;
 mod bucket_versioning;
 mod client_integration;
 mod extensions;

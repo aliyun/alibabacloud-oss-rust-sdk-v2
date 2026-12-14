@@ -8,6 +8,7 @@ mod bucket_encryption;
 mod bucket_logging;
 mod bucket_policy;
 mod bucket_referer;
+mod bucket_request_payment;
 mod bucket_versioning;
 mod extensions;
 mod invoke_operation;

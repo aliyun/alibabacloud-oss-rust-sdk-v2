@@ -96,6 +96,13 @@ Conventions:
   is refused with `400 InvalidPolicyDocument`, and a statement that grants anonymous
   access is refused with `403 AccessDenied` on accounts that block public access, so the
   `IsPublic = true` path stays uncovered until the public access block APIs land.
+- The request payment setting always has a value to report: a bucket that never
+  configured it answers `GetBucketRequestPayment` with the default `BucketOwner` rather
+  than failing the read. The service validates the payer, so an unknown value, a lowercase
+  one, and a body without the `Payer` element all come back as `400 MalformedXML`, and the
+  refused writes leave the setting untouched. The bucket owner is exempt from
+  `x-oss-request-payer`, so the object test asserts that both a request that names the
+  payer and one that does not succeed for the owning account.
 
 | Module | Covers |
 |--------|--------|
@@ -109,6 +116,7 @@ Conventions:
 | `bucket_policy` | PutBucketPolicy (deny statement, overwrite semantics, non-JSON and empty-statement documents, public statement, V1 signature), GetBucketPolicy (verbatim document, missing policy, missing bucket), DeleteBucketPolicy (204, twice), GetBucketPolicyStatus (not public without a policy, its own subresource) |
 | `bucket_objects` | ListObjects (prefix, delimiter, marker pagination) and ListObjectsV2: prefix, delimiter, pagination |
 | `bucket_referer` | PutBucketReferer (whitelist + blacklist, overwrite semantics, V1 signature), GetBucketReferer (allow flags, missing bucket) |
+| `bucket_request_payment` | PutBucketRequestPayment (BucketOwner/Requester, overwrite semantics, unknown and missing payer, V1 signature), GetBucketRequestPayment (default of a fresh bucket, the payer header of an object request, missing bucket) |
 | `bucket_versioning` | PutBucketVersioning (Enabled/Suspended, invalid status), GetBucketVersioning (unconfigured bucket), ListObjectVersions (versions + delete markers, delimiter, pagination, missing bucket) |
 | `object_basic` | PutObject (text/bytes/empty/stream/headers), GetObject (full/range/streaming), HeadObject, DeleteObject, DeleteMultipleObjects, RestoreObject (accepted, already in progress), CleanRestoredObject (task running) |
 | `object_acl` | PutObjectAcl, GetObjectAcl |

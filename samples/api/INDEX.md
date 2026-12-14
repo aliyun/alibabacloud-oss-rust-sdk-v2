@@ -51,6 +51,8 @@ my-bucket --key my-object`.
 | [get_bucket_policy.rs](src/bin/get_bucket_policy.rs) | GetBucketPolicy |
 | [delete_bucket_policy.rs](src/bin/delete_bucket_policy.rs) | DeleteBucketPolicy |
 | [get_bucket_policy_status.rs](src/bin/get_bucket_policy_status.rs) | GetBucketPolicyStatus |
+| [put_bucket_request_payment.rs](src/bin/put_bucket_request_payment.rs) | PutBucketRequestPayment |
+| [get_bucket_request_payment.rs](src/bin/get_bucket_request_payment.rs) | GetBucketRequestPayment |
 
 ## Object
 

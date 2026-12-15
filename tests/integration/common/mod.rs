@@ -12,13 +12,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use base64::engine::general_purpose;
 
-use alibabacloud_oss_sdk_rust_v2::client::Client;
+use alibabacloud_oss_sdk_rust_v2::client::{Client, PresignResult};
 use alibabacloud_oss_sdk_rust_v2::config::Config;
-use alibabacloud_oss_sdk_rust_v2::credential::StaticCredentialsProvider;
+use alibabacloud_oss_sdk_rust_v2::credential::{CredentialsProvider, StaticCredentialsProvider};
 use alibabacloud_oss_sdk_rust_v2::models::{
     AbortMultipartUploadRequest, CreateBucketConfiguration, Delete, DeleteBucketRequest,
-    DeleteMultipleObjectsRequest, ListBucketsRequest, ListMultipartUploadsRequest,
-    ListObjectVersionsRequest, ObjectIdentifier, PutBucketRequest,
+    DeleteMultipleObjectsRequest, DeleteObjectRequest, ListBucketsRequest,
+    ListMultipartUploadsRequest, ListObjectVersionsRequest, ObjectIdentifier, PutBucketRequest,
 };
 use alibabacloud_oss_sdk_rust_v2::models::{GetObjectRequest, PutObjectRequest, PutObjectResult};
 use alibabacloud_oss_sdk_rust_v2::{BodyDataReader, RequestBody, ServiceError, SignatureVersion};
@@ -31,6 +31,9 @@ pub struct EnvConfig {
     pub access_key_id: String,
     pub access_key_secret: String,
     pub bucket_prefix: String,
+    /// The RAM role the tests assume to work with temporary credentials, empty when
+    /// `OSS_TEST_RAM_ROLE_ARN` is not set.
+    pub ram_role_arn: String,
 }
 
 pub fn load_env_config() -> Option<EnvConfig> {
@@ -53,6 +56,7 @@ pub fn load_env_config() -> Option<EnvConfig> {
         access_key_id,
         access_key_secret,
         bucket_prefix,
+        ram_role_arn: std::env::var("OSS_TEST_RAM_ROLE_ARN").unwrap_or_default(),
     })
 }
 
@@ -97,6 +101,22 @@ pub fn make_client_with_version(
 
 pub fn default_client(cfg: &EnvConfig) -> Client {
     make_client(cfg, &cfg.access_key_id, &cfg.access_key_secret)
+}
+
+/// Builds a client that signs with `provider` instead of with the keys of the configuration.
+pub fn make_client_with_provider(
+    cfg: &EnvConfig,
+    provider: Arc<dyn CredentialsProvider>,
+    version: SignatureVersion,
+) -> Client {
+    Client::new(
+        &Config::default()
+            .with_endpoint(&cfg.endpoint)
+            .with_region(&cfg.region)
+            .with_credentials_provider(provider)
+            .with_signature_version(version),
+    )
+    .expect("client with a credentials provider")
 }
 
 /// Returns the DNS-safe bucket name prefix this suite owns.
@@ -401,4 +421,135 @@ pub fn callback_param(callback_url: &str, callback_body: &str) -> String {
 /// Base64s a callback variable parameter carrying the `x:name` variable.
 pub fn callback_var_param(name: &str, value: &str) -> String {
     general_purpose::STANDARD.encode(format!("{{\"x:{name}\":\"{value}\"}}"))
+}
+
+/// The status and the body text of a raw response.
+pub async fn status_and_body(response: reqwest::Response) -> (u16, String) {
+    let status = response.status().as_u16();
+    (status, response.text().await.unwrap_or_default())
+}
+
+/// The value of a response header, empty when the header is absent.
+pub fn header_of(response: &reqwest::Response, name: &str) -> String {
+    response
+        .headers()
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// The keys of the query part of a URL.
+pub fn query_keys(url: &str) -> Vec<&str> {
+    url.split_once('?')
+        .map(|(_, query)| {
+            query
+                .split('&')
+                .filter_map(|pair| pair.split('=').next())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The value of the query parameter `name`, empty when the parameter carries none.
+pub fn query_value(url: &str, name: &str) -> String {
+    url.split_once('?')
+        .map(|(_, query)| {
+            query
+                .split('&')
+                .find(|pair| pair.split('=').next() == Some(name))
+                .and_then(|pair| pair.split_once('='))
+                .map(|(_, value)| value.to_string())
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
+}
+
+/// The value of the query parameter `name`, percent-decoded.
+pub fn decoded_query_value(url: &str, name: &str) -> String {
+    percent_encoding::percent_decode_str(&query_value(url, name))
+        .decode_utf8_lossy()
+        .to_string()
+}
+
+/// The URL with the query parameter `name` removed.
+pub fn url_without_query(url: &str, name: &str) -> String {
+    let Some((before, query)) = url.split_once('?') else {
+        return url.to_string();
+    };
+
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|pair| pair.split('=').next() != Some(name))
+        .collect();
+
+    if kept.is_empty() {
+        before.to_string()
+    } else {
+        format!("{}?{}", before, kept.join("&"))
+    }
+}
+
+/// Asserts that the URL carries the authentication parameters of `version` in
+/// its query, and none of the other version's.
+pub fn assert_auth_query(result: &PresignResult, version: SignatureVersion) {
+    let keys = query_keys(result.url.as_str());
+    let has = |name: &str| keys.contains(&name);
+    match version {
+        SignatureVersion::V1 => {
+            assert!(has("OSSAccessKeyId"), "url: {}", result.url);
+            assert!(has("Expires"), "url: {}", result.url);
+            assert!(has("Signature"), "url: {}", result.url);
+            assert!(!has("x-oss-signature"), "url: {}", result.url);
+        }
+        SignatureVersion::V4 => {
+            assert!(has("x-oss-signature-version"), "url: {}", result.url);
+            assert!(has("x-oss-credential"), "url: {}", result.url);
+            assert!(has("x-oss-date"), "url: {}", result.url);
+            assert!(has("x-oss-expires"), "url: {}", result.url);
+            assert!(has("x-oss-signature"), "url: {}", result.url);
+            assert!(!has("Signature"), "url: {}", result.url);
+        }
+    }
+}
+
+/// Sends a presigned request with a plain HTTP client, with the body and the
+/// signed headers the URL expects.
+pub async fn send_presigned(result: &PresignResult, body: Option<&str>) -> reqwest::Response {
+    let method =
+        reqwest::Method::from_bytes(result.method.as_str().as_bytes()).expect("presigned method");
+    let mut request = reqwest::Client::new().request(method, result.url.as_str());
+    if let Some(body) = body {
+        request = request.body(body.to_string());
+    }
+    for (name, value) in result.signed_headers.iter() {
+        request = request.header(name, value);
+    }
+    request.send().await.expect("presigned request failed")
+}
+
+/// Sends a presigned request with one of its signed headers left out.
+pub async fn send_presigned_without(result: &PresignResult, name: &str) -> reqwest::Response {
+    let method =
+        reqwest::Method::from_bytes(result.method.as_str().as_bytes()).expect("presigned method");
+    let mut request = reqwest::Client::new().request(method, result.url.as_str());
+    for (header, value) in result.signed_headers.iter() {
+        if header != name {
+            request = request.header(header, value);
+        }
+    }
+    request.send().await.expect("presigned request failed")
+}
+
+/// Deletes an object on the way out of a test.
+pub async fn remove_object(client: &Client, bucket: &str, key: &str) {
+    let result = client
+        .delete_object(&DeleteObjectRequest {
+            bucket: Some(bucket.to_string()),
+            key: Some(key.to_string()),
+            ..Default::default()
+        })
+        .await
+        .expect("delete_object failed");
+    assert_eq!(result.status(), 204);
 }

@@ -11,13 +11,13 @@ use std::time::Duration;
 use chrono::Utc;
 
 use alibabacloud_oss_sdk_rust_v2::SignatureVersion;
-use alibabacloud_oss_sdk_rust_v2::client::{Client, PresignOptions, PresignResult};
+use alibabacloud_oss_sdk_rust_v2::client::{Client, PresignOptions};
 use alibabacloud_oss_sdk_rust_v2::config::Config;
 use alibabacloud_oss_sdk_rust_v2::credential::AnonymousCredentialsProvider;
 use alibabacloud_oss_sdk_rust_v2::models::{
     AbortMultipartUploadRequest, CompleteMultipartUpload, CompleteMultipartUploadRequest,
-    DeleteObjectRequest, GetObjectRequest, HeadObjectRequest, InitiateMultipartUploadRequest, Part,
-    PutObjectRequest, UploadPartRequest,
+    GetObjectRequest, HeadObjectRequest, InitiateMultipartUploadRequest, Part, PutObjectRequest,
+    UploadPartRequest,
 };
 
 use crate::common::*;
@@ -35,85 +35,6 @@ fn anonymous_client(cfg: &EnvConfig, version: SignatureVersion) -> Client {
     .expect("client with anonymous credentials")
 }
 
-/// The status and the body text of a raw response.
-async fn read(response: reqwest::Response) -> (u16, String) {
-    let status = response.status().as_u16();
-    (status, response.text().await.unwrap_or_default())
-}
-
-/// The value of a response header, empty when the header is absent.
-fn header_of(response: &reqwest::Response, name: &str) -> String {
-    response
-        .headers()
-        .get(name)
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or_default()
-        .to_string()
-}
-
-/// The keys of the query part of a URL.
-fn query_keys(url: &str) -> Vec<&str> {
-    url.split_once('?')
-        .map(|(_, query)| {
-            query
-                .split('&')
-                .filter_map(|pair| pair.split('=').next())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// Asserts that the URL carries the authentication parameters of `version` in
-/// its query, and none of the other version's.
-fn assert_auth_query(result: &PresignResult, version: SignatureVersion) {
-    let keys = query_keys(result.url.as_str());
-    let has = |name: &str| keys.contains(&name);
-    match version {
-        SignatureVersion::V1 => {
-            assert!(has("OSSAccessKeyId"), "url: {}", result.url);
-            assert!(has("Expires"), "url: {}", result.url);
-            assert!(has("Signature"), "url: {}", result.url);
-            assert!(!has("x-oss-signature"), "url: {}", result.url);
-        }
-        SignatureVersion::V4 => {
-            assert!(has("x-oss-signature-version"), "url: {}", result.url);
-            assert!(has("x-oss-credential"), "url: {}", result.url);
-            assert!(has("x-oss-date"), "url: {}", result.url);
-            assert!(has("x-oss-expires"), "url: {}", result.url);
-            assert!(has("x-oss-signature"), "url: {}", result.url);
-            assert!(!has("Signature"), "url: {}", result.url);
-        }
-    }
-}
-
-/// Sends a presigned request with a plain HTTP client, with the body and the
-/// signed headers the URL expects.
-async fn send_presigned(result: &PresignResult, body: Option<&str>) -> reqwest::Response {
-    let method =
-        reqwest::Method::from_bytes(result.method.as_str().as_bytes()).expect("presigned method");
-    let mut request = reqwest::Client::new().request(method, result.url.as_str());
-    if let Some(body) = body {
-        request = request.body(body.to_string());
-    }
-    for (name, value) in result.signed_headers.iter() {
-        request = request.header(name, value);
-    }
-    request.send().await.expect("presigned request failed")
-}
-
-/// Sends a presigned request with one of its signed headers left out.
-async fn send_presigned_without(result: &PresignResult, name: &str) -> reqwest::Response {
-    let method =
-        reqwest::Method::from_bytes(result.method.as_str().as_bytes()).expect("presigned method");
-    let mut request = reqwest::Client::new().request(method, result.url.as_str());
-    for (header, value) in result.signed_headers.iter() {
-        if header != name {
-            request = request.header(header, value);
-        }
-    }
-    request.send().await.expect("presigned request failed")
-}
-
 /// The `<UploadId>` text of an InitiateMultipartUpload response body.
 fn upload_id_of(body: &str) -> String {
     let open = "<UploadId>";
@@ -121,18 +42,6 @@ fn upload_id_of(body: &str) -> String {
     let start = body.find(open).expect("UploadId element") + open.len();
     let end = start + body[start..].find(close).expect("closing UploadId");
     body[start..end].to_string()
-}
-
-async fn remove_object(client: &Client, bucket: &str, key: &str) {
-    let result = client
-        .delete_object(&DeleteObjectRequest {
-            bucket: Some(bucket.to_string()),
-            key: Some(key.to_string()),
-            ..Default::default()
-        })
-        .await
-        .expect("delete_object failed");
-    assert_eq!(result.status(), 204);
 }
 
 /// Presigned GetObject and HeadObject URLs download the object, and a request
@@ -171,7 +80,7 @@ async fn check_presign_get(cfg: &EnvConfig, version: SignatureVersion) {
     );
 
     let response = send_presigned(&result, None).await;
-    let (status, body) = read(response).await;
+    let (status, body) = status_and_body(response).await;
     assert_eq!(status, 200, "body: {body}");
     assert_eq!(body, content);
 
@@ -182,7 +91,7 @@ async fn check_presign_get(cfg: &EnvConfig, version: SignatureVersion) {
         .send()
         .await
         .expect("delete with a presigned get url failed");
-    let (status, body) = read(response).await;
+    let (status, body) = status_and_body(response).await;
     assert_eq!(status, 403, "body: {body}");
     assert!(body.contains("SignatureDoesNotMatch"), "body: {body}");
 
@@ -202,7 +111,7 @@ async fn check_presign_get(cfg: &EnvConfig, version: SignatureVersion) {
     assert_auth_query(&head, version);
     let response = send_presigned(&head, None).await;
     let content_length = header_of(&response, "content-length");
-    let (status, body) = read(response).await;
+    let (status, body) = status_and_body(response).await;
     assert_eq!(status, 200, "body: {body}");
     assert_eq!(content_length, content.len().to_string());
 
@@ -224,7 +133,7 @@ async fn check_presign_get(cfg: &EnvConfig, version: SignatureVersion) {
     assert_auth_query(&overridden, version);
     let response = send_presigned(&overridden, None).await;
     let disposition = header_of(&response, "content-disposition");
-    let (status, body) = read(response).await;
+    let (status, body) = status_and_body(response).await;
     assert_eq!(status, 200, "body: {body}");
     assert!(
         disposition.contains("presign.txt"),
@@ -258,7 +167,7 @@ async fn check_presign_get(cfg: &EnvConfig, version: SignatureVersion) {
                 .await
                 .expect("presign with a past expiration failed");
             let response = send_presigned(&expired, None).await;
-            let (status, body) = read(response).await;
+            let (status, body) = status_and_body(response).await;
             assert_eq!(status, 403, "body: {body}");
             assert!(body.contains("expired"), "body: {body}");
         }
@@ -273,7 +182,7 @@ async fn check_presign_get(cfg: &EnvConfig, version: SignatureVersion) {
     assert!(unsigned.signed_headers.is_empty());
     assert!(query_keys(unsigned.url.as_str()).is_empty());
     let response = send_presigned(&unsigned, None).await;
-    let (status, body) = read(response).await;
+    let (status, body) = status_and_body(response).await;
     assert_eq!(status, 403, "body: {body}");
     assert!(body.contains("AccessDenied"), "body: {body}");
 
@@ -320,7 +229,7 @@ async fn check_presign_put(cfg: &EnvConfig, version: SignatureVersion) {
 
     let response = send_presigned(&result, Some(content)).await;
     let etag = header_of(&response, "etag");
-    let (status, body) = read(response).await;
+    let (status, body) = status_and_body(response).await;
     assert_eq!(status, 200, "body: {body}");
     assert!(!etag.is_empty());
 
@@ -353,7 +262,7 @@ async fn check_presign_put(cfg: &EnvConfig, version: SignatureVersion) {
         .await
         .expect("presign put_object failed");
     let response = send_presigned_without(&dropped, "x-oss-meta-author").await;
-    let (status, body) = read(response).await;
+    let (status, body) = status_and_body(response).await;
     assert_eq!(status, 403, "body: {body}");
     assert!(body.contains("SignatureDoesNotMatch"), "body: {body}");
 
@@ -387,7 +296,7 @@ async fn check_presign_multipart(cfg: &EnvConfig, version: SignatureVersion) {
     assert_auth_query(&initiate, version);
 
     let response = send_presigned(&initiate, None).await;
-    let (status, body) = read(response).await;
+    let (status, body) = status_and_body(response).await;
     assert_eq!(status, 200, "body: {body}");
     let upload_id = upload_id_of(&body);
     assert!(!upload_id.is_empty());
@@ -409,7 +318,7 @@ async fn check_presign_multipart(cfg: &EnvConfig, version: SignatureVersion) {
     assert_eq!(upload.method, http::Method::PUT);
     let response = send_presigned(&upload, Some(part)).await;
     let etag = header_of(&response, "etag");
-    let (status, body) = read(response).await;
+    let (status, body) = status_and_body(response).await;
     assert_eq!(status, 200, "body: {body}");
     assert!(!etag.is_empty());
 
@@ -448,7 +357,7 @@ async fn check_presign_multipart(cfg: &EnvConfig, version: SignatureVersion) {
     )
     .expect("serialize the complete request body");
     let response = send_presigned(&complete, Some(body.as_str())).await;
-    let (status, body) = read(response).await;
+    let (status, body) = status_and_body(response).await;
     assert_eq!(status, 200, "body: {body}");
     assert_eq!(get_data(&client, &bucket, &key).await, part.as_bytes());
 
@@ -466,7 +375,7 @@ async fn check_presign_multipart(cfg: &EnvConfig, version: SignatureVersion) {
         .await
         .expect("presign the second initiate failed");
     let response = send_presigned(&second, None).await;
-    let (status, body) = read(response).await;
+    let (status, body) = status_and_body(response).await;
     assert_eq!(status, 200, "body: {body}");
     let second_upload_id = upload_id_of(&body);
 
@@ -484,7 +393,7 @@ async fn check_presign_multipart(cfg: &EnvConfig, version: SignatureVersion) {
         .expect("presign abort_multipart_upload failed");
     assert_eq!(abort.method, http::Method::DELETE);
     let response = send_presigned(&abort, None).await;
-    let (status, body) = read(response).await;
+    let (status, body) = status_and_body(response).await;
     assert_eq!(status, 204, "body: {body}");
 
     remove_object(&client, &bucket, &key).await;

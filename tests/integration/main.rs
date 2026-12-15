@@ -37,3 +37,4 @@ mod presign;
 mod public_access_block;
 mod region;
 mod service_basic;
+mod sts_token;

@@ -38,6 +38,7 @@ export OSS_TEST_REGION=<region>              # e.g. cn-hangzhou
 export OSS_TEST_ACCESS_KEY_ID=<ak>
 export OSS_TEST_ACCESS_KEY_SECRET=<sk>
 export OSS_TEST_BUCKET_PREFIX=<prefix>       # unique bucket name prefix
+export OSS_TEST_RAM_ROLE_ARN=<role-arn>      # optional, for the tests that assume a role
 ```
 
 When these variables are absent, each test prints a skip notice and returns.
@@ -54,6 +55,9 @@ Conventions:
   working directory.
 - Tests assert actual response content (status, headers, body, error
   code/message), not just non-empty results.
+- The RAM role tests call STS `AssumeRole` with the configured keys and work with the
+  temporary credentials that come back. They skip when `OSS_TEST_RAM_ROLE_ARN` is unset,
+  or when the call is refused.
 - Scenarios cover: normal case, invalid input, resource not exist, invalid
   credentials.
 - Some test accounts forbid public bucket/object ACLs; ACL tests accept either
@@ -225,6 +229,8 @@ Conventions:
 | `public_access_block` | PutPublicAccessBlock (enabled, disabled, a container without the flag, V1 signature), GetPublicAccessBlock (the account flag, invalid credentials), DeletePublicAccessBlock (204), PutBucketPublicAccessBlock (enabled, disabled, a container without the flag, required bucket, required configuration, V1 signature, missing bucket), GetBucketPublicAccessBlock (the flag GetBucketInfo words the same way, missing bucket, invalid credentials), DeleteBucketPublicAccessBlock (204, the read afterwards, missing bucket) |
 | `region` | GetBucketLocation (region, missing bucket), GetBucketStat (fresh bucket zeros, missing bucket), DescribeRegions (all regions, region filter) |
 | `service_basic` | ListBuckets |
+| `presign` | Presign (V1 and V4): GetObject with an escaped key and a response override, HeadObject, PutObject with the signed content type and metadata, the whole multipart upload (initiate, upload part, complete, abort), a URL sent without one of its signed headers, an anonymously signed URL, a past expiration, the expiration bounds |
+| `sts_token` | AssumeRole of the configured RAM role, header signing (V1 and V4): put/get/head/list with the token header, the temporary keys refused without it; presign (V1 and V4): the token in the query, the same URL refused without it |
 | `invoke_operation` | Raw OperationInput/OperationOutput path |
 
 ```bash

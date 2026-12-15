@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,6 +21,71 @@ pub trait CredentialsFetcher: Send + Sync {
     ///
     /// Returns a `Result` containing the fetched `Credentials` or an error.
     async fn fetch(&self) -> Result<Credentials, Box<dyn std::error::Error + Send + Sync>>;
+}
+
+/// A function-based credentials fetcher.
+///
+/// The fetcher a `CredentialsFetcherProvider` reads, built from a function value instead of from a
+/// type of one's own.
+///
+/// The function is not an `async fn` of the trait, so its future cannot borrow what the function
+/// value captured: a closure that returned a future borrowing its own capture is not expressible on
+/// stable Rust, and the future has to own everything it reads. A fetcher built on another provider
+/// therefore hands the provider itself in, by `Arc`, and clones that `Arc` into the future. The
+/// clone is one reference count, and it happens when the credentials are refreshed rather than when
+/// they are read.
+pub struct CredentialsFetcherFunc<F, Fut>
+where
+    F: Fn() -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<Credentials, Box<dyn std::error::Error + Send + Sync>>>
+        + Send
+        + 'static,
+{
+    /// The function value the fetch delegates to.
+    pub func: Arc<F>,
+}
+
+#[async_trait::async_trait]
+impl<F, Fut> CredentialsFetcher for CredentialsFetcherFunc<F, Fut>
+where
+    F: Fn() -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<Credentials, Box<dyn std::error::Error + Send + Sync>>>
+        + Send
+        + 'static,
+{
+    /// Fetches the credentials by calling the function value.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// # use std::sync::Arc;
+    /// # use chrono::Utc;
+    /// #
+    /// # use alibabacloud_oss_sdk_rust_v2::credential::{
+    /// #     Credentials, CredentialsFetcher, CredentialsFetcherFunc,
+    /// # };
+    /// #
+    /// async fn read() -> Result<Credentials, Box<dyn std::error::Error + Send + Sync>> {
+    ///     Ok(Credentials {
+    ///         access_key_id: "mock_access_key".to_string(),
+    ///         access_key_secret: "mock_secret_key".to_string(),
+    ///         expires: Some(Utc::now() + chrono::Duration::hours(1)),
+    ///         ..Default::default()
+    ///     })
+    /// }
+    ///
+    /// # tokio_test::block_on(async {
+    /// let fetcher = CredentialsFetcherFunc {
+    ///     func: Arc::new(read),
+    /// };
+    ///
+    /// let credentials = fetcher.fetch().await.expect("the function is the fetch");
+    /// assert_eq!(credentials.access_key_id, "mock_access_key");
+    /// # })
+    /// ```
+    async fn fetch(&self) -> Result<Credentials, Box<dyn std::error::Error + Send + Sync>> {
+        (self.func)().await
+    }
 }
 
 /// Options for the `CredentialsFetcher` struct.
@@ -456,5 +522,24 @@ mod tests {
         };
 
         assert!(provider.is_soon_expire(&fetcher_credentials).await);
+    }
+
+    #[tokio::test]
+    async fn test_credentials_fetcher_func_feeds_the_provider() {
+        async fn read() -> Result<Credentials, Box<dyn std::error::Error + Send + Sync>> {
+            Ok(Credentials {
+                access_key_id: "func_access_key".to_string(),
+                ..Default::default()
+            })
+        }
+
+        let fetcher = CredentialsFetcherFunc {
+            func: Arc::new(read),
+        };
+        let provider = CredentialsFetcherProvider::new(Arc::new(fetcher), |_| {});
+
+        let credentials = provider.get_credentials().await.ok().unwrap();
+
+        assert_eq!(credentials.access_key_id, "func_access_key");
     }
 }

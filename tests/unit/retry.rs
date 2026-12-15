@@ -1,8 +1,15 @@
 // Integration tests for retry functionality
 
-use alibabacloud_oss_sdk_rust_v2::retry::{NopRetryer, Retryer, Standard};
 use std::io::{Error as IoError, ErrorKind};
+use std::sync::Arc;
 use std::time::Duration;
+
+use alibabacloud_oss_sdk_rust_v2::client::Client;
+use alibabacloud_oss_sdk_rust_v2::config::Config;
+use alibabacloud_oss_sdk_rust_v2::credential::AnonymousCredentialsProvider;
+use alibabacloud_oss_sdk_rust_v2::models::ListObjectsRequest;
+use alibabacloud_oss_sdk_rust_v2::retry::{NopRetryer, Retryer, Standard};
+use alibabacloud_oss_sdk_rust_v2::{TransportError, TransportErrorCode};
 
 #[test]
 fn test_nop_retryer_max_attempts() {
@@ -108,4 +115,78 @@ fn test_standard_retryer_builder_pattern() {
 
     let error = IoError::new(ErrorKind::ConnectionRefused, "connection refused");
     assert!(retryer.is_error_retryable(&error));
+}
+
+/// Whether any error of the chain reports a transport timeout.
+fn states_a_timeout(err: &(dyn std::error::Error + 'static)) -> bool {
+    let mut current = Some(err);
+    while let Some(one) = current {
+        if matches!(one.downcast_ref::<TransportError>(),
+            Some(error) if error.code() == TransportErrorCode::Timeout)
+        {
+            return true;
+        }
+        current = one.source();
+    }
+    false
+}
+
+/// A request the service never answers runs out the read/write timeout, and the
+/// attempt that met it is retried — the timeout reaches the retryer as a kind of
+/// transport failure rather than as a sentence to search for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transport_timeout_is_retried_up_to_the_attempts() {
+    use std::net::TcpListener;
+    use std::time::Instant;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+    let addr = listener.local_addr().expect("listener address");
+    // Accepts every connection, holds it open without answering, and stops once
+    // no new one arrives for a second. The count it returns is how many attempts
+    // reached the wire.
+    let server = std::thread::spawn(move || {
+        listener
+            .set_nonblocking(true)
+            .expect("nonblocking listener");
+        let mut held = Vec::new();
+        let mut last = Instant::now();
+        while last.elapsed() < Duration::from_secs(1) {
+            match listener.accept() {
+                Ok((socket, _)) => {
+                    held.push(socket);
+                    last = Instant::now();
+                }
+                Err(err) if err.kind() == ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(_) => break,
+            }
+        }
+        held.len()
+    });
+
+    let client = Client::new(
+        &Config::default()
+            .with_region("cn-hangzhou")
+            .with_endpoint(&format!("http://{addr}"))
+            .with_credentials_provider(Arc::new(AnonymousCredentialsProvider::new()))
+            .with_retry_max_attempts(3)
+            .with_read_write_timeout(Duration::from_millis(200)),
+    )
+    .expect("a client aimed at the loopback address");
+
+    let request = ListObjectsRequest {
+        bucket: Some("bucket".to_string()),
+        ..Default::default()
+    };
+    let err = client
+        .list_objects(&request)
+        .await
+        .expect_err("nothing on the other end answers");
+    assert!(states_a_timeout(&*err), "reported as: {err}");
+    assert_eq!(
+        server.join().expect("the listener stopped"),
+        3,
+        "the attempts that reached the wire"
+    );
 }

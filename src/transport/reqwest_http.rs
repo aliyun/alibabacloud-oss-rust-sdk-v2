@@ -7,7 +7,7 @@ use http::StatusCode;
 use reqwest::{Client, ClientBuilder, Proxy, redirect, tls};
 use url::Url;
 
-use crate::ClientError;
+use crate::{ClientError, TransportError, TransportErrorCode};
 
 use super::{
     HttpTransport, RequestMessage, RequestOptions, ResponseBody, ResponseMessage, TransportConfig,
@@ -200,6 +200,58 @@ fn resolve_content_length(headers: &mut http::HeaderMap, body: &dyn crate::ByteC
     }
 }
 
+/// The causes of a failure that the HTTP library only states in words.
+/// The first row that matches decides.
+static TEXT_ERROR_CODES: &[(&[&str], TransportErrorCode)] = &[
+    (&["dns"], TransportErrorCode::DnsError),
+    (&["certificate"], TransportErrorCode::CertificateError),
+    (&["ssl", "tls", "handshake"], TransportErrorCode::SslError),
+];
+
+/// The lowercased text of every cause below `err`, whose head is left out because it
+/// carries the URL of the request.
+fn cause_chain_text(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = String::new();
+    let mut cause = err.source();
+    while let Some(current) = cause {
+        text.push_str(&current.to_string().to_lowercase());
+        text.push(' ');
+        cause = current.source();
+    }
+    text
+}
+
+/// The kind the words of a cause chain state, or `None` when they state none.
+fn code_from_text(text: &str) -> Option<TransportErrorCode> {
+    TEXT_ERROR_CODES
+        .iter()
+        .find(|(phrases, _)| phrases.iter().any(|phrase| text.contains(phrase)))
+        .map(|(_, code)| *code)
+}
+
+/// Reports what the HTTP library failed to do as a [`TransportError`] of its kind.
+fn to_transport_error(err: reqwest::Error) -> TransportError {
+    let code = if err.is_timeout() {
+        TransportErrorCode::Timeout
+    } else if err.is_connect() {
+        // Read from the causes for the kinds the library cannot state: a name,
+        // a certificate, a handshake.
+        code_from_text(&cause_chain_text(&err)).unwrap_or(TransportErrorCode::ConnectionFailed)
+    } else if err.is_decode() {
+        TransportErrorCode::PartialTransfer
+    } else if err.is_body() || err.is_request() {
+        TransportErrorCode::SendRecvError
+    } else {
+        code_from_text(&cause_chain_text(&err)).unwrap_or(TransportErrorCode::Unknown)
+    };
+
+    TransportError::with_source(code, &err.to_string(), err)
+}
+
+fn boxed_transport_error(err: reqwest::Error) -> Box<dyn std::error::Error + Send + Sync> {
+    Box::new(to_transport_error(err))
+}
+
 #[async_trait]
 impl HttpTransport for ReqwestHttpTransport {
     async fn send(
@@ -230,7 +282,11 @@ impl HttpTransport for ReqwestHttpTransport {
             });
         }
 
-        let response = builder.headers(request.headers.clone()).send().await?;
+        let response = builder
+            .headers(request.headers.clone())
+            .send()
+            .await
+            .map_err(boxed_transport_error)?;
         let status = response.status();
         let headers = response.headers().clone();
         let request_target = request.request_target();
@@ -244,12 +300,10 @@ impl HttpTransport for ReqwestHttpTransport {
             ResponseBody::Buffered(bytes::Bytes::new())
         } else if streamed {
             ResponseBody::Stream(crate::BodyStream::new(
-                response
-                    .bytes_stream()
-                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>),
+                response.bytes_stream().map_err(boxed_transport_error),
             ))
         } else {
-            ResponseBody::Buffered(response.bytes().await?)
+            ResponseBody::Buffered(response.bytes().await.map_err(boxed_transport_error)?)
         };
 
         Ok(ResponseMessage {
@@ -376,6 +430,122 @@ mod tests {
         let mut headers = http::HeaderMap::new();
         resolve_content_length(&mut headers, body.as_ref());
         assert!(headers.get(http::header::CONTENT_LENGTH).is_none());
+    }
+
+    /// A cause chain shaped like the ones the HTTP library reports: the head names
+    /// the call that failed, and the reason sits below it.
+    #[derive(Debug)]
+    struct Chain {
+        text: &'static str,
+        cause: Option<Box<dyn std::error::Error + Send + Sync>>,
+    }
+
+    impl std::fmt::Display for Chain {
+        fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str(self.text)
+        }
+    }
+
+    impl std::error::Error for Chain {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.cause
+                .as_ref()
+                .map(|cause| &**cause as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    /// A chain of the given texts, the first one at the top.
+    fn chain(texts: &[&'static str]) -> Chain {
+        let (text, rest) = texts.split_first().expect("a chain has a head");
+        Chain {
+            text,
+            cause: (!rest.is_empty())
+                .then(|| Box::new(chain(rest)) as Box<dyn std::error::Error + Send + Sync>),
+        }
+    }
+
+    /// The kind the causes of a chain state.
+    fn code_of_chain(texts: &[&'static str]) -> Option<TransportErrorCode> {
+        code_from_text(&cause_chain_text(&chain(texts)))
+    }
+
+    /// The causes are read, and the head is left out because it carries the URL of
+    /// the request — a host name reads like a reason.
+    #[test]
+    fn cause_chain_text_joins_the_causes_below_the_head() {
+        let text = cause_chain_text(&chain(&[
+            "error sending request for url (https://dns-error.oss-cn-hangzhou.aliyuncs.com/key)",
+            "client error (Connect)",
+            "invalid peer certificate: UnknownIssuer",
+        ]));
+        assert!(
+            text.contains("client error (connect)"),
+            "unexpected text: {text}"
+        );
+        assert!(
+            text.contains("invalid peer certificate: unknownissuer"),
+            "unexpected text: {text}"
+        );
+        assert!(!text.contains("aliyuncs"), "unexpected text: {text}");
+    }
+
+    #[test]
+    fn a_name_that_does_not_resolve_reads_as_a_dns_error() {
+        for reason in ["dns error", "error resolving DNS"] {
+            assert_eq!(
+                code_of_chain(&["error sending request for url (http://x/key)", reason]),
+                Some(TransportErrorCode::DnsError),
+                "unexpected reading of {reason:?}"
+            );
+        }
+    }
+
+    /// The first two texts were read off a handshake with a server whose certificate
+    /// was self-signed and one whose certificate had run out its dates.
+    #[test]
+    fn a_refused_certificate_reads_as_a_certificate_error() {
+        for reason in [
+            "invalid peer certificate: UnknownIssuer",
+            "invalid peer certificate: certificate expired: verification time 1797330343 (UNIX), but certificate is not valid after 1577923200 (219407143 seconds ago)",
+            "peer sent no certificates",
+        ] {
+            assert_eq!(
+                code_of_chain(&["error sending request for url (https://x/key)", reason]),
+                Some(TransportErrorCode::CertificateError),
+                "unexpected reading of {reason:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_handshake_reads_as_an_ssl_error() {
+        for reason in [
+            "received fatal alert: HandshakeFailure",
+            "handshake not complete",
+            "received unexpected handshake message: got Alert when expecting ClientHello",
+        ] {
+            assert_eq!(
+                code_of_chain(&["error sending request for url (https://x/key)", reason]),
+                Some(TransportErrorCode::SslError),
+                "unexpected reading of {reason:?}"
+            );
+        }
+    }
+
+    /// Words that state no reason name no kind, which leaves the kind to be read
+    /// from the failure itself.
+    #[test]
+    fn words_that_state_no_reason_name_no_kind() {
+        assert_eq!(
+            code_of_chain(&[
+                "error sending request for url (http://x/key)",
+                "connection closed before message completed"
+            ]),
+            None
+        );
+        // The head is not read, whatever it says.
+        assert_eq!(code_of_chain(&["dns error"]), None);
+        assert_eq!(code_from_text(""), None);
     }
 
     /// A bodyless request carries no Content-Length.
@@ -744,6 +914,196 @@ mod tests {
         );
 
         server.join().expect("the server sees the release");
+    }
+
+    /// The kind the transport reported, with the text it reported it under.
+    fn transport_error(
+        err: Box<dyn std::error::Error + Send + Sync>,
+    ) -> (TransportErrorCode, String) {
+        let error = err
+            .downcast_ref::<crate::TransportError>()
+            .expect("a failure of the transport, not of the caller");
+        (error.code(), error.message().to_string())
+    }
+
+    /// A port nobody listens on is reported as a failure to connect.
+    #[tokio::test]
+    async fn a_refused_connection_is_reported_as_a_connection_failure() {
+        // Bound and then closed, so the port answers a connection with a reset.
+        let addr = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+            listener.local_addr().expect("listener address")
+        };
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+
+        let err = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect_err("nothing listens on the port");
+        let (code, text) = transport_error(err);
+        assert_eq!(
+            code,
+            TransportErrorCode::ConnectionFailed,
+            "reported as: {text}"
+        );
+    }
+
+    /// A connection that is never answered is reported as a timeout, though the
+    /// library words it as a failure to send the request.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_request_left_unanswered_is_reported_as_a_timeout() {
+        use std::net::TcpListener;
+        use std::time::Duration;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        let addr = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            // Accepted and held open without an answer for longer than the timeout.
+            let (socket, _) = listener.accept().expect("accepted connection");
+            std::thread::sleep(Duration::from_secs(3));
+            drop(socket);
+        });
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+
+        let err = transport
+            .send(
+                &mut request,
+                &RequestOptions {
+                    read_write_timeout: Some(Duration::from_millis(200)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect_err("the request is never answered");
+        let (code, text) = transport_error(err);
+        assert_eq!(code, TransportErrorCode::Timeout, "reported as: {text}");
+        server.join().expect("the server held the connection");
+    }
+
+    /// A body that stops short of the length the response states is reported as a
+    /// partial transfer.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_body_short_of_its_length_is_reported_as_a_partial_transfer() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        let addr = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accepted connection");
+            // Read the request head to its end.
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                socket
+                    .read_exact(&mut byte)
+                    .expect("the end of the request head");
+                head.push(byte[0]);
+            }
+            // Three of the hundred bytes the response promises, then the close.
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nabc")
+                .expect("the response head");
+            socket.flush().ok();
+            drop(socket);
+        });
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+
+        let err = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect_err("the body never arrives whole");
+        let (code, text) = transport_error(err);
+        assert_eq!(
+            code,
+            TransportErrorCode::PartialTransfer,
+            "reported as: {text}"
+        );
+        server.join().expect("the server saw the request");
+    }
+
+    /// A body handed out as a stream keeps the same reading when it fails.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_streamed_body_that_stops_short_keeps_the_kind() {
+        use futures_util::StreamExt;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        let addr = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accepted connection");
+            // Read the request head to its end.
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                socket
+                    .read_exact(&mut byte)
+                    .expect("the end of the request head");
+                head.push(byte[0]);
+            }
+            // A chunk that ends before its own size is filled.
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nabc")
+                .expect("the response head");
+            socket.flush().ok();
+            drop(socket);
+        });
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let response = transport
+            .send(&mut request, &streamed_options())
+            .await
+            .expect("the response head arrives");
+        let ResponseBody::Stream(mut stream) = response.body else {
+            panic!("the body was not streamed");
+        };
+
+        let mut failure = None;
+        while let Some(item) = stream.next().await {
+            if let Err(err) = item {
+                failure = Some(err);
+                break;
+            }
+        }
+        let (code, text) = transport_error(failure.expect("the stream fails"));
+        assert_eq!(
+            code,
+            TransportErrorCode::PartialTransfer,
+            "reported as: {text}"
+        );
+        server.join().expect("the server saw the request");
+    }
+
+    /// A host that no resolver answers is reported as a name failure, which the
+    /// library only states in words.
+    #[tokio::test]
+    async fn a_host_that_does_not_resolve_is_reported_as_a_dns_error() {
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        // `.invalid` is reserved and never resolves (RFC 6761).
+        let mut request = RequestMessage::new(
+            http::Method::GET,
+            "http://alibabacloud-oss-rust-sdk.invalid/key".to_string(),
+        );
+
+        let err = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect_err("the name does not resolve");
+        let (code, text) = transport_error(err);
+        assert_eq!(code, TransportErrorCode::DnsError, "reported as: {text}");
     }
 
     /// A buffer goes out whole, with a length this code never set.

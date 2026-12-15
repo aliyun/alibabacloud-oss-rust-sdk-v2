@@ -96,41 +96,52 @@ mod tests_service_error_retryable {
 
 pub(super) struct ConnectionErrorRetryable;
 
-// TODO should be rust version of error code
-static RETRYABLE_ERROR_STRINGS: &[&str] = &[
-    "connection reset",
-    "connection refused",
-    "use of closed network connection",
-    "unexpected EOF reading trailer",
-    "transport connection broken",
-    "server closed idle connection",
-    "bad record MAC",
-    "stream error:",
-    "tls: use of closed connection",
-    "connection was forcibly closed",
-    "broken pipe",
-    "crc is inconsistent", // oss crc check error pattern
-];
+/// The words of a TLS failure that name a connection which went stale.
+static RETRYABLE_SSL_TEXTS: &[&str] = &["bad record mac", "badrecordmac"];
+
+/// The lowercased text of an error and of everything it was caused by.
+fn chain_text(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = err.to_string().to_lowercase();
+    let mut cause = err.source();
+    while let Some(current) = cause {
+        text.push(' ');
+        text.push_str(&current.to_string().to_lowercase());
+        cause = current.source();
+    }
+    text
+}
 
 impl ErrorRetryable for ConnectionErrorRetryable {
     fn is_error_retryable(&self, err: &(dyn std::error::Error + 'static)) -> bool {
+        if let Some(transport) = err.downcast_ref::<crate::TransportError>() {
+            return match transport.retryability() {
+                Some(retryable) => retryable,
+                None => RETRYABLE_SSL_TEXTS
+                    .iter()
+                    .any(|phrase| chain_text(transport).contains(phrase)),
+            };
+        }
         if let Some(io_err) = err.downcast_ref::<io::Error>() {
-            if matches!(
+            return matches!(
                 io_err.kind(),
                 io::ErrorKind::ConnectionReset
                     | io::ErrorKind::ConnectionRefused
+                    | io::ErrorKind::ConnectionAborted
+                    | io::ErrorKind::BrokenPipe
+                    | io::ErrorKind::TimedOut
+                    | io::ErrorKind::HostUnreachable
+                    | io::ErrorKind::NetworkUnreachable
+                    | io::ErrorKind::NetworkDown
                     | io::ErrorKind::UnexpectedEof
-            ) {
-                return true;
-            }
+            );
         }
         // A service error is judged by ServiceErrorRetryable.
         if err.downcast_ref::<crate::ServiceError>().is_some() {
             return false;
         }
-        RETRYABLE_ERROR_STRINGS
-            .iter()
-            .any(|&s| err.to_string().contains(s))
+        // A CRC mismatch is a transfer that did not arrive whole.
+        err.downcast_ref::<crate::ClientError>()
+            .is_some_and(|error| error.code() == "CRCInconsistent")
     }
 }
 
@@ -138,41 +149,115 @@ impl ErrorRetryable for ConnectionErrorRetryable {
 mod tests_connection_error_retryable {
     use super::*;
 
-    #[test]
-    fn test_is_error_retryable_connection_reset() {
-        let retryable = ConnectionErrorRetryable;
-        let err = io::Error::new(io::ErrorKind::ConnectionReset, "connection reset");
-        assert!(retryable.is_error_retryable(&err));
+    /// An I/O error of the given kind, carrying the text a real one would state.
+    fn io_error(kind: io::ErrorKind, message: &str) -> io::Error {
+        io::Error::new(kind, message)
     }
 
     #[test]
-    fn test_is_error_retryable_connection_refused() {
+    fn test_is_error_retryable_io_kinds() {
         let retryable = ConnectionErrorRetryable;
-        let err = io::Error::new(io::ErrorKind::ConnectionRefused, "connection refused");
-        assert!(retryable.is_error_retryable(&err));
-    }
-
-    #[test]
-    fn test_is_error_retryable_unexpected_eof() {
-        let retryable = ConnectionErrorRetryable;
-        let err = io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "unexpected EOF reading trailer",
+        assert!(retryable.is_error_retryable(&io_error(io::ErrorKind::ConnectionReset, "reset")));
+        assert!(
+            retryable.is_error_retryable(&io_error(io::ErrorKind::ConnectionRefused, "refused"))
         );
-        assert!(retryable.is_error_retryable(&err));
+        assert!(retryable.is_error_retryable(&io_error(io::ErrorKind::UnexpectedEof, "eof")));
+        assert!(retryable.is_error_retryable(&io_error(io::ErrorKind::TimedOut, "timed out")));
+        assert!(
+            retryable.is_error_retryable(&io_error(io::ErrorKind::ConnectionAborted, "aborted"))
+        );
+        assert!(retryable.is_error_retryable(&io_error(io::ErrorKind::BrokenPipe, "pipe")));
+        assert!(
+            retryable.is_error_retryable(&io_error(io::ErrorKind::HostUnreachable, "unreachable"))
+        );
     }
 
     #[test]
-    fn test_is_error_retryable_retryable_error_strings() {
+    fn test_is_error_retryable_io_kind_that_states_nothing() {
         let retryable = ConnectionErrorRetryable;
-        let err = io::Error::other("connection was forcibly closed");
-        assert!(retryable.is_error_retryable(&err));
+        assert!(!retryable.is_error_retryable(&io_error(io::ErrorKind::Other, "other error")));
     }
 
+    /// The kind the transport reported decides, except for a TLS failure.
     #[test]
-    fn test_is_error_retryable_non_retryable_error() {
+    fn test_the_transport_kind_decides() {
         let retryable = ConnectionErrorRetryable;
-        let err = io::Error::other("other error");
-        assert!(!retryable.is_error_retryable(&err));
+        assert_eq!(
+            crate::TransportError::new(crate::TransportErrorCode::Timeout, "operation timed out")
+                .retryability(),
+            Some(true)
+        );
+        assert!(retryable.is_error_retryable(&crate::TransportError::new(
+            crate::TransportErrorCode::SendRecvError,
+            "send/receive error"
+        )));
+        assert!(retryable.is_error_retryable(&crate::TransportError::new(
+            crate::TransportErrorCode::PartialTransfer,
+            "partial transfer"
+        )));
+        assert!(!retryable.is_error_retryable(&crate::TransportError::new(
+            crate::TransportErrorCode::Unknown,
+            "a failure of no kind"
+        )));
+    }
+
+    /// A handshake the peer refused again is final; a record that says the connection
+    /// it arrived on had already gone is a transfer to try again.
+    #[test]
+    fn test_a_tls_failure_is_judged_by_its_words() {
+        let retryable = ConnectionErrorRetryable;
+        for text in [
+            "received fatal alert: HandshakeFailure",
+            "invalid peer certificate: UnknownIssuer",
+        ] {
+            assert!(
+                !retryable.is_error_retryable(&crate::TransportError::new(
+                    crate::TransportErrorCode::SslError,
+                    text
+                )),
+                "{text:?} is read as final"
+            );
+        }
+        assert!(retryable.is_error_retryable(&crate::TransportError::new(
+            crate::TransportErrorCode::SslError,
+            "received fatal alert: BadRecordMac"
+        )));
+    }
+
+    /// A CRC mismatch is a transfer to try again; the rest of what the client
+    /// reports on its own is the caller's to fix.
+    #[test]
+    fn test_client_errors_by_their_code() {
+        let retryable = ConnectionErrorRetryable;
+        assert!(retryable.is_error_retryable(&crate::ClientError::new(
+            "CRCInconsistent",
+            "crc is inconsistent, client 1, server 2"
+        )));
+        assert!(!retryable.is_error_retryable(&crate::ClientError::new(
+            "InvalidParameter",
+            "bucket is required"
+        )));
+    }
+
+    /// A service error is left to `ServiceErrorRetryable`, however it reads.
+    #[test]
+    fn test_a_service_error_is_left_to_its_own_rule() {
+        let retryable = ConnectionErrorRetryable;
+        let error = crate::ServiceError::new(
+            500,
+            String::new(),
+            std::collections::HashMap::from([("Code".to_string(), "InternalError".to_string())]),
+            crate::Headers::new(),
+            bytes::Bytes::new(),
+        );
+        assert!(!retryable.is_error_retryable(&error));
+    }
+
+    /// A text that used to be on the phrase list means nothing on its own, since
+    /// the kind of the failure is what decides.
+    #[test]
+    fn test_other_errors_state_nothing() {
+        let retryable = ConnectionErrorRetryable;
+        assert!(!retryable.is_error_retryable(&io::Error::other("use of closed connection")));
     }
 }

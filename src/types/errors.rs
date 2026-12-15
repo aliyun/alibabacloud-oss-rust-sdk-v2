@@ -209,6 +209,128 @@ impl Error for ClientError {
     }
 }
 
+/// The kind of a transport-layer failure, named for what went wrong rather than for
+/// the HTTP library that reported it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransportErrorCode {
+    /// The host name of the endpoint did not resolve.
+    DnsError,
+
+    /// A connection could not be established, such as a port that refused it.
+    ConnectionFailed,
+
+    /// The TLS handshake failed.
+    SslError,
+
+    /// The peer's certificate was refused.
+    CertificateError,
+
+    /// The attempt outlived the connect or read-write timeout it was given.
+    Timeout,
+
+    /// The request failed while being sent or the answer while being received.
+    SendRecvError,
+
+    /// The response ended before the number of bytes its framing promised.
+    PartialTransfer,
+
+    /// A failure that none of the kinds above describes.
+    Unknown,
+}
+
+impl TransportErrorCode {
+    /// The words the kind is reported under.
+    fn label(&self) -> &'static str {
+        match self {
+            TransportErrorCode::DnsError => "DNS resolution failed",
+            TransportErrorCode::ConnectionFailed => "connection failed",
+            TransportErrorCode::SslError => "SSL/TLS error",
+            TransportErrorCode::CertificateError => "peer certificate rejected",
+            TransportErrorCode::Timeout => "operation timed out",
+            TransportErrorCode::SendRecvError => "send/receive error",
+            TransportErrorCode::PartialTransfer => "partial transfer",
+            TransportErrorCode::Unknown => "unknown transport error",
+        }
+    }
+}
+
+/// The error of the HTTP transport, reported for an attempt the service never answered.
+#[derive(Debug)]
+pub struct TransportError {
+    pub(crate) code: TransportErrorCode,
+    pub(crate) message: String,
+    pub(crate) source: Option<Box<dyn std::error::Error + Send + Sync>>,
+}
+
+impl TransportError {
+    /// Creates a transport error of the given kind with `message` as its text.
+    pub fn new(code: TransportErrorCode, message: &str) -> Self {
+        Self {
+            code,
+            message: message.to_string(),
+            source: None,
+        }
+    }
+
+    /// Creates a transport error of the given kind whose cause is `source`.
+    pub fn with_source<E: Into<Box<dyn std::error::Error + Send + Sync>>>(
+        code: TransportErrorCode,
+        message: &str,
+        source: E,
+    ) -> Self {
+        Self {
+            code,
+            message: message.to_string(),
+            source: Some(source.into()),
+        }
+    }
+
+    /// The kind of the failure.
+    #[inline]
+    pub fn code(&self) -> TransportErrorCode {
+        self.code
+    }
+
+    /// The text the HTTP library reported.
+    #[inline]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for TransportError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(
+            f,
+            "transport error: {}. {}",
+            self.code.label(),
+            self.message
+        )
+    }
+}
+
+impl Error for TransportError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        let source = self.source.as_deref()?;
+        Some(source)
+    }
+}
+
+impl RetryableError for TransportError {
+    fn retryability(&self) -> Option<bool> {
+        match self.code {
+            TransportErrorCode::DnsError
+            | TransportErrorCode::ConnectionFailed
+            | TransportErrorCode::Timeout
+            | TransportErrorCode::SendRecvError
+            | TransportErrorCode::PartialTransfer => Some(true),
+            // A TLS failure is judged by its words in the retry layer.
+            TransportErrorCode::SslError | TransportErrorCode::CertificateError => None,
+            TransportErrorCode::Unknown => Some(false),
+        }
+    }
+}
+
 /// The error of a failed operation, naming the operation it came from.
 #[derive(Debug)]
 pub struct OperationError {
@@ -802,5 +924,72 @@ mod tests {
     fn test_new_err_param_type_not_support_field() {
         let error = new_err_param_type_not_support("Field");
         assert_eq!(error.field(), "Field");
+    }
+
+    /// The kind states what a retry decision reads, and the text of the HTTP library
+    /// stays readable as the cause.
+    #[test]
+    fn test_transport_error_display_and_source() {
+        let cause = std::io::Error::other("operation timed out");
+        let error = TransportError::with_source(TransportErrorCode::Timeout, "send failed", cause);
+
+        assert_eq!(error.code(), TransportErrorCode::Timeout);
+        assert_eq!(error.message(), "send failed");
+        assert_eq!(
+            error.to_string(),
+            "transport error: operation timed out. send failed"
+        );
+        assert_eq!(
+            Error::source(&error)
+                .expect("the library error is kept")
+                .to_string(),
+            "operation timed out"
+        );
+    }
+
+    #[test]
+    fn test_transport_error_without_a_cause_reads_alone() {
+        let error = TransportError::new(TransportErrorCode::CertificateError, "not trusted");
+        assert_eq!(
+            error.to_string(),
+            "transport error: peer certificate rejected. not trusted"
+        );
+        assert!(Error::source(&error).is_none());
+    }
+
+    /// A transfer that failed on the way is worth another attempt; a failure the code
+    /// cannot name is not, and a TLS failure is left to its text.
+    #[test]
+    fn test_transport_retryability_follows_the_code() {
+        for code in [
+            TransportErrorCode::DnsError,
+            TransportErrorCode::ConnectionFailed,
+            TransportErrorCode::Timeout,
+            TransportErrorCode::SendRecvError,
+            TransportErrorCode::PartialTransfer,
+        ] {
+            assert_eq!(
+                TransportError::new(code, "text").retryability(),
+                Some(true),
+                "{code:?} is read as retryable"
+            );
+        }
+
+        for code in [
+            TransportErrorCode::SslError,
+            TransportErrorCode::CertificateError,
+        ] {
+            assert_eq!(
+                TransportError::new(code, "text").retryability(),
+                None,
+                "{code:?} is left to its text"
+            );
+        }
+
+        assert_eq!(
+            TransportError::new(TransportErrorCode::Unknown, "text").retryability(),
+            Some(false),
+            "an unnamed failure is read as final"
+        );
     }
 }

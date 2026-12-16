@@ -15,8 +15,9 @@ use crate::retry::{Retryer, Standard as StandardRetryer};
 use crate::signer::{Signer, SignerV1, SignerV4};
 use crate::transport::{HttpTransport, RequestMessage, ReqwestHttpTransport, TransportConfig};
 use crate::utils::{
-    EndpointKind, add_endpoint_scheme, default_user_agent, endpoint_from_region, is_valid_endpoint,
-    is_valid_region, lookup_mime_type, url_encode, url_encode_path,
+    EndpointKind, add_endpoint_scheme, default_user_agent, endpoint_from_region,
+    is_valid_account_id, is_valid_endpoint, is_valid_region, lookup_mime_type, url_encode,
+    url_encode_path,
 };
 use crate::{
     ClientError, Crc64Observer, FeatureFlags, Headers, OPM_STREAM_RESPONSE, OperationInput,
@@ -48,6 +49,9 @@ pub(crate) struct ClientInnerOptions {
     /// The parsed [`ClientOptions::endpoint`], the base every request URL is
     /// built from.
     pub(crate) endpoint_url: Option<Url>,
+    /// A configuration error found while constructing the client but deferred to
+    /// the first operation, which then fails without sending a request.
+    pub(crate) init_error: Option<ClientError>,
 }
 
 impl ClientInnerOptions {
@@ -122,6 +126,7 @@ impl ClientImpl {
         let inner_options = ClientInnerOptions {
             clock_offset: AtomicI64::new(0),
             endpoint_url: parse_endpoint(options.endpoint.as_deref()),
+            init_error: resolve_init_error(config),
             // An unset log level resolves to LogLevel::Off, so a client built from
             // a plain Config is silent.
             logger: Some(Arc::new(StandardLogger::new(
@@ -322,12 +327,19 @@ impl ClientImpl {
         })
     }
 
-    /// Validates the operation input and the resolved client options: input
-    /// fields and the endpoint / V4-region requirements.
+    /// Validates the operation input and the resolved client options: the
+    /// deferred configuration error, input fields and the endpoint / V4-region
+    /// requirements.
     fn verify_operation(
         &self,
         input: &OperationInput,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        // A configuration error found at construction fails the operation before
+        // anything else and never reaches the transport.
+        if let Some(error) = &self.inner_options.init_error {
+            return Err(Box::new(ClientError::new(error.code(), error.message())));
+        }
+
         // Input fields: method, bucket name, object name.
         input.validate()?;
 
@@ -657,7 +669,6 @@ impl ClientImpl {
 
         let host = if let Some(bucket) = input.bucket.as_ref() {
             match self.options.url_style {
-                UrlStyle::VirtualHosted => format!("{}.{}", bucket, endpoint_string),
                 UrlStyle::Path => {
                     paths.push(bucket.clone());
                     // Bucket-only URLs keep a trailing slash.
@@ -667,6 +678,8 @@ impl ClientImpl {
                     endpoint_string
                 }
                 UrlStyle::CName => endpoint_string,
+                // VirtualHosted and VirtualHostedAlias both address the bucket in the host.
+                _ => format!("{}.{}", bucket, endpoint_string),
             }
         } else {
             endpoint_string
@@ -790,13 +803,30 @@ fn resolve_signer(config: &Config) -> Arc<dyn Signer> {
     }
 }
 
-/// Resolves the URL style from the configuration flags: CName, Path or
-/// VirtualHosted. An IP endpoint forces path style.
+/// Resolves the deferred initialization error from the configuration. An empty
+/// account id is left to the addressing hooks; a non-empty one must be digits
+/// only, and any other value fails every operation the client runs.
+fn resolve_init_error(config: &Config) -> Option<ClientError> {
+    let account_id = config.account_id.as_deref().unwrap_or_default();
+    if account_id.is_empty() || is_valid_account_id(account_id) {
+        return None;
+    }
+
+    Some(ClientError::new(
+        "IllegalArgument",
+        &format!("invalid account id: {}, must be pure digits", account_id),
+    ))
+}
+
+/// Resolves the URL style from the configuration flags: CName, Path,
+/// VirtualHostedAlias or VirtualHosted. An IP endpoint forces path style.
 fn resolve_url_style(config: &Config, endpoint: Option<&str>) -> UrlStyle {
     let mut url_style = if config.use_cname.unwrap_or(false) {
         UrlStyle::CName
     } else if config.use_path_style.unwrap_or(false) {
         UrlStyle::Path
+    } else if config.use_virtual_hosted_alias.unwrap_or(false) {
+        UrlStyle::VirtualHostedAlias
     } else {
         UrlStyle::VirtualHosted
     };
@@ -1358,6 +1388,54 @@ mod tests {
         assert_eq!(
             resolve_url_style(&config, endpoint.as_deref()),
             UrlStyle::Path
+        );
+    }
+
+    #[test]
+    fn test_resolve_url_style_with_virtual_hosted_alias() {
+        let config = Config::default().with_use_virtual_hosted_alias(true);
+
+        assert_eq!(
+            resolve_url_style(&config, None),
+            UrlStyle::VirtualHostedAlias
+        );
+    }
+
+    /// The flag priority is CName, then Path, then the alias style.
+    #[test]
+    fn test_resolve_url_style_alias_loses_to_cname_and_path() {
+        let config = Config::default()
+            .with_use_virtual_hosted_alias(true)
+            .with_use_path_style(true);
+
+        assert_eq!(resolve_url_style(&config, None), UrlStyle::Path);
+
+        let config = Config::default()
+            .with_use_virtual_hosted_alias(true)
+            .with_use_cname(true);
+
+        assert_eq!(resolve_url_style(&config, None), UrlStyle::CName);
+    }
+
+    #[test]
+    fn test_resolve_init_error() {
+        assert!(resolve_init_error(&Config::default()).is_none());
+        assert!(
+            resolve_init_error(&Config::default().with_account_id("1234567890")).is_none(),
+            "digits only"
+        );
+        assert!(
+            resolve_init_error(&Config::default().with_account_id("")).is_none(),
+            "an empty account id is left to the addressing hooks"
+        );
+
+        let error = resolve_init_error(&Config::default().with_account_id("bad-account"))
+            .expect("expected an init error");
+
+        assert_eq!(error.code(), "IllegalArgument");
+        assert_eq!(
+            error.message(),
+            "invalid account id: bad-account, must be pure digits"
         );
     }
 

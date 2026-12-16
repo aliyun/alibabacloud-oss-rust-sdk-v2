@@ -315,6 +315,44 @@ async fn verify_execute_args_invalid_object_name() {
     assert!(client_error.message().contains("input.key"));
 }
 
+/// A non-digit account id is a deferred configuration error: construction
+/// succeeds and every operation fails without sending a request.
+#[tokio::test]
+async fn verify_execute_args_invalid_account_id() {
+    let mock = Arc::new(MockTransport::new());
+    let inner = mock_client(base_config().with_account_id("bad-account"), mock.clone());
+
+    let err = inner
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
+        .await
+        .unwrap_err();
+
+    assert_eq!(mock.request_count(), 0);
+    let client_error = err.downcast_ref::<ClientError>().unwrap();
+    assert_eq!(client_error.code(), "IllegalArgument");
+    assert_eq!(
+        client_error.message(),
+        "invalid account id: bad-account, must be pure digits"
+    );
+}
+
+/// The deferred error also blocks presign, which signs without a transport.
+#[tokio::test]
+async fn verify_presign_invalid_account_id() {
+    let mock = Arc::new(MockTransport::new());
+    let inner = mock_client(static_config().with_account_id("bad-account"), mock.clone());
+
+    let err = inner.presign(presign_input(), None).await.unwrap_err();
+
+    assert_eq!(mock.request_count(), 0);
+    let client_error = err.downcast_ref::<ClientError>().unwrap();
+    assert_eq!(client_error.code(), "IllegalArgument");
+    assert_eq!(
+        client_error.message(),
+        "invalid account id: bad-account, must be pure digits"
+    );
+}
+
 /// Default 3 attempts, then 4 from the configuration.
 #[tokio::test]
 async fn config_retry_max_attempts_from_client_options() {
@@ -751,6 +789,24 @@ async fn use_cname_addressing_mode() {
         config,
         addressing_input("GetObject", Some("my-bucket"), Some("my-key+123"), true),
         "http://www.cname.com/my-key%2B123?key=value",
+    )
+    .await;
+}
+
+/// The alias style is agentic-only; a plain client addresses virtual-hosted.
+#[tokio::test]
+async fn use_alias_style_falls_back_to_virtual_host() {
+    let config = base_config().with_use_virtual_hosted_alias(true);
+    assert_addressing(
+        config.clone(),
+        addressing_input("ListBuckets", None, None, true),
+        "https://oss-cn-hangzhou.aliyuncs.com/?key=value",
+    )
+    .await;
+    assert_addressing(
+        config,
+        addressing_input("GetObject", Some("my-bucket"), Some("my-key"), true),
+        "https://my-bucket.oss-cn-hangzhou.aliyuncs.com/my-key?key=value",
     )
     .await;
 }

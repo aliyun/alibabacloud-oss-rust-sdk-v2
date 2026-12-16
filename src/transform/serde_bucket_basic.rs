@@ -35,6 +35,9 @@ pub(crate) fn from_put_bucket(
     if let Some(v) = &request.resource_group_id {
         input.headers.insert("x-oss-resource-group-id", v);
     }
+    if let Some(v) = &request.agentic_bucket {
+        input.headers.insert("x-oss-agentic-bucket", v);
+    }
 
     // The configuration is the XML body, sent only when present. Content-MD5 is
     // computed from the serialized body, or the empty-body digest when there is
@@ -401,6 +404,21 @@ mod tests {
         // is what leaving the header out means.
         assert_eq!(input.headers.get("x-oss-resource-group-id"), None);
         assert_eq!(input.headers.get("Content-MD5"), Some(EMPTY_CONTENT_MD5));
+    }
+
+    #[test]
+    fn from_put_bucket_with_agentic_bucket_header() {
+        let request = PutBucketRequest {
+            bucket: Some("space".to_string()),
+            agentic_bucket: Some("mybucket-1234567890-cn-hangzhou-ab-apsr".to_string()),
+            ..Default::default()
+        };
+
+        let input = from_put_bucket(&request).unwrap();
+        assert_eq!(
+            input.headers.get("x-oss-agentic-bucket"),
+            Some("mybucket-1234567890-cn-hangzhou-ab-apsr")
+        );
     }
 
     #[test]

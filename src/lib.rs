@@ -1,5 +1,6 @@
 extern crate self as alibabacloud_oss_sdk_rust_v2;
 
+pub mod agentic;
 pub mod client;
 pub mod config;
 pub mod credential;

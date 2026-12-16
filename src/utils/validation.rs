@@ -41,6 +41,12 @@ pub(crate) fn is_valid_object_name(object_name: &str) -> bool {
     !object_name.is_empty()
 }
 
+/// An account id is the digits-only segment of an agentic bucket name. An empty
+/// value is not valid.
+pub(crate) fn is_valid_account_id(account_id: &str) -> bool {
+    !account_id.is_empty() && account_id.bytes().all(|b| b.is_ascii_digit())
+}
+
 pub(crate) fn is_valid_method(method: &str) -> bool {
     let supported_methods: HashSet<&str> = ["GET", "PUT", "HEAD", "POST", "DELETE", "OPTIONS"]
         .iter()
@@ -86,6 +92,17 @@ mod tests {
         assert!(!is_valid_bucket_name("-bucket"));
         assert!(!is_valid_bucket_name("bucket-"));
         assert!(!is_valid_bucket_name("bucket_"));
+    }
+
+    #[test]
+    fn test_is_valid_account_id() {
+        assert!(is_valid_account_id("0"));
+        assert!(is_valid_account_id("1234567890"));
+
+        assert!(!is_valid_account_id(""));
+        assert!(!is_valid_account_id("123abc"));
+        assert!(!is_valid_account_id("12 34"));
+        assert!(!is_valid_account_id("-123"));
     }
 
     #[test]

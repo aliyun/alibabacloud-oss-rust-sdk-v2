@@ -5,8 +5,9 @@
 //! request, so it can carry the page cursor between calls without the caller touching it.
 //! Which requests can be paginated is decided by
 //! [`Paginable`](crate::client::Paginable), in the client layer the way
-//! [`Presignable`](crate::client::Presignable) is; this module holds the walks. Two ways to
-//! drive one:
+//! [`Presignable`](crate::client::Presignable) is; this module holds the walks. The agentic
+//! listings are decided by [`Paginable`](crate::agentic::Paginable) and walked by the
+//! paginators of [`agentic`](crate::agentic). Two ways to drive one:
 //!
 //! - [`has_next`](Paginator::has_next) as the loop condition and
 //!   [`next_page`](Paginator::next_page) as the body, which is the shape the Go and Java
@@ -145,14 +146,17 @@ pub trait Paginator {
 
 /// The part of a paginator that every operation needs in the same way: the client that
 /// sends the pages, the options they are sent with, and whether the listing has ended.
-pub(crate) struct Walk<'a> {
-    pub(crate) client: &'a Client,
+///
+/// The client type is a parameter: the agentic listings are walked through
+/// [`AgenticBucketClient`](crate::agentic::AgenticBucketClient), which owns a client.
+pub(crate) struct Walk<'a, C = Client> {
+    pub(crate) client: &'a C,
     pub(crate) options: OperationOptions,
     pub(crate) finished: bool,
 }
 
-impl<'a> Walk<'a> {
-    pub(crate) fn new(client: &'a Client, options: OperationOptions) -> Self {
+impl<'a, C> Walk<'a, C> {
+    pub(crate) fn new(client: &'a C, options: OperationOptions) -> Self {
         Self {
             client,
             options,

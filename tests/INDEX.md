@@ -39,6 +39,7 @@ export OSS_TEST_ACCESS_KEY_ID=<ak>
 export OSS_TEST_ACCESS_KEY_SECRET=<sk>
 export OSS_TEST_BUCKET_PREFIX=<prefix>       # unique bucket name prefix
 export OSS_TEST_RAM_ROLE_ARN=<role-arn>      # optional, for the tests that assume a role
+export OSS_TEST_ACCOUNT_ID=<account-id>      # required by the agentic tests
 ```
 
 When these variables are absent, each test prints a skip notice and returns.
@@ -58,6 +59,18 @@ Conventions:
 - The RAM role tests call STS `AssumeRole` with the configured keys and work with the
   temporary credentials that come back. They skip when `OSS_TEST_RAM_ROLE_ARN` is unset,
   or when the call is refused.
+- The agentic tests need `OSS_TEST_ACCOUNT_ID` on top of the variables above, and skip
+  when it is unset. The client builds every physical name from the short name, the account
+  id and the region. The suite reads and writes its configuration groups on one bucket under
+  a fixed name that outlives the run, and creates a bucket of its own only for the cases that
+  create, disable or release one.
+- The reaper empties the bucket spaces of a disabled agentic bucket, then asks for its
+  release once. A delete that follows a disable comes back `AgenticBucketNotReady`, and the
+  service confirms the bucket after the run has ended; the reaper of a later run takes it. It
+  runs once before the first create of a process and again in teardown. The account caps
+  agentic buckets at ten.
+- A `SecondLevelDomainForbidden` refusal from path-style addressing over an agentic host is
+  reported as a skip.
 - Scenarios cover: normal case, invalid input, resource not exist, invalid
   credentials.
 - Some test accounts forbid public bucket/object ACLs; ACL tests accept either
@@ -198,6 +211,7 @@ Conventions:
 
 | Module | Covers |
 |--------|--------|
+| `agentic` | CreateAgenticBucket (with a configuration, read back through the expanded name), GetAgenticBucket (required bucket, missing bucket, invalid credentials), ListAgenticBuckets (service level, paginator, the created bucket under eventual consistency), PutAgenticBucketStatus (the status document is required), the attribute groups of the parent (ACL, encryption, versioning, public access block, policy, storage quota: write, read-back, reset, missing bucket), ListBucketSpaces (page and required bucket), the bucket space (created under its parent, bucket and object interfaces through the space client, the same space through a plain client with the helper name, the read after its delete), the two-phase release (disable, then the delete the service reports as not ready), path-style addressing on both clients |
 | `client_integration` | Client lifecycle: normal flow, invalid input, missing resources, invalid credentials |
 | `extensions` | IsObjectExist (uploaded, deleted, never written, missing bucket, invalid credentials), IsBucketExist (created, never created, deleted, invalid credentials), both with per-operation options |
 | `bucket_basic` | PutBucket, GetBucketInfo, DeleteBucket |

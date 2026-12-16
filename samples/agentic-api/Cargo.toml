@@ -1,0 +1,12 @@
+[package]
+name = "oss-samples-agentic-api"
+description = "Per-API samples for the agentic bucket and bucket space operations"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.87"
+publish = false
+
+[dependencies]
+alibabacloud-oss-sdk-rust-v2 = { path = "../.." }
+http = "1.1.0"
+tokio = { version = "1.38.0", features = ["rt-multi-thread", "macros"] }

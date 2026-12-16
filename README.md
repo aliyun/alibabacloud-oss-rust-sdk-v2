@@ -31,6 +31,7 @@ alibabacloud-oss-rust-sdk-v2 is the developer preview for the v2 of the OSS SDK 
 - **Flexible Request Body** -- construct from text, bytes, or an async stream
 - **Paginators** -- `paginator()` walks every page of a listing, through `has_next()`/`next_page()` or a `Stream`
 - **Existence Checks** -- `is_object_exist()` and `is_bucket_exist()` turn one metadata request into a `bool`
+- **Agentic Bucket APIs** -- `AgenticBucketClient` and `new_bucket_space_client()` for the agentic bucket and its bucket spaces, expanding a short name into the `{bucket}-{account-id}-{region}-ab-apsr` / `-bs-apsr` name the request is signed with
 - **Configurable Transport & Endpoints** -- timeouts, proxy, path-style/CNAME, internal/dual-stack/accelerate endpoints
 - **Logging** -- configurable log level and custom log printer
 
@@ -145,7 +146,8 @@ owned by a single consumer and are therefore not `Sync`.
 ## Complete Samples
 
 More samples can be found in the [`samples`](samples/INDEX.md) directory:
-one sample per implemented API under `api/`, and scenario samples (quickstart,
+one sample per implemented API under `api/`, one per agentic API and bucket space
+under `agentic-api/`, and scenario samples (quickstart,
 file upload, bucket management, error handling) under `scenario/`.
 
 Samples are standalone crates, so run them from their own directory:

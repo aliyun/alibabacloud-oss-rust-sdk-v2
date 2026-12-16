@@ -4,6 +4,7 @@
 
 mod common;
 
+mod agentic;
 mod bucket_access_monitor;
 mod bucket_acl;
 mod bucket_archive_direct_read;

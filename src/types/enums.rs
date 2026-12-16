@@ -7,6 +7,9 @@ pub enum UrlStyle {
     VirtualHosted,
     Path,
     CName,
+    /// The bucket name reaches the endpoint as a short `{bucket}-alias-...` host
+    /// label instead of the full one. Only the agentic clients address this way.
+    VirtualHostedAlias,
 }
 
 impl UrlStyle {
@@ -15,6 +18,7 @@ impl UrlStyle {
             UrlStyle::VirtualHosted => "virtual-hosted-style",
             UrlStyle::Path => "path-style",
             UrlStyle::CName => "cname-style",
+            UrlStyle::VirtualHostedAlias => "virtual-hosted-alias-style",
         }
     }
 }
@@ -75,6 +79,10 @@ mod tests {
         assert_eq!(UrlStyle::VirtualHosted.as_str(), "virtual-hosted-style");
         assert_eq!(UrlStyle::Path.as_str(), "path-style");
         assert_eq!(UrlStyle::CName.as_str(), "cname-style");
+        assert_eq!(
+            UrlStyle::VirtualHostedAlias.as_str(),
+            "virtual-hosted-alias-style"
+        );
     }
 
     #[test]

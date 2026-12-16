@@ -48,6 +48,10 @@ pub struct Config {
     /// If the endpoint is a CName, set this flag to true.
     pub use_cname: Option<bool>,
 
+    /// If the endpoint is a short-alias host, set this flag to true.
+    /// Only the agentic clients address buckets through an alias host label.
+    pub use_virtual_hosted_alias: Option<bool>,
+
     /// The connect timeout. The default is 5 seconds.
     pub connect_timeout: Option<Duration>,
 
@@ -125,6 +129,10 @@ pub struct Config {
 
     /// The optional user specific identifier appended to the User-Agent header.
     pub user_agent: Option<String>,
+
+    /// The account id, required by the agentic bucket client to resolve the
+    /// physical bucket name. Must be pure digits when set.
+    pub account_id: Option<String>,
 }
 
 impl Config {
@@ -187,6 +195,11 @@ impl Config {
 
     pub fn with_use_cname(mut self, use_cname: bool) -> Self {
         self.use_cname = Some(use_cname);
+        self
+    }
+
+    pub fn with_use_virtual_hosted_alias(mut self, use_virtual_hosted_alias: bool) -> Self {
+        self.use_virtual_hosted_alias = Some(use_virtual_hosted_alias);
         self
     }
 
@@ -295,6 +308,11 @@ impl Config {
         self.user_agent = Some(user_agent.to_string());
         self
     }
+
+    pub fn with_account_id(mut self, account_id: &str) -> Self {
+        self.account_id = Some(account_id.to_string());
+        self
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -312,6 +330,7 @@ mod tests {
         assert!(config.credentials_provider.is_none());
         assert!(config.use_path_style.is_none());
         assert!(config.use_cname.is_none());
+        assert!(config.use_virtual_hosted_alias.is_none());
         assert!(config.connect_timeout.is_none());
         assert!(config.read_write_timeout.is_none());
         assert!(config.insecure_skip_verify.is_none());
@@ -332,6 +351,7 @@ mod tests {
         assert!(config.disable_auto_detect_mime_type.is_none());
         assert!(config.additional_headers.is_empty());
         assert!(config.user_agent.is_none());
+        assert!(config.account_id.is_none());
     }
 
     #[test]
@@ -397,6 +417,18 @@ mod tests {
     fn test_with_use_cname() {
         let config = Config::new().with_use_cname(true);
         assert_eq!(config.use_cname, Some(true));
+    }
+
+    #[test]
+    fn test_with_use_virtual_hosted_alias() {
+        let config = Config::new().with_use_virtual_hosted_alias(true);
+        assert_eq!(config.use_virtual_hosted_alias, Some(true));
+    }
+
+    #[test]
+    fn test_with_account_id() {
+        let config = Config::new().with_account_id("1234567890");
+        assert_eq!(config.account_id, Some("1234567890".to_string()));
     }
 
     #[test]

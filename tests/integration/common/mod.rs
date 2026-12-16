@@ -34,6 +34,9 @@ pub struct EnvConfig {
     /// The RAM role the tests assume to work with temporary credentials, empty when
     /// `OSS_TEST_RAM_ROLE_ARN` is not set.
     pub ram_role_arn: String,
+    /// The account the tests run as, empty when `OSS_TEST_ACCOUNT_ID` is not set. An
+    /// agentic bucket name is built from it; the agentic suites read it.
+    pub account_id: String,
 }
 
 pub fn load_env_config() -> Option<EnvConfig> {
@@ -57,6 +60,7 @@ pub fn load_env_config() -> Option<EnvConfig> {
         access_key_secret,
         bucket_prefix,
         ram_role_arn: std::env::var("OSS_TEST_RAM_ROLE_ARN").unwrap_or_default(),
+        account_id: std::env::var("OSS_TEST_ACCOUNT_ID").unwrap_or_default(),
     })
 }
 

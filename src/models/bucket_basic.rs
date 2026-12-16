@@ -261,6 +261,10 @@ pub struct PutBucketRequest {
     /// refused with `ResourceGroupIdPreCheckError`, and an empty one with `InvalidArgument`.
     /// An Anywhere Bucket takes no resource group at all.
     pub resource_group_id: Option<String>,
+    /// Creates the bucket as a bucket space of this agentic bucket, which is sent in the
+    /// `x-oss-agentic-bucket` header. Set it to the parent's full physical name,
+    /// `{bucket}-{account_id}-{region}-ab-apsr`, and not to the short name.
+    pub agentic_bucket: Option<String>,
     /// The bucket configuration carried in the XML request body. When `None`,
     /// no body is sent.
     pub create_bucket_configuration: Option<CreateBucketConfiguration>,

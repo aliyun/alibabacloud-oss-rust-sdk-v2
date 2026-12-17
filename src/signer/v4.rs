@@ -633,6 +633,80 @@ mod tests {
         );
     }
 
+    /// A presigned URL of temporary credentials carries the token as a signed
+    /// parameter.
+    #[tokio::test]
+    async fn test_v4_auth_query_token() {
+        let cred = get_cred("ak", "sk", &["token"]).await;
+        let mut request = build_query_request();
+
+        let time = DateTime::from_timestamp(1702785987, 0).unwrap();
+        let sign_time = DateTime::from_timestamp(1702785388, 0).unwrap();
+        let mut sign_ctx = SigningContext {
+            bucket: Some("bucket".into()),
+            key: Some("1234+-/123/1.txt".into()),
+            credentials: cred.into(),
+            product: Some("oss".into()),
+            region: Some("cn-hangzhou".into()),
+            auth_method_query: true,
+            time: time.into(),
+            sign_time: sign_time.into(),
+            ..Default::default()
+        };
+
+        add_test_queries(&mut request);
+
+        let _ = SignerV4 {}.sign(&mut sign_ctx, &mut request);
+
+        let sign_url = Url::parse(request.uri.as_str()).unwrap();
+        assert_eq!(
+            sign_url
+                .query_pairs()
+                .find(|(k, _)| k == "x-oss-date")
+                .unwrap()
+                .1,
+            "20231217T035628Z"
+        );
+        assert_eq!(
+            sign_url
+                .query_pairs()
+                .find(|(k, _)| k == "x-oss-expires")
+                .unwrap()
+                .1,
+            "599"
+        );
+        assert_eq!(
+            sign_url
+                .query_pairs()
+                .find(|(k, _)| k == "x-oss-credential")
+                .unwrap()
+                .1,
+            "ak/20231217/cn-hangzhou/oss/aliyun_v4_request"
+        );
+        assert_eq!(
+            sign_url
+                .query_pairs()
+                .find(|(k, _)| k == "x-oss-security-token")
+                .unwrap()
+                .1,
+            "token"
+        );
+        assert_eq!(
+            sign_url
+                .query_pairs()
+                .find(|(k, _)| k == "x-oss-signature")
+                .unwrap()
+                .1,
+            "3817ac9d206cd6dfc90f1c09c00be45005602e55898f26f5ddb06d7892e1f8b5"
+        );
+        assert!(
+            sign_url
+                .query_pairs()
+                .find(|(k, _)| k == "x-oss-additional-headers")
+                .is_none()
+        );
+    }
+
     #[tokio::test]
     async fn test_v4_auth_query_with_additional_headers_case_1() {
         let cred = get_cred("ak", "sk", &[]).await;

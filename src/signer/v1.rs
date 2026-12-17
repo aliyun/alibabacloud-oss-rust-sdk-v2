@@ -203,6 +203,10 @@ impl SignerV1 {
         // value is signed as it is sent.
         let datetime_string = format_http_date(&datetime);
 
+        if !cred.security_token.is_empty() {
+            request.insert_header("x-oss-security-token", cred.security_token.clone())?;
+        }
+
         let string_to_sign = self.calc_string_to_sign(datetime_string.as_str(), ctx, request);
         ctx.string_to_sign.clone_from(&string_to_sign);
 
@@ -213,9 +217,6 @@ impl SignerV1 {
 
         request.insert_header("Date", datetime_string)?;
 
-        if !cred.security_token.is_empty() {
-            request.insert_header("x-oss-security-token", cred.security_token.clone())?;
-        }
         request.insert_header(
             "Authorization",
             format!("OSS {}:{}", cred.access_key_id, signature),
@@ -409,6 +410,7 @@ mod tests {
             "Wed, 28 Dec 2022 10:27:41 GMT",
             request.header("Date").unwrap()
         );
+        assert!(request.header("x-oss-security-token").is_none());
     }
 
     #[tokio::test]
@@ -486,6 +488,168 @@ mod tests {
         assert_eq!(sign_time, sign_ctx.time.unwrap());
         assert_eq!(
             "OSS ak:vkQmfuUDyi1uDi3bKt67oemssIs=",
+            request.header("Authorization").unwrap()
+        );
+    }
+
+    /// Credentials that carry a security token add the token header before the
+    /// string to sign is calculated, and the token line joins the canonicalized
+    /// headers.
+    #[tokio::test]
+    async fn test_auth_header_token() {
+        let cred = get_cred("ak", "sk", &["token"]).await;
+
+        let mut request = RequestMessage::new(
+            Method::PUT,
+            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com".to_string(),
+        );
+        request
+            .insert_header("Content-MD5", "eB5eJF1ptWaXm4bijSPyxw==")
+            .unwrap();
+        request.insert_header("Content-Type", "text/html").unwrap();
+        request.insert_header("x-oss-meta-author", "alice").unwrap();
+        request
+            .insert_header("x-oss-meta-magic", "abracadabra")
+            .unwrap();
+        request
+            .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .unwrap();
+
+        let sign_time: DateTime<Utc> =
+            DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT")
+                .unwrap()
+                .into();
+        let mut sign_ctx = SigningContext {
+            bucket: Some("examplebucket".into()),
+            key: Some("nelson".into()),
+            credentials: cred.into(),
+            time: sign_time.into(),
+            ..Default::default()
+        };
+
+        let _ = SignerV1 {}.sign(&mut sign_ctx, &mut request);
+
+        let sign_to_string = "PUT\neB5eJF1ptWaXm4bijSPyxw==\ntext/html\nWed, 28 Dec 2022 10:27:41 \
+                              GMT\nx-oss-date:Wed, 28 Dec 2022 10:27:41 \
+                              GMT\nx-oss-meta-author:alice\nx-oss-meta-magic:abracadabra\n\
+                              x-oss-security-token:token\n/examplebucket/nelson";
+        assert_eq!(sign_to_string, sign_ctx.string_to_sign);
+        assert_eq!(
+            "OSS ak:H3PAlN3Vucn74tPVEqaQC4AnLwQ=",
+            request.header("Authorization").unwrap()
+        );
+        assert_eq!("token", request.header("x-oss-security-token").unwrap());
+    }
+
+    /// A retry signs a request that already carries a token header: the header of
+    /// the refreshed credentials replaces the old one, in the request and in the
+    /// string to sign.
+    #[tokio::test]
+    async fn test_auth_header_resign_with_refreshed_token() {
+        let sign_time: DateTime<Utc> =
+            DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT")
+                .unwrap()
+                .into();
+
+        let mut request = RequestMessage::new(
+            Method::PUT,
+            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com".to_string(),
+        );
+        request
+            .insert_header("Content-MD5", "eB5eJF1ptWaXm4bijSPyxw==")
+            .unwrap();
+        request.insert_header("Content-Type", "text/html").unwrap();
+        request.insert_header("x-oss-meta-author", "alice").unwrap();
+        request
+            .insert_header("x-oss-meta-magic", "abracadabra")
+            .unwrap();
+        request
+            .insert_header("x-oss-date", "Wed, 28 Dec 2022 10:27:41 GMT")
+            .unwrap();
+
+        let mut sign_ctx = SigningContext {
+            bucket: Some("examplebucket".into()),
+            key: Some("nelson".into()),
+            credentials: get_cred("ak", "sk", &["token1"]).await.into(),
+            time: sign_time.into(),
+            ..Default::default()
+        };
+
+        let _ = SignerV1 {}.sign(&mut sign_ctx, &mut request);
+        assert_eq!(
+            "OSS ak:CU9v3IB2VRXcMrShMhv+ABW1UPM=",
+            request.header("Authorization").unwrap()
+        );
+
+        sign_ctx.credentials = Some(get_cred("ak", "sk", &["token2"]).await);
+        let _ = SignerV1 {}.sign(&mut sign_ctx, &mut request);
+
+        assert!(
+            sign_ctx
+                .string_to_sign
+                .contains("x-oss-security-token:token2\n"),
+            "string to sign: {}",
+            sign_ctx.string_to_sign
+        );
+        assert!(
+            !sign_ctx.string_to_sign.contains("token1"),
+            "string to sign: {}",
+            sign_ctx.string_to_sign
+        );
+        assert_eq!(
+            "OSS ak:5vpFoOU/36/tbxZuUmxP5rCV+bU=",
+            request.header("Authorization").unwrap()
+        );
+        assert_eq!(
+            1,
+            request
+                .headers
+                .get_all("x-oss-security-token")
+                .iter()
+                .count(),
+            "the request keeps a single token header"
+        );
+        assert_eq!("token2", request.header("x-oss-security-token").unwrap());
+    }
+
+    /// The canonicalized headers are named in lower case, ordered by name and
+    /// carry trimmed values.
+    #[tokio::test]
+    async fn test_auth_header_canonicalized_headers() {
+        let cred = get_cred("ak", "sk", &["token"]).await;
+
+        let mut request = RequestMessage::new(
+            Method::PUT,
+            "http://examplebucket.oss-cn-hangzhou.aliyuncs.com/nelson?acl".to_string(),
+        );
+        request.insert_header("Content-Type", "text/plain").unwrap();
+        request
+            .insert_header("X-OSS-META-Author", "  alice  ")
+            .unwrap();
+        request
+            .insert_header("x-oss-meta-magic", "abracadabra")
+            .unwrap();
+
+        let sign_time: DateTime<Utc> =
+            DateTime::parse_from_rfc2822("Wed, 28 Dec 2022 10:27:41 GMT")
+                .unwrap()
+                .into();
+        let mut sign_ctx = SigningContext {
+            bucket: Some("examplebucket".into()),
+            key: Some("nelson".into()),
+            credentials: cred.into(),
+            time: sign_time.into(),
+            ..Default::default()
+        };
+
+        let _ = SignerV1 {}.sign(&mut sign_ctx, &mut request);
+
+        let sign_to_string = "PUT\n\ntext/plain\nWed, 28 Dec 2022 10:27:41 \
+                              GMT\nx-oss-meta-author:alice\nx-oss-meta-magic:abracadabra\n\
+                              x-oss-security-token:token\n/examplebucket/nelson?acl";
+        assert_eq!(sign_to_string, sign_ctx.string_to_sign);
+        assert_eq!(
+            "OSS ak:yavRrSl0JLY2bu/JOfISFh8DPws=",
             request.header("Authorization").unwrap()
         );
     }
@@ -1264,6 +1428,70 @@ mod tests {
                 .unwrap()
                 .1,
             "jzKYRrM5y6Br0dRFPaTGOsbrDhY="
+        );
+    }
+
+    /// The canonicalized resource keeps the parameters of the whitelist, of the
+    /// `x-oss-` prefix and of the sub-resource list, sorted by their decoded names,
+    /// and writes a parameter without a value as a bare name. The token of the
+    /// credentials replaces the one the URL already carries.
+    #[tokio::test]
+    async fn test_auth_query_signed_parameters() {
+        let cred = get_cred("ak", "sk", &["token"]).await;
+
+        let mut request = RequestMessage::new(
+            Method::GET,
+            "http://bucket.oss-cn-hangzhou.aliyuncs.com/key?uploadId=7242233&acl&\
+             response-content-disposition=attachment%20filename%3Dx.txt&\
+             x-oss-metadata-directive=REPLACE&param1=value1&%2Bparam1=value3&param2&\
+             security-token=stale"
+                .to_string(),
+        );
+
+        let sign_datetime = DateTime::parse_from_rfc2822("Sun, 12 Nov 2023 16:43:40 GMT").unwrap();
+        let sign_time: DateTime<Utc> = sign_datetime.into();
+        let mut sign_ctx = SigningContext {
+            bucket: Some("bucket".into()),
+            key: Some("key".into()),
+            credentials: cred.into(),
+            time: sign_time.into(),
+            auth_method_query: true,
+            ..Default::default()
+        };
+
+        let _ = SignerV1 {}.sign(&mut sign_ctx, &mut request);
+
+        let sign_to_string = "GET\n\n\n1699807420\n/bucket/key?acl&\
+                              response-content-disposition=attachment \
+                              filename=x.txt&security-token=token&uploadId=7242233&\
+                              x-oss-metadata-directive=REPLACE";
+        assert_eq!(sign_to_string, sign_ctx.string_to_sign);
+
+        let sign_url = Url::parse(request.uri.as_str()).unwrap();
+        let query_value = |name: &str| {
+            sign_url
+                .query_pairs()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.to_string())
+                .unwrap_or_default()
+        };
+
+        assert_eq!(
+            1,
+            sign_url
+                .query_pairs()
+                .filter(|(key, _)| key == "security-token")
+                .count(),
+            "url: {}",
+            request.uri
+        );
+        assert_eq!("token", query_value("security-token"));
+        assert_eq!("1699807420", query_value("Expires"));
+        assert_eq!("/LRU347Mua3+o6fA17y/p62GNXU=", query_value("Signature"));
+        assert_eq!(
+            "value1",
+            query_value("param1"),
+            "an unsigned parameter stays in the url"
         );
     }
 

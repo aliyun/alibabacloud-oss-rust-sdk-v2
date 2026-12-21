@@ -71,7 +71,14 @@ impl ByteContent for BytesContent {
 
     fn span_source(&self) -> ByteStream {
         let data = self.data.clone();
-        ByteStream::new(futures_util::stream::once(async move { Ok(data) }))
+        // Windows of [`BODY_CHUNK_SIZE`] bytes, each taken by [`Bytes::slice`]
+        // without copying.
+        ByteStream::new(futures_util::stream::iter(
+            (0..data.len().div_ceil(BODY_CHUNK_SIZE)).map(move |index| {
+                let start = index * BODY_CHUNK_SIZE;
+                Ok::<_, BoxError>(data.slice(start..(start + BODY_CHUNK_SIZE).min(data.len())))
+            }),
+        ))
     }
 
     fn as_shared_bytes(&self) -> Option<Bytes> {
@@ -278,6 +285,12 @@ impl ByteContent for EmptyContent {
     }
 }
 
+/// The [`crate::OperationInput`] metadata key that marks a request body as a
+/// transfer. The SDK sets it for the operations that carry the caller's data —
+/// PutObject, AppendObject and UploadPart. Such a request runs under the
+/// transport's absolute span, and a body whose chunks stop moving ends it.
+pub const OPM_STREAM_REQUEST: &str = "opm-stream-request";
+
 /// Convenience factories for request bodies.
 ///
 /// Each helper returns an `Arc<dyn ByteContent>`, ready to assign to
@@ -482,6 +495,19 @@ mod tests {
         assert_eq!(chunks, 8);
 
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[tokio::test]
+    async fn in_memory_content_reads_in_body_windows() {
+        let whole = Bytes::from(vec![b'w'; 2 * BODY_CHUNK_SIZE + 7]);
+        let content = BytesContent::new(whole.clone());
+
+        let mut sizes = Vec::new();
+        let mut stream = content.span_source();
+        while let Some(chunk) = stream.next().await {
+            sizes.push(chunk.expect("a window").len());
+        }
+        assert_eq!(sizes, [BODY_CHUNK_SIZE, BODY_CHUNK_SIZE, 7]);
     }
 
     #[test]

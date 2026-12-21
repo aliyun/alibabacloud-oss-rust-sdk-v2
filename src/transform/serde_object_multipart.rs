@@ -136,6 +136,11 @@ pub(crate) fn from_upload_part(
         input.parameters.insert("uploadId".to_string(), v.clone());
     }
 
+    // UploadPart carries the caller's data as its body.
+    input
+        .op_metadata
+        .set(crate::OPM_STREAM_REQUEST, std::sync::Arc::new(true));
+
     Ok(input)
 }
 

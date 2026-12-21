@@ -90,6 +90,11 @@ pub(crate) fn from_put_object(
     }
     merge_metadata(&mut input, &request.metadata);
 
+    // PutObject carries the caller's data as its body.
+    input
+        .op_metadata
+        .set(crate::OPM_STREAM_REQUEST, std::sync::Arc::new(true));
+
     Ok(input)
 }
 
@@ -586,6 +591,11 @@ pub(crate) fn from_append_object(
         input.headers.insert("x-oss-traffic-limit", v.to_wire());
     }
     merge_metadata(&mut input, &request.metadata);
+
+    // AppendObject carries the caller's data as its body.
+    input
+        .op_metadata
+        .set(crate::OPM_STREAM_REQUEST, std::sync::Arc::new(true));
 
     Ok(input)
 }

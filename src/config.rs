@@ -56,7 +56,19 @@ pub struct Config {
     pub connect_timeout: Option<Duration>,
 
     /// The read and write timeout. The default is 10 seconds.
+    /// It is the span one read of a response body or one write of a request body
+    /// is allowed to take without a chunk moving, restarting at every chunk that
+    /// does, and the wait for a response head of a request that hands its body out.
+    /// A request that streams neither way is bounded by it from its send to its
+    /// last byte.
     pub read_write_timeout: Option<Duration>,
+
+    /// The absolute span of a request, from its send to the last byte of its body.
+    /// The default is 60 seconds. It covers a body handed out as a stream as well,
+    /// and a large transfer over a slow link asks for a larger one. A request that
+    /// streams neither way is bounded by the shorter of it and the read and write
+    /// timeout.
+    pub timeout: Option<Duration>,
 
     /// Skip server certificate verification.
     pub insecure_skip_verify: Option<bool>,
@@ -213,6 +225,11 @@ impl Config {
         self
     }
 
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = Some(timeout);
+        self
+    }
+
     pub fn with_insecure_skip_verify(mut self, insecure_skip_verify: bool) -> Self {
         self.insecure_skip_verify = Some(insecure_skip_verify);
         self
@@ -333,6 +350,7 @@ mod tests {
         assert!(config.use_virtual_hosted_alias.is_none());
         assert!(config.connect_timeout.is_none());
         assert!(config.read_write_timeout.is_none());
+        assert!(config.timeout.is_none());
         assert!(config.insecure_skip_verify.is_none());
         assert!(config.enabled_redirect.is_none());
         assert!(config.proxy_host.is_none());
@@ -441,6 +459,12 @@ mod tests {
     fn test_with_read_write_timeout() {
         let config = Config::new().with_read_write_timeout(Duration::from_secs(30));
         assert_eq!(config.read_write_timeout, Some(Duration::from_secs(30)));
+    }
+
+    #[test]
+    fn test_with_timeout() {
+        let config = Config::new().with_timeout(Duration::from_secs(60));
+        assert_eq!(config.timeout, Some(Duration::from_secs(60)));
     }
 
     #[test]

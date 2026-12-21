@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 use std::io;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -48,6 +48,7 @@ struct RecordedRequest {
     headers: HeaderMap,
     body_len: Option<u64>,
     stream_response: bool,
+    timeout: Option<Duration>,
 }
 
 /// Records every request and pops queued responses. An empty queue yields a
@@ -101,6 +102,7 @@ impl HttpTransport for MockTransport {
             headers: request.headers.clone(),
             body_len: request.body.as_ref().and_then(|b| b.content_length()),
             stream_response: options.stream_response,
+            timeout: options.timeout,
         });
         let mut response = self
             .responses
@@ -410,6 +412,31 @@ async fn config_retry_max_attempts_from_operation_options() {
 }
 
 #[tokio::test]
+async fn operation_timeout_reaches_the_transport() {
+    let mock = Arc::new(MockTransport::new());
+    mock.push_response(StatusCode::OK, "id-1", "");
+    mock.push_response(StatusCode::OK, "id-2", "");
+    let inner = mock_client(base_config(), mock.clone());
+
+    let opts = OperationOptions::default().with_timeout(Duration::from_secs(9));
+    inner
+        .invoke_operation(put_bucket_acl_input(), opts)
+        .await
+        .unwrap();
+
+    let named = mock.requests.lock().unwrap()[0].timeout;
+    assert_eq!(named, Some(Duration::from_secs(9)));
+
+    // An operation that names no span leaves the transport to its own value.
+    inner
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
+        .await
+        .unwrap();
+    let unset = mock.requests.lock().unwrap()[1].timeout;
+    assert_eq!(unset, None);
+}
+
+#[tokio::test]
 async fn config_retry_max_attempts_zero_means_no_retry() {
     let mock = Arc::new(MockTransport::new());
     for id in ["id-1", "id-2", "id-3"] {
@@ -548,6 +575,227 @@ async fn check_backoff_sleep_time() {
     assert_eq!(service_error.request_id(), "id-3");
     assert!(elapsed >= Duration::from_millis(200));
     assert!(elapsed < Duration::from_secs(2));
+}
+
+/// A loopback peer that reads the request head of every connection it accepts and
+/// then neither takes the body nor answers, until the test stops it.
+fn stalled_upload_peer() -> (
+    String,
+    Arc<AtomicUsize>,
+    Arc<AtomicBool>,
+    std::thread::JoinHandle<Vec<String>>,
+) {
+    use std::io::{ErrorKind, Read};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+    let addr = listener.local_addr().expect("listener address").to_string();
+    listener
+        .set_nonblocking(true)
+        .expect("nonblocking listener");
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let counted = accepted.clone();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopping = stop.clone();
+
+    let server = std::thread::spawn(move || {
+        let mut heads = Vec::new();
+        // Every connection is held open while the peer stays silent on it.
+        let mut held = Vec::new();
+        while !stopping.load(Ordering::SeqCst) {
+            let (mut socket, _) = match listener.accept() {
+                Ok(connection) => connection,
+                Err(err) if err.kind() == ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(1));
+                    continue;
+                }
+                Err(err) => panic!("accepted connection: {err}"),
+            };
+            counted.fetch_add(1, Ordering::SeqCst);
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") && !stopping.load(Ordering::SeqCst) {
+                match socket.read(&mut byte) {
+                    Ok(1) => head.push(byte[0]),
+                    Ok(_) => break,
+                    Err(err) if err.kind() == ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    Err(err) => panic!("the end of the request head: {err}"),
+                }
+            }
+            heads.push(String::from_utf8_lossy(&head).to_lowercase());
+            held.push(socket);
+        }
+        drop(held);
+        heads
+    });
+
+    (addr, accepted, stop, server)
+}
+
+/// A client that sends to a silent peer under a small read/write budget.
+fn stalling_client(addr: &str) -> ClientImpl {
+    ClientImpl::new(
+        &base_config()
+            .with_credentials_provider(Arc::new(StaticCredentialsProvider::new("ak", "sk", &[])))
+            .with_endpoint(&format!("http://{addr}"))
+            .with_use_path_style(true)
+            .with_retry_max_attempts(3)
+            .with_read_write_timeout(Duration::from_millis(200)),
+        &[],
+    )
+    .expect("client from the config")
+}
+
+/// An upload watched for a stall is tried again from the top of its body.
+#[tokio::test(flavor = "multi_thread")]
+async fn config_retries_a_stalled_watched_upload() {
+    let (addr, accepted, stop, server) = stalled_upload_peer();
+    let inner = stalling_client(&addr);
+
+    let mut input = put_object_input();
+    input.key = Some("key".to_string());
+    input
+        .op_metadata
+        .set(crate::OPM_STREAM_REQUEST, Arc::new(true));
+    input.body = Some(RequestBody::from_bytes(Bytes::from(vec![
+        7u8;
+        8 * 1024 * 1024
+    ])));
+
+    let started = Instant::now();
+    let err = inner
+        .invoke_operation(input, OperationOptions::default())
+        .await
+        .unwrap_err();
+    let elapsed = started.elapsed();
+    stop.store(true, Ordering::SeqCst);
+    let heads = server.join().expect("the peer read every head");
+
+    assert_eq!(accepted.load(Ordering::SeqCst), 3, "one attempt each");
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "the stalled upload ran on: {elapsed:?}"
+    );
+    assert_eq!(heads.len(), 3);
+    assert!(
+        heads
+            .iter()
+            .all(|head| head.contains("content-length: 8388608")),
+        "every attempt states the whole body: {heads:?}"
+    );
+    let transport_error = err
+        .downcast_ref::<crate::TransportError>()
+        .expect("a transport error at the top");
+    assert_eq!(transport_error.code(), crate::TransportErrorCode::Timeout);
+}
+
+/// A one-shot body is not replayed: its stall is the error the caller sees.
+#[tokio::test(flavor = "multi_thread")]
+async fn config_does_not_retry_a_stalled_one_shot_upload() {
+    let (addr, accepted, stop, server) = stalled_upload_peer();
+    let inner = stalling_client(&addr);
+
+    let mut input = put_object_input();
+    input.key = Some("key".to_string());
+    input
+        .op_metadata
+        .set(crate::OPM_STREAM_REQUEST, Arc::new(true));
+    input.body = Some(RequestBody::from_stream(
+        ByteStream::new(futures_util::stream::iter(vec![Ok(Bytes::from_static(
+            b"first",
+        ))])),
+        Some(5),
+    ));
+
+    let err = inner
+        .invoke_operation(input, OperationOptions::default())
+        .await
+        .unwrap_err();
+    stop.store(true, Ordering::SeqCst);
+    let heads = server.join().expect("the peer read the head");
+
+    assert_eq!(accepted.load(Ordering::SeqCst), 1);
+    assert_eq!(heads.len(), 1);
+    assert!(
+        err.downcast_ref::<crate::TransportError>()
+            .is_some_and(|error| error.code() == crate::TransportErrorCode::Timeout),
+        "{err}"
+    );
+}
+
+/// A small body cut inside the send is tried again, and the attempt that answers
+/// whole is the one that returns.
+#[tokio::test(flavor = "multi_thread")]
+async fn config_retries_a_cut_small_body() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+    let addr = listener.local_addr().expect("listener address").to_string();
+    let server = std::thread::spawn(move || {
+        // Every connection is answered on a thread of its own: the peer that holds
+        // the first one open does not keep the next one waiting.
+        let mut connections = 0;
+        let mut peers = Vec::new();
+        while connections < 2 {
+            let (mut socket, _) = listener.accept().expect("accepted connection");
+            connections += 1;
+            let first = connections == 1;
+            peers.push(std::thread::spawn(move || {
+                // Read the request head to its end.
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    socket
+                        .read_exact(&mut byte)
+                        .expect("the end of the request head");
+                    head.push(byte[0]);
+                }
+                if first {
+                    // Three bytes of the hundred the response states, then silence.
+                    socket
+                        .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\nabc")
+                        .expect("the response head");
+                    socket.flush().ok();
+                    std::thread::sleep(Duration::from_millis(600));
+                } else {
+                    socket
+                        .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n")
+                        .expect("the response head");
+                    socket.write_all(&[b'a'; 100]).expect("the whole body");
+                    socket.flush().ok();
+                }
+            }));
+        }
+        for peer in peers {
+            peer.join().ok();
+        }
+        connections
+    });
+
+    let inner = stalling_client(&addr);
+    let mut input = get_object_input();
+    input
+        .op_metadata
+        .set(crate::OPM_STREAM_RESPONSE, Arc::new(true));
+
+    let output = inner
+        .invoke_operation(input, OperationOptions::default())
+        .await
+        .expect("the second attempt answers whole");
+
+    assert_eq!(output.status, 200);
+    assert!(
+        matches!(output.body, ResponseBody::Buffered(ref bytes) if bytes.len() == 100),
+        "the small body did not come back read"
+    );
+    assert_eq!(
+        server.join().expect("the peer answered twice"),
+        2,
+        "one attempt per connection"
+    );
 }
 
 /// The V4 Authorization header and the escaped object URL.

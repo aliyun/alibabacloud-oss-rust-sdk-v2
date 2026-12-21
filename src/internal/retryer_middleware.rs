@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use super::{ExecuteContext, ExecuteMiddleware};
 use crate::retry::Retryer;
 use crate::transport::{RequestMessage, ResponseMessage};
-use crate::utils::sleep_with_context;
+use crate::utils::clock;
 
 /// Retries failed attempts according to the configured retryer.
 ///
@@ -55,7 +55,7 @@ impl ExecuteMiddleware for RetryerExecuteMiddleware {
                         Err(_) => return Err(err),
                     };
 
-                    sleep_with_context(delay).await;
+                    clock::sleep(delay).await;
 
                     // Reset the signing time to the original time base.
                     context.signing_context.time = sign_time;

@@ -182,8 +182,16 @@ pub struct OperationOptions {
     /// `Some(0)` sends the request once without retrying; leave the field unset to
     /// use the client-level retryer.
     pub retry_max_attempts: Option<u32>,
-    /// Read/write timeout applied to a single request attempt.
+    /// Read/write budget of one attempt: the span one read of the response body or
+    /// one write of the request body is allowed to take without a chunk moving, and
+    /// the wait for a response head of an attempt that hands its body out. An attempt
+    /// that streams neither way is bounded by it from its send to its last byte.
     pub read_write_timeout: Option<Duration>,
+    /// Absolute span of one attempt, from its send to the last byte of its body. It
+    /// covers a body handed out as a stream as well, and a large transfer over a slow
+    /// link asks for a larger one. An attempt that streams neither way is bounded by
+    /// the shorter of it and the read/write budget.
+    pub timeout: Option<Duration>,
 }
 
 impl OperationOptions {
@@ -198,6 +206,12 @@ impl OperationOptions {
         self.read_write_timeout = Some(value);
         self
     }
+
+    /// Sets the absolute span applied to a single request attempt.
+    pub fn with_timeout(mut self, value: Duration) -> Self {
+        self.timeout = Some(value);
+        self
+    }
 }
 
 #[cfg(test)]
@@ -209,14 +223,17 @@ mod tests {
         let opts = OperationOptions::default();
         assert!(opts.retry_max_attempts.is_none());
         assert!(opts.read_write_timeout.is_none());
+        assert!(opts.timeout.is_none());
     }
 
     #[test]
     fn test_operation_options_builders() {
         let opts = OperationOptions::default()
             .with_retry_max_attempts(5)
-            .with_read_write_timeout(Duration::from_secs(10));
+            .with_read_write_timeout(Duration::from_secs(10))
+            .with_timeout(Duration::from_secs(60));
         assert_eq!(opts.retry_max_attempts, Some(5));
         assert_eq!(opts.read_write_timeout, Some(Duration::from_secs(10)));
+        assert_eq!(opts.timeout, Some(Duration::from_secs(60)));
     }
 }

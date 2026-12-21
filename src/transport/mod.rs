@@ -1,3 +1,4 @@
+mod budget;
 mod message;
 mod reqwest_http;
 
@@ -10,16 +11,51 @@ pub use self::reqwest_http::*;
 // The body type lives in the public types layer and is named here as well.
 pub use crate::ResponseBody;
 
+/// Time allowed to establish a connection.
+pub(crate) const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Budget of one read of a response body or one write of a request body. A send that
+/// streams neither way is bounded by it as a deadline from its send to its last byte.
+pub(crate) const DEFAULT_READ_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Time an idle connection is kept before being closed.
+pub(crate) const DEFAULT_IDLE_CONNECTION_TIMEOUT: Duration = Duration::from_secs(50);
+
+/// Span before the first TCP keep-alive probe, and the interval between probes.
+pub(crate) const DEFAULT_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Number of idle connections kept per host.
+pub(crate) const DEFAULT_MAX_CONNECTIONS: usize = 100;
+
+/// Absolute span of a send: from the send of the request to the last byte of its
+/// body, however that body is handed over. A send that streams either way names it on
+/// its request; one that streams neither way names the shorter of it and the
+/// read/write budget.
+pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
+
 /// Per-send transport knobs: overrides that apply to a single request
 /// attempt.
 #[derive(Default, Clone, Copy)]
 pub struct RequestOptions {
-    /// Read/write timeout for this send alone, overriding the timeout the
-    /// transport was built with.
+    /// Read/write budget of one read or one write of this send, overriding the
+    /// budget the transport was built with. It is each read of a streamed body or
+    /// each write of a streamed request body, restarting whenever a chunk moves, and
+    /// the wait for a response head of a send that hands its body out. A send that
+    /// streams neither way is bounded by it from its send to its last byte, and that
+    /// bound is the deadline its request carries.
     pub read_write_timeout: Option<Duration>,
-    /// Hand the body to the caller as a stream instead of reading it here. Off
-    /// by default: a response then leaves the transport with a buffered body.
+    /// Absolute span of this send, overriding the span the transport was built with.
+    /// It runs to the last byte of the body, whether the body is read here or handed
+    /// over as a stream, and caps the budget of a send that streams neither way.
+    pub timeout: Option<Duration>,
+    /// Hand the body to the caller as a stream instead of reading it here. A
+    /// success whose body states a length of 64 KiB or less is read here under
+    /// one read/write budget whatever this flag says. Off by default: a response
+    /// then leaves the transport with a buffered body.
     pub stream_response: bool,
+    /// The request body is a transfer, taken a chunk at a time. Such a send runs
+    /// under the absolute span, and the chunks that stop moving end it.
+    pub stream_request: bool,
 }
 
 /// Sends requests on an HTTP stack. The default implementation is
@@ -33,9 +69,10 @@ pub trait HttpTransport: Send + Sync {
     /// failures are reported as errors so the retryer can act.
     ///
     /// The body is a [`ResponseBody::Stream`] only when
-    /// [`RequestOptions::stream_response`] is set and the response is a success
-    /// other than 203; every other body is buffered. An error response body is
-    /// always buffered.
+    /// [`RequestOptions::stream_response`] is set, the response is a success
+    /// other than 203, and the response states a length above 64 KiB or states
+    /// no length; every other body is buffered. An error response body is always
+    /// buffered.
     async fn send(
         &self,
         request: &mut RequestMessage,
@@ -53,17 +90,28 @@ pub trait HttpTransport: Send + Sync {
 pub struct TransportConfig {
     /// The timeout for establishing a connection.
     pub connect_timeout: Option<Duration>,
-    /// The timeout for read and write operations.
+    /// The timeout for read and write operations: the span one read of a response
+    /// body or one write of a request body is allowed to take without a chunk
+    /// moving, restarting at every chunk that does, and the wait for a response head
+    /// of a send that hands its body out. A send that streams neither way is bounded
+    /// by it from its send to its last byte.
     pub read_write_timeout: Option<Duration>,
+    /// The absolute span of a send: from the send of the request to the last byte of
+    /// its body, however that body is handed over. A send that streams either way is
+    /// bounded by it alone, and a send that streams neither way by the shorter of it
+    /// and the read/write budget. The default is 60 seconds.
+    pub timeout: Option<Duration>,
     /// The timeout for idle connections.
     pub idle_connection_timeout: Option<Duration>,
-    /// The timeout for keeping the connection alive.
+    /// The timeout for TCP keep-alive probes on an established connection, used
+    /// both as the idle time before the first probe and as the interval between
+    /// probes.
     pub keep_alive_timeout: Option<Duration>,
     /// Indicates whether redirects are enabled.
     pub enabled_redirect: Option<bool>,
     /// Indicates whether to skip verification of TLS certificates.
     pub insecure_skip_verify: Option<bool>,
-    /// The maximum number of connections to keep open.
+    /// The maximum number of idle connections kept per host.
     pub max_connections: Option<usize>,
     /// The minimum version of TLS to use, given as a protocol version string:
     /// `"1.2"` or `"1.3"`. A `tls`/`tlsv` prefix, `-`/`_` separators and letter
@@ -82,10 +130,11 @@ pub struct TransportConfig {
 impl Default for TransportConfig {
     fn default() -> Self {
         TransportConfig {
-            connect_timeout: Some(Duration::from_secs(5)),
-            read_write_timeout: Some(Duration::from_secs(10)),
-            idle_connection_timeout: Some(Duration::from_secs(50)),
-            keep_alive_timeout: Some(Duration::from_secs(30)),
+            connect_timeout: Some(DEFAULT_CONNECT_TIMEOUT),
+            read_write_timeout: Some(DEFAULT_READ_WRITE_TIMEOUT),
+            timeout: Some(DEFAULT_TIMEOUT),
+            idle_connection_timeout: Some(DEFAULT_IDLE_CONNECTION_TIMEOUT),
+            keep_alive_timeout: Some(DEFAULT_KEEP_ALIVE_TIMEOUT),
             enabled_redirect: None,
             insecure_skip_verify: None,
             max_connections: None,
@@ -105,6 +154,9 @@ impl TransportConfig {
         }
         if let Some(read_write_timeout) = other.read_write_timeout {
             self.read_write_timeout = Some(read_write_timeout);
+        }
+        if let Some(timeout) = other.timeout {
+            self.timeout = Some(timeout);
         }
         if let Some(idle_connection_timeout) = other.idle_connection_timeout {
             self.idle_connection_timeout = Some(idle_connection_timeout);
@@ -145,6 +197,7 @@ mod tests {
         let config2 = TransportConfig {
             connect_timeout: Some(Duration::from_secs(3)),
             read_write_timeout: Some(Duration::from_secs(6)),
+            timeout: Some(Duration::from_secs(30)),
             idle_connection_timeout: Some(Duration::from_secs(12)),
             keep_alive_timeout: Some(Duration::from_secs(15)),
             enabled_redirect: Some(true),
@@ -161,6 +214,7 @@ mod tests {
         // Check if the fields in config1 are updated correctly
         assert_eq!(config1.connect_timeout, Some(Duration::from_secs(3)));
         assert_eq!(config1.read_write_timeout, Some(Duration::from_secs(6)));
+        assert_eq!(config1.timeout, Some(Duration::from_secs(30)));
         assert_eq!(
             config1.idle_connection_timeout,
             Some(Duration::from_secs(12))
@@ -175,5 +229,34 @@ mod tests {
             Some("http://proxy.example.com".to_string())
         );
         assert_eq!(config1.use_env_proxy, Some(false));
+
+        // A field the merged configuration leaves unset keeps its value.
+        let quiet = TransportConfig {
+            read_write_timeout: None,
+            timeout: None,
+            idle_connection_timeout: None,
+            ..Default::default()
+        };
+        config1.merge_in(&quiet);
+        assert_eq!(config1.read_write_timeout, Some(Duration::from_secs(6)));
+        assert_eq!(config1.timeout, Some(Duration::from_secs(30)));
+        assert_eq!(
+            config1.idle_connection_timeout,
+            Some(Duration::from_secs(12))
+        );
+    }
+
+    #[test]
+    fn test_default_timeouts() {
+        let config = TransportConfig::default();
+
+        assert_eq!(config.connect_timeout, Some(Duration::from_secs(5)));
+        assert_eq!(config.read_write_timeout, Some(Duration::from_secs(10)));
+        assert_eq!(config.timeout, Some(Duration::from_secs(60)));
+        assert_eq!(
+            config.idle_connection_timeout,
+            Some(Duration::from_secs(50))
+        );
+        assert_eq!(config.keep_alive_timeout, Some(Duration::from_secs(30)));
     }
 }

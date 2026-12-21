@@ -20,10 +20,10 @@ use crate::utils::{
     url_encode_path,
 };
 use crate::{
-    ClientError, Crc64Observer, FeatureFlags, Headers, OPM_STREAM_RESPONSE, OperationInput,
-    OperationMetadata, OperationOptions, OperationOutput, ProgressCallback, ProgressObserver,
-    ResponseHandler, SignatureVersion, StreamObserver, TeeContent, UrlStyle, add_response_handler,
-    crc64_response_checker,
+    ClientError, Crc64Observer, FeatureFlags, Headers, OPM_STREAM_REQUEST, OPM_STREAM_RESPONSE,
+    OperationInput, OperationMetadata, OperationOptions, OperationOutput, ProgressCallback,
+    ProgressObserver, ResponseHandler, SignatureVersion, StreamObserver, TeeContent, UrlStyle,
+    add_response_handler, crc64_response_checker,
 };
 
 use super::{
@@ -395,7 +395,8 @@ impl ClientImpl {
 
     /// Merges the per-operation options and the client defaults into the
     /// execute context: retry limit, per-attempt timeout, feature flags,
-    /// response handlers, the streamed-body flag and the base signing inputs.
+    /// response handlers, the streamed-body flags, the signing context and the clock
+    /// offset slot.
     fn apply_operation_options(
         &self,
         context: &mut ExecuteContext,
@@ -406,6 +407,7 @@ impl ClientImpl {
             .retry_max_attempts
             .unwrap_or_else(|| self.options.retryer.max_attempts());
         context.read_write_timeout = opts.read_write_timeout;
+        context.timeout = opts.timeout;
 
         // The slot is absent when a clock skew is not corrected.
         let clock_offset = self
@@ -419,6 +421,7 @@ impl ClientImpl {
             .on_response_message
             .push(service_error_handler(clock_offset));
         context.stream_response = input.op_metadata.has(OPM_STREAM_RESPONSE);
+        context.stream_request = input.op_metadata.has(OPM_STREAM_REQUEST);
         if let Some(handlers_rc) = input.op_metadata.get("opm-response-handler") {
             if let Some(handlers_vec) = handlers_rc.downcast_ref::<Vec<ResponseHandler>>() {
                 for handler in handlers_vec {
@@ -778,6 +781,7 @@ fn resolve_http_transport(
     let transport_config = TransportConfig {
         connect_timeout: config.connect_timeout,
         read_write_timeout: config.read_write_timeout,
+        timeout: config.timeout,
         enabled_redirect: config.enabled_redirect,
         insecure_skip_verify: config.insecure_skip_verify,
         use_env_proxy: config.proxy_from_environment,

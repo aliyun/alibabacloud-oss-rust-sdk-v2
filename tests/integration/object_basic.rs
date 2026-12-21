@@ -4,6 +4,7 @@
 // RestoreObject and CleanRestoredObject.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::common::*;
 use crate::env_config_or_skip;
@@ -15,7 +16,10 @@ use alibabacloud_oss_sdk_rust_v2::models::{
     RestoreObjectRequest, RestoreRequest,
 };
 use alibabacloud_oss_sdk_rust_v2::utils::calc_crc64;
-use alibabacloud_oss_sdk_rust_v2::{BodyDataReader, ByteStream, RequestBody, ServiceError};
+use alibabacloud_oss_sdk_rust_v2::{
+    BodyDataReader, ByteStream, OperationOptions, RequestBody, ServiceError, TransportError,
+    TransportErrorCode,
+};
 use bytes::Bytes;
 
 #[tokio::test]
@@ -319,6 +323,197 @@ async fn test_get_object_try_next() {
         data.extend_from_slice(&chunk);
     }
     assert_eq!(data, content.as_bytes());
+
+    client
+        .delete_object(&DeleteObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key),
+            ..Default::default()
+        })
+        .await
+        .expect("delete_object failed");
+    delete_bucket(&client, &bucket).await;
+}
+
+/// A small body is read inside the transport and arrives as one chunk; a body
+/// above the threshold arrives a piece at a time.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_get_object_reads_a_small_body_inside_the_transport() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let small_key = unique_key("small-body");
+    let large_key = unique_key("large-body");
+    let small: Vec<u8> = (0..32 * 1024).map(|i| b'a' + (i % 26) as u8).collect();
+    let large: Vec<u8> = (0..1024 * 1024).map(|i| b'A' + (i % 26) as u8).collect();
+
+    create_bucket(&client, &bucket).await;
+    for (key, body) in [(&small_key, &small), (&large_key, &large)] {
+        client
+            .put_object(&PutObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(key.clone()),
+                body: Some(RequestBody::from_bytes(Bytes::from(body.clone()))),
+                ..Default::default()
+            })
+            .await
+            .expect("put_object failed");
+    }
+
+    let mut chunks = Vec::new();
+    for (key, body) in [(&small_key, &small), (&large_key, &large)] {
+        let mut result = client
+            .get_object(&GetObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(key.clone()),
+                ..Default::default()
+            })
+            .await
+            .expect("get_object failed");
+        let mut data = Vec::new();
+        let mut count = 0;
+        while let Some(chunk) = result.try_next().await.expect("try_next failed") {
+            count += 1;
+            data.extend_from_slice(&chunk);
+        }
+        assert_eq!(data, *body);
+        chunks.push(count);
+    }
+    assert_eq!(chunks[0], 1, "the small body did not arrive read");
+    assert!(chunks[1] > 1, "the large body was read inside the send");
+
+    for key in [&small_key, &large_key] {
+        client
+            .delete_object(&DeleteObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(key.to_string()),
+                ..Default::default()
+            })
+            .await
+            .expect("delete_object failed");
+    }
+    delete_bucket(&client, &bucket).await;
+}
+
+/// A per-call timeout shorter than a round trip ends the attempt at the wait for a
+/// response head, and the failure carries the transport's timeout code.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_get_object_operation_timeout_bounds_the_head() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("per-call-timeout");
+    let content = "a body read under a per-call timeout";
+
+    create_bucket(&client, &bucket).await;
+    put_text(&client, &bucket, &key, content).await;
+
+    let err = client
+        .get_object_with_options(
+            &GetObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(key.clone()),
+                ..Default::default()
+            },
+            OperationOptions::default().with_timeout(Duration::from_millis(1)),
+        )
+        .await
+        .expect_err("a head cannot arrive inside 1ms");
+    let error = err
+        .downcast_ref::<TransportError>()
+        .expect("a transport failure, not one of the caller's");
+    assert_eq!(error.code(), TransportErrorCode::Timeout);
+
+    let data = get_data(&client, &bucket, &key).await;
+    assert_eq!(data, content.as_bytes());
+
+    client
+        .delete_object(&DeleteObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key),
+            ..Default::default()
+        })
+        .await
+        .expect("delete_object failed");
+    delete_bucket(&client, &bucket).await;
+}
+
+/// The span of a send reaches the streamed body it hands out: a reader that pauses
+/// past it finds the read failing with the transport's timeout code.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_get_object_streamed_body_is_cut_at_the_operation_timeout() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("span-over-the-body");
+    const SIZE: usize = 1024 * 1024;
+    let content: Vec<u8> = (0..SIZE).map(|i| b'A' + (i % 26) as u8).collect();
+
+    create_bucket(&client, &bucket).await;
+    client
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            body: Some(RequestBody::from_bytes(Bytes::from(content.clone()))),
+            ..Default::default()
+        })
+        .await
+        .expect("put_object failed");
+
+    let started = Instant::now();
+    let mut result = client
+        .get_object_with_options(
+            &GetObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(key.clone()),
+                ..Default::default()
+            },
+            OperationOptions::default().with_timeout(Duration::from_secs(1)),
+        )
+        .await
+        .expect("get_object failed");
+
+    let mut data = Vec::new();
+    let mut paused = false;
+    let mut failure = None;
+    loop {
+        match result.try_next().await {
+            Ok(Some(chunk)) => {
+                data.extend_from_slice(&chunk);
+                if !paused {
+                    paused = true;
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                }
+            }
+            Ok(None) => break,
+            Err(err) => {
+                failure = Some(err);
+                break;
+            }
+        }
+    }
+    let elapsed = started.elapsed();
+    let error = failure
+        .expect("the paused body is cut by the span")
+        .downcast::<TransportError>()
+        .expect("a transport failure, not one of the caller's");
+    assert_eq!(error.code(), TransportErrorCode::Timeout);
+    assert!(
+        data.len() < content.len(),
+        "the whole body arrived past the span: {}",
+        data.len()
+    );
+    assert!(
+        elapsed > Duration::from_secs(3),
+        "the read was cut by a clock other than the span: {elapsed:?}"
+    );
+    assert!(
+        elapsed < Duration::from_secs(5),
+        "the paused read ran on: {elapsed:?}"
+    );
 
     client
         .delete_object(&DeleteObjectRequest {

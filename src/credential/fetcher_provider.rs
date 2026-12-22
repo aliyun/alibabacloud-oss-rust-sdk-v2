@@ -334,12 +334,25 @@ impl CredentialsProvider for CredentialsFetcherProvider {
             if !self.is_expired(&fetcher_credentials).await {
                 if self.is_soon_expire(&fetcher_credentials).await {
                     // Soon to expire credentials
-                    if let Ok(fetched_credentials) = self.fetch().await {
-                        self.update_credentials(fetched_credentials).await;
-                    } else {
-                        self.update_expiry_window().await;
+                    match self.fetch().await {
+                        // The cache holds the fetched pair already.
+                        Ok(credentials) => return Ok(credentials),
+                        Err(err) => {
+                            self.update_expiry_window().await;
+                            // The pair above was read before the fetch ran. Another task may
+                            // have replaced it while this one waited.
+                            let cached = self
+                                .fetcher_credentials
+                                .read()
+                                .await
+                                .clone()
+                                .unwrap_or(fetcher_credentials);
+                            if self.is_expired(&cached).await {
+                                return Err(err);
+                            }
+                            return Ok(cached.credentials);
+                        }
                     }
-                    return Ok(fetcher_credentials.credentials);
                 } else {
                     // Normal credentials
                     return Ok(fetcher_credentials.credentials);
@@ -541,5 +554,113 @@ mod tests {
         let credentials = provider.get_credentials().await.ok().unwrap();
 
         assert_eq!(credentials.access_key_id, "func_access_key");
+    }
+
+    /// A fetcher that names a pair of its own.
+    struct RefreshedFetcher;
+
+    #[async_trait::async_trait]
+    impl CredentialsFetcher for RefreshedFetcher {
+        async fn fetch(&self) -> Result<Credentials, Box<dyn std::error::Error + Send + Sync>> {
+            Ok(Credentials {
+                access_key_id: "refreshed_access_key".to_string(),
+                access_key_secret: "refreshed_secret_key".to_string(),
+                expires: Some(Utc::now() + Duration::from_secs(3600)),
+                ..Default::default()
+            })
+        }
+    }
+
+    /// A fetcher that waits out `delay` and then fails.
+    struct LateFailingFetcher {
+        delay: Duration,
+    }
+
+    #[async_trait::async_trait]
+    impl CredentialsFetcher for LateFailingFetcher {
+        async fn fetch(&self) -> Result<Credentials, Box<dyn std::error::Error + Send + Sync>> {
+            tokio::time::sleep(self.delay).await;
+            Err("the fetch failed".into())
+        }
+    }
+
+    /// A refresh that succeeds hands back what it fetched.
+    #[tokio::test]
+    async fn get_credentials_returns_the_pair_a_soon_expire_refresh_fetched() {
+        let provider = CredentialsFetcherProvider::new(Arc::new(RefreshedFetcher), |_| {});
+        *provider.fetcher_credentials.write().await = Some(FetcherCredentials {
+            credentials: Credentials {
+                access_key_id: "cached_access_key".to_string(),
+                expires: Some(Utc::now() + Duration::from_secs(30)),
+                ..Default::default()
+            },
+            expiry_window: Duration::from_secs(60),
+        });
+
+        let credentials = provider.get_credentials().await.ok().unwrap();
+
+        assert_eq!(credentials.access_key_id, "refreshed_access_key");
+        let cached = provider.fetcher_credentials.read().await;
+        assert_eq!(
+            cached
+                .as_ref()
+                .expect("a cached pair")
+                .credentials
+                .access_key_id,
+            "refreshed_access_key"
+        );
+    }
+
+    /// A refresh that fails leaves a pair that still stands to sign with.
+    #[tokio::test]
+    async fn get_credentials_keeps_the_cached_pair_when_a_refresh_fails() {
+        let provider = CredentialsFetcherProvider::new(
+            Arc::new(LateFailingFetcher {
+                delay: Duration::from_millis(20),
+            }),
+            |_| {},
+        );
+        *provider.fetcher_credentials.write().await = Some(FetcherCredentials {
+            credentials: Credentials {
+                access_key_id: "cached_access_key".to_string(),
+                expires: Some(Utc::now() + Duration::from_secs(10)),
+                ..Default::default()
+            },
+            expiry_window: Duration::from_secs(30),
+        });
+
+        let credentials = provider.get_credentials().await.ok().unwrap();
+
+        assert_eq!(credentials.access_key_id, "cached_access_key");
+    }
+
+    /// A refresh that fails over a pair that ran out in the meantime reports the failure
+    /// rather than a pair that cannot authenticate.
+    #[tokio::test]
+    async fn get_credentials_reports_the_failure_once_the_cached_pair_has_expired() {
+        let provider = CredentialsFetcherProvider::new(
+            Arc::new(LateFailingFetcher {
+                delay: Duration::from_millis(150),
+            }),
+            |_| {},
+        );
+        *provider.fetcher_credentials.write().await = Some(FetcherCredentials {
+            credentials: Credentials {
+                access_key_id: "cached_access_key".to_string(),
+                expires: Some(Utc::now() + Duration::from_millis(50)),
+                ..Default::default()
+            },
+            expiry_window: Duration::from_secs(30),
+        });
+
+        let err = provider
+            .get_credentials()
+            .await
+            .expect_err("the pair ran out while the refresh ran");
+
+        assert!(
+            err.to_string().contains("the fetch failed"),
+            "unexpected error: {err}"
+        );
     }
 }

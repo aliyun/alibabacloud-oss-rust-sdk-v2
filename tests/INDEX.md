@@ -11,6 +11,7 @@ Rust convention.
 |-----------|-------------|
 | [unit/](unit/main.rs) | Offline unit tests: API models, credential providers, errors, extension methods, logging, paginators, retry, signer |
 | [integration/](integration/main.rs) | Integration tests against a real OSS endpoint, one module per API group |
+| [proxy_env.rs](proxy_env.rs) | Tests that write the proxy variables of the environment |
 | [data/](data) | Fixture files the integration tests upload, such as `example.jpg` for the image processing tests |
 
 Each directory is a test target through its `main.rs`, which cargo discovers
@@ -19,12 +20,18 @@ means adding one `mod <file>;` line to the group's `main.rs`. Request/response
 serde tests for the transform layer live inline in `src/transform/serde_*.rs`
 (`#[cfg(test)]` modules), one set per operation.
 
+A transport reads the environment while it is built. A test that writes a
+proxy variable would carry the requests of whatever else runs at the time.
+The targets run one after another, each in its own process. Those tests stand
+alone in `proxy_env.rs`.
+
 ## Unit Tests
 
 ```bash
 cargo test --lib                     # inline unit tests in src
 cargo test --test unit               # all of tests/unit
 cargo test --test unit signer::      # one module of tests/unit
+cargo test --test proxy_env          # the environment proxy reads
 cargo test --workspace               # everything (integration tests skip without env)
 ```
 

@@ -71,6 +71,7 @@ jobs:
         run: |
           cargo test --lib
           cargo test --test unit
+          cargo test --test proxy_env
           cargo test --doc
 
   test:
@@ -98,7 +99,9 @@ jobs:
         run: cargo test --lib
 
       - name: Offline test suite
-        run: cargo test --test unit
+        run: |
+          cargo test --test unit
+          cargo test --test proxy_env
 
       - name: Documentation examples
         run: cargo test --doc

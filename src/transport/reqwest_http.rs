@@ -140,6 +140,10 @@ pub(crate) fn new_http_client_builder(
                     })?);
                 }
             }
+        } else {
+            // reqwest reads a proxy out of the environment unless it is turned off
+            // here.
+            builder = builder.no_proxy();
         }
     }
 
@@ -2617,16 +2621,5 @@ mod tests {
             .expect("the request is sent");
         assert_eq!(response.status, StatusCode::OK);
         route.assert();
-    }
-
-    #[test]
-    #[ignore = "cannot inspect whether the proxy is set correctly in client"]
-    fn test_all_proxy() {
-        // let config = TransportConfig {
-        //     all_proxy: Some("http://proxy.example.com".to_string()),
-        //     use_env_proxy: Some(false),
-        //     ..Default::default()
-        // };
-        // let client = ReqwestHttpTransport::to_builder(&config)?.build().unwrap();
     }
 }

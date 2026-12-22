@@ -99,7 +99,8 @@ impl StreamObserver for Crc64Observer {
 /// Forwards the chunks it is given to a [`ProgressListener`].
 ///
 /// A retry does not report bytes it already reported: the total keeps the
-/// high-water mark of the interrupted attempt and only advances past it.
+/// high-water mark across attempts and only advances past it, and an increment
+/// counts the bytes above that mark.
 pub(crate) struct ProgressObserver {
     callback: ProgressCallback,
     total: i64,
@@ -122,17 +123,16 @@ impl StreamObserver for ProgressObserver {
     fn on_data(&self, data: &[u8]) {
         let increment = data.len() as u64;
         let transferred = self.transferred.fetch_add(increment, Ordering::Relaxed) + increment;
-        if transferred > self.reported.load(Ordering::Relaxed) {
+        let previous = self.reported.fetch_max(transferred, Ordering::Relaxed);
+        if transferred > previous {
+            // Bytes the interrupted attempt already reported stay out of the increment.
             self.callback
-                .on_progress(increment, transferred, self.total);
+                .on_progress(transferred - previous, transferred, self.total);
         }
     }
 
     fn on_reset(&self) {
-        self.reported.store(
-            self.transferred.swap(0, Ordering::Relaxed),
-            Ordering::Relaxed,
-        );
+        self.transferred.store(0, Ordering::Relaxed);
     }
 }
 
@@ -190,7 +190,42 @@ mod tests {
         observer.on_data(&[0; 3]);
         assert_eq!(
             *seen.lock().unwrap_or_else(|error| error.into_inner()),
-            [(4, 4), (3, 7), (3, 8)]
+            [(4, 4), (3, 7), (1, 8)],
+            "the chunk that crosses the mark reports the bytes past it, and the increments add up to the total"
+        );
+    }
+
+    /// An attempt that ends shorter than the one before it does not lower the mark.
+    #[test]
+    fn progress_observer_keeps_the_mark_of_the_longest_attempt() {
+        let seen = Arc::new(Mutex::new(Vec::<(u64, u64)>::new()));
+        let reported = seen.clone();
+        let observer = ProgressObserver::new(
+            Arc::new(move |increment, transferred, _total| {
+                reported
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .push((increment, transferred));
+            }),
+            Some(20),
+        );
+
+        observer.on_data(&[0; 7]);
+        observer.on_reset();
+        observer.on_data(&[0; 5]);
+        observer.on_reset();
+        // The third attempt re-sends bytes the first one reported.
+        observer.on_data(&[0; 6]);
+        assert_eq!(
+            *seen.lock().unwrap_or_else(|error| error.into_inner()),
+            [(7, 7)],
+            "the reported total does not fall back from 7"
+        );
+
+        observer.on_data(&[0; 3]);
+        assert_eq!(
+            *seen.lock().unwrap_or_else(|error| error.into_inner()),
+            [(7, 7), (2, 9)]
         );
     }
 }

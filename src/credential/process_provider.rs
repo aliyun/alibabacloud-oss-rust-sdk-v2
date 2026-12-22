@@ -130,16 +130,16 @@ pub fn new_process_credentials_fetcher_provider(
 
 #[cfg(test)]
 mod tests {
-    use chrono::DateTime;
-
     use super::*;
 
     /// The temporary-credentials output the process provider documents: the keys
     /// are spelled as the service family names them, and `Expiration` is RFC3339.
+    #[cfg(target_os = "linux")]
     const DOCUMENTED_TEMPORARY: &str = r#"{"AccessKeyId":"ak","AccessKeySecret":"sk","SecurityToken":"token","Expiration":"2023-12-29T07:45:02Z"}"#;
 
     /// Long-term credentials, which the documented format carries without an
     /// `Expiration` key at all.
+    #[cfg(target_os = "linux")]
     const DOCUMENTED_LONG_TERM: &str = r#"{"AccessKeyId":"ak","AccessKeySecret":"sk"}"#;
 
     #[test]
@@ -169,6 +169,8 @@ mod tests {
     #[tokio::test]
     #[cfg(target_os = "linux")]
     async fn test_get_credentials_success() {
+        use chrono::DateTime;
+
         let provider = ProcessCredentialsProvider::new(
             format!("echo '{}'", DOCUMENTED_TEMPORARY).as_str(),
             None,

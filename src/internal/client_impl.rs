@@ -1,11 +1,10 @@
 use std::any::TypeId;
-use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use url::Url;
+use url::{Host, Url};
 
 use crate::client::{ClientOptions, ClientOptionsFn, PresignResult};
 use crate::config::Config;
@@ -835,13 +834,11 @@ fn resolve_url_style(config: &Config, endpoint: Option<&str>) -> UrlStyle {
         UrlStyle::VirtualHosted
     };
 
-    // if the endpoint is ip, set to path-style
+    // An IP endpoint carries no label to hold the bucket name. `host_str` of an
+    // IPv6 endpoint keeps its brackets; `Url::host` reads both address families.
     let parsed = endpoint.and_then(|endpoint| Url::parse(endpoint).ok());
-    if let Some(endpoint) = parsed.as_ref() {
-        if endpoint
-            .host_str()
-            .is_some_and(|host_str| host_str.parse::<IpAddr>().is_ok())
-        {
+    if let Some(host) = parsed.as_ref().and_then(|url| url.host()) {
+        if matches!(host, Host::Ipv4(_) | Host::Ipv6(_)) {
             url_style = UrlStyle::Path;
         }
     }
@@ -1392,6 +1389,30 @@ mod tests {
         assert_eq!(
             resolve_url_style(&config, endpoint.as_deref()),
             UrlStyle::Path
+        );
+    }
+
+    /// A bracketed IPv6 host reads as an IP endpoint too.
+    #[test]
+    fn test_resolve_url_style_with_ipv6_endpoint() {
+        let config = Config::default().with_endpoint("https://[2001:db8::1]:8080");
+        let endpoint = resolve_endpoint(&config);
+
+        assert_eq!(
+            resolve_url_style(&config, endpoint.as_deref()),
+            UrlStyle::Path
+        );
+    }
+
+    /// A domain endpoint keeps the bucket in the host name.
+    #[test]
+    fn test_resolve_url_style_with_bracketed_domain() {
+        let config = Config::default().with_endpoint("https://example.com");
+        let endpoint = resolve_endpoint(&config);
+
+        assert_eq!(
+            resolve_url_style(&config, endpoint.as_deref()),
+            UrlStyle::VirtualHosted
         );
     }
 

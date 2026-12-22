@@ -1083,6 +1083,43 @@ async fn use_ip_endpoint() {
     .await;
 }
 
+/// A bracketed IPv6 endpoint is an IP endpoint too: path style and the host
+/// keeps its brackets.
+#[tokio::test]
+async fn use_ipv6_endpoint() {
+    let config = base_config().with_endpoint("http://[::1]:8080");
+    assert_addressing(
+        config.clone(),
+        addressing_input("ListBuckets", None, None, true),
+        "http://[::1]:8080/?key=value",
+    )
+    .await;
+    assert_addressing(
+        config.clone(),
+        addressing_input("ListObjects", Some("my-bucket"), None, true),
+        "http://[::1]:8080/my-bucket/?key=value",
+    )
+    .await;
+    assert_addressing(
+        config,
+        addressing_input("GetObject", Some("my-bucket"), Some("my-key+123"), true),
+        "http://[::1]:8080/my-bucket/my-key%2B123?key=value",
+    )
+    .await;
+}
+
+/// An IPv6 endpoint with no port keeps a bare bracketed host.
+#[tokio::test]
+async fn use_ipv6_endpoint_without_port() {
+    let config = base_config().with_endpoint("https://[2001:db8::1]");
+    assert_addressing(
+        config,
+        addressing_input("GetObject", Some("my-bucket"), Some("my-key"), true),
+        "https://[2001:db8::1]/my-bucket/my-key?key=value",
+    )
+    .await;
+}
+
 /// The endpoint's own path, query and fragment are dropped from the request
 /// URL.
 #[tokio::test]
@@ -1185,6 +1222,22 @@ async fn presign_inner_v4_default_signed_header() {
     assert!(url.contains("https://bucket.oss-cn-hangzhou.aliyuncs.com/key%2B123/subdir/1.txt?"));
     assert!(url.contains("key=value"));
     assert!(url.contains("key%23%3F%2B=value%23123%2F%2B123"));
+}
+
+/// A presigned URL of an IPv6 endpoint addresses the bucket in the path.
+#[tokio::test]
+async fn presign_inner_v4_with_ipv6_endpoint() {
+    let config = static_config().with_endpoint("http://[::1]:8080");
+    let inner = mock_client(config, Arc::new(MockTransport::new()));
+
+    let result = inner.presign(presign_input(), None).await.unwrap();
+
+    assert!(
+        result.url.starts_with("http://[::1]:8080/bucket/key?"),
+        "{}",
+        result.url
+    );
+    assert!(result.url.contains("x-oss-signature="));
 }
 
 /// Configured additional headers join the V4 signed set.

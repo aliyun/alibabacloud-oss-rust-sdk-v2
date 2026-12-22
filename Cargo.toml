@@ -14,6 +14,7 @@ readme = "README.md"
 exclude = [
     ".gitignore",
     ".github",
+    "scripts",
 ]
 
 [package.metadata.cargo-udeps.ignore]

@@ -45,6 +45,9 @@ jobs:
           rustup component add clippy
           cargo clippy --all-targets -- --deny warnings
 
+      - name: Readme snippets
+        run: python3 scripts/check_readme_code.py
+
   msrv:
     name: MSRV (1.87)
     runs-on: ubuntu-latest

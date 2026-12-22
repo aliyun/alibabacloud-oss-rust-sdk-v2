@@ -67,11 +67,11 @@ export OSS_ACCESS_KEY_SECRET="your_access_key_secret"
 
 ```rust
 use alibabacloud_oss_v2::{
-    client::{BodyDataReader, Client},
+    BodyDataReader, RequestBody, SignatureVersion,
+    client::Client,
     config::Config,
     credential::EnvironmentVariableCredentialsProvider,
     models::{GetObjectRequest, PutObjectRequest},
-    BodyContent, SignatureVersion,
 };
 use std::sync::Arc;
 
@@ -86,18 +86,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
     // 上传对象
     let request = PutObjectRequest {
-        bucket: bucket.to_string(),
-        key: "hello.txt".to_string(),
-        body: Some(BodyContent::from_text("Hello OSS!".to_string(), None)),
+        bucket: Some(bucket.to_string()),
+        key: Some("hello.txt".to_string()),
+        body: Some(RequestBody::from_string("Hello OSS!")),
         ..Default::default()
     };
-    let result = client.put_object(request).await?;
-    println!("ETag: {:?}", result.common.headers.get("etag"));
+    let result = client.put_object(&request).await?;
+    println!("ETag: {}", result.etag());
 
     // 下载对象
     let request = GetObjectRequest {
-        bucket: bucket.to_string(),
-        key: "hello.txt".to_string(),
+        bucket: Some(bucket.to_string()),
+        key: Some("hello.txt".to_string()),
         ..Default::default()
     };
     let mut result = client.get_object(&request).await?;

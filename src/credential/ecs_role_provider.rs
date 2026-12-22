@@ -426,6 +426,11 @@ impl EcsRoleCredentialsProviderInner {
             return Ok(None);
         }
         if body.is_empty() {
+            if self.requires_metadata_token() {
+                return Err(
+                    "failed to fetch the ecs metadata token, the response body is empty".into(),
+                );
+            }
             return Ok(None);
         }
 
@@ -995,6 +1000,37 @@ mod tests {
             .await
             .expect_err("a missing token is an error");
         assert!(err.to_string().contains("metadata token"), "{err}");
+    }
+
+    /// A token request answered `200 OK` with no body hands out no token, and the `v2_only` mode
+    /// ends the fetch instead of reading without one.
+    #[tokio::test]
+    async fn test_get_credentials_reports_the_empty_token_in_the_v2_only_mode() {
+        let role_name = "role_name";
+        let mut mock_server = mockito::Server::new_async().await;
+        mock_server
+            .mock("PUT", TOKEN_ROUTE)
+            .with_status(http::StatusCode::OK.as_u16().into())
+            .with_body("")
+            .create_async()
+            .await;
+        let without_token = mock_server
+            .mock(
+                "GET",
+                mockito::Matcher::Regex(r"^/latest/meta-data/ram/security-credentials/.*$".into()),
+            )
+            .match_header(ECS_METADATA_TOKEN_HEADER, mockito::Matcher::Missing)
+            .expect(0)
+            .create_async()
+            .await;
+        serve_reads(&mut mock_server, role_name, SUCCESS_CREDENTIALS, true).await;
+
+        let err = provider_with(&mock_server, METADATA_MODE_V2_ONLY)
+            .get_credentials()
+            .await
+            .expect_err("an empty token is no token");
+        assert!(err.to_string().contains("empty"), "{err}");
+        without_token.assert();
     }
 
     /// The error of a refused token request names the status and not the body.

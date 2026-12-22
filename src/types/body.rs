@@ -153,11 +153,11 @@ impl ByteContent for FileContent {
             Open {
                 path: PathBuf,
                 offset: u64,
-                remaining: u64,
+                remaining: Option<u64>,
             },
             Read {
                 framed: FramedRead<tokio::fs::File, BytesCodec>,
-                remaining: u64,
+                remaining: Option<u64>,
             },
             Done,
         }
@@ -166,7 +166,7 @@ impl ByteContent for FileContent {
             State::Open {
                 path: self.path.clone(),
                 offset: self.offset,
-                remaining: self.length.unwrap_or(u64::MAX),
+                remaining: self.length,
             },
             |mut state| async move {
                 loop {
@@ -200,20 +200,36 @@ impl ByteContent for FileContent {
                             mut framed,
                             mut remaining,
                         } => {
-                            if remaining == 0 {
+                            if remaining == Some(0) {
                                 return None;
                             }
                             match framed.next().await {
                                 Some(Ok(chunk)) => {
                                     let mut bytes = chunk.freeze();
-                                    if bytes.len() as u64 > remaining {
-                                        bytes = bytes.slice(..remaining as usize);
+                                    if let Some(left) = remaining {
+                                        if (bytes.len() as u64) >= left {
+                                            bytes = bytes.slice(..left as usize);
+                                            remaining = Some(0);
+                                        } else {
+                                            remaining = Some(left - bytes.len() as u64);
+                                        }
                                     }
-                                    remaining -= bytes.len() as u64;
                                     return Some((Ok(bytes), State::Read { framed, remaining }));
                                 }
                                 Some(Err(e)) => return Some((Err(e), State::Done)),
-                                None => return None,
+                                None => {
+                                    // The file ended with bytes of the stated length unread.
+                                    if remaining.is_some_and(|left| left > 0) {
+                                        return Some((
+                                            Err(std::io::Error::new(
+                                                std::io::ErrorKind::UnexpectedEof,
+                                                "the file ended before its stated length",
+                                            )),
+                                            State::Done,
+                                        ));
+                                    }
+                                    return None;
+                                }
                             }
                         }
                     }
@@ -469,6 +485,65 @@ mod tests {
         // Missing file: unknown length, offset reset.
         let missing = FileContent::new(dir.join("missing.bin"), 5, None);
         assert_eq!(missing.content_length(), None);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// A file truncated after the length was probed ends the stream with a failure
+    /// rather than as a body that was read to its end.
+    #[tokio::test]
+    async fn file_content_reports_a_body_shorter_than_its_stated_length() {
+        let dir = std::env::temp_dir().join("oss_byte_content_short_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("short.bin");
+        std::fs::write(&path, b"0123456789").unwrap();
+
+        let content = FileContent::from_path(&path);
+        assert_eq!(content.content_length(), Some(10));
+        std::fs::write(&path, b"0123").unwrap();
+
+        let mut stream = content.span_source();
+        assert_eq!(
+            stream.next().await.expect("a chunk").expect("no failure"),
+            Bytes::from_static(b"0123")
+        );
+        let err = stream
+            .next()
+            .await
+            .expect("the short body is reported")
+            .expect_err("the file gave fewer bytes than it stated");
+        let io_error = err
+            .downcast_ref::<std::io::Error>()
+            .expect("the failure is an io error");
+        assert_eq!(io_error.kind(), std::io::ErrorKind::UnexpectedEof);
+        assert!(
+            stream.next().await.is_none(),
+            "the stream ends after the failure"
+        );
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Content whose probe never yielded a length is not held to one: reading it
+    /// to the end succeeds across several chunks.
+    #[tokio::test]
+    async fn file_content_without_a_stated_length_reads_to_the_end() {
+        let dir = std::env::temp_dir().join("oss_byte_content_unstated_test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("unstated.bin");
+        let data: Vec<u8> = (0..BODY_CHUNK_SIZE + 7).map(|i| i as u8).collect();
+        std::fs::write(&path, &data).unwrap();
+
+        // The shape left by a failed probe in `FileContent::new`.
+        let content = FileContent {
+            path: path.clone(),
+            offset: 0,
+            length: None,
+        };
+        assert_eq!(content.content_length(), None);
+        assert_eq!(drain(content.span_source()).await, data);
+        // A retry of the same body ends the same way.
+        assert_eq!(drain(content.span_source()).await, data);
 
         std::fs::remove_dir_all(&dir).ok();
     }

@@ -92,11 +92,12 @@ pub(crate) fn new_http_client_builder(
         .pool_max_idle_per_host(config.max_connections.unwrap_or(DEFAULT_MAX_CONNECTIONS))
         .tls_version_min(to_tls_version(config.tls_min_version.as_deref()));
 
-    if let Some(enabled) = config.enabled_redirect {
-        if enabled {
-            builder = builder.redirect(redirect::Policy::default());
-        }
-    }
+    // reqwest follows redirects up to ten hops unless it is told otherwise, and the
+    // configuration defaults to not following them.
+    builder = match config.enabled_redirect {
+        Some(true) => builder.redirect(redirect::Policy::default()),
+        _ => builder.redirect(redirect::Policy::none()),
+    };
 
     if let Some(all_proxy) = &config.all_proxy {
         builder = builder.proxy(Proxy::all(all_proxy.as_str()).map_err(|e| {
@@ -2621,5 +2622,104 @@ mod tests {
             .expect("the request is sent");
         assert_eq!(response.status, StatusCode::OK);
         route.assert();
+    }
+
+    /// A redirect reaches the caller as a 3xx response by default.
+    #[tokio::test]
+    async fn send_does_not_follow_a_redirect_by_default() {
+        let mut server = mockito::Server::new_async().await;
+        let location = format!("{}/moved", server.url());
+        let moved = server.mock("GET", "/moved").expect(0).create_async().await;
+        let original = server
+            .mock("GET", "/key")
+            .with_status(302)
+            .with_header("location", &location)
+            .expect(1)
+            .create_async()
+            .await;
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("{}/key", server.url()));
+
+        let response = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect("the request is sent");
+        assert_eq!(response.status, StatusCode::FOUND);
+        original.assert();
+        moved.assert();
+    }
+
+    /// `enabled_redirect(false)` reaches the caller as a 3xx response too.
+    #[tokio::test]
+    async fn send_does_not_follow_a_redirect_when_disabled() {
+        let mut server = mockito::Server::new_async().await;
+        let location = format!("{}/moved", server.url());
+        let moved = server.mock("GET", "/moved").expect(0).create_async().await;
+        let original = server
+            .mock("GET", "/key")
+            .with_status(302)
+            .with_header("location", &location)
+            .expect(1)
+            .create_async()
+            .await;
+
+        let transport = ReqwestHttpTransport::from_config(&TransportConfig {
+            enabled_redirect: Some(false),
+            ..Default::default()
+        })
+        .expect("transport from the config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("{}/key", server.url()));
+
+        let response = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect("the request is sent");
+        assert_eq!(response.status, StatusCode::FOUND);
+        original.assert();
+        moved.assert();
+    }
+
+    /// `enabled_redirect(true)` follows the hop and returns the final response.
+    #[tokio::test]
+    async fn send_follows_a_redirect_when_enabled() {
+        let mut server = mockito::Server::new_async().await;
+        let location = format!("{}/moved", server.url());
+        let original = server
+            .mock("GET", "/key")
+            .with_status(302)
+            .with_header("location", &location)
+            .expect(1)
+            .create_async()
+            .await;
+        let moved = server
+            .mock("GET", "/moved")
+            .with_status(200)
+            .with_body("arrived")
+            .expect(1)
+            .create_async()
+            .await;
+
+        let transport = ReqwestHttpTransport::from_config(&TransportConfig {
+            enabled_redirect: Some(true),
+            ..Default::default()
+        })
+        .expect("transport from the config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("{}/key", server.url()));
+
+        let response = transport
+            .send(&mut request, &RequestOptions::default())
+            .await
+            .expect("the request is sent");
+        assert_eq!(response.status, StatusCode::OK);
+        match response.body {
+            ResponseBody::Buffered(bytes) => {
+                assert_eq!(bytes, bytes::Bytes::from_static(b"arrived"))
+            }
+            ResponseBody::Stream(_) => panic!("the body was streamed"),
+        }
+        original.assert();
+        moved.assert();
     }
 }

@@ -147,10 +147,11 @@ impl WriteProgress {
         self.started + moved + self.budget
     }
 
-    /// Whether a whole budget has passed with no chunk moving.
+    /// Whether a whole budget has passed with no chunk moving. The clock is read before
+    /// the newest chunk: a chunk that moves in between aims the wait point further out
+    /// rather than reading as a stall.
     fn is_stalled(&self) -> bool {
-        let elapsed = self.started.elapsed().as_millis() as u64;
-        elapsed - self.moved.load(Ordering::Relaxed) >= self.budget.as_millis() as u64
+        now() >= self.deadline()
     }
 
     /// Whether the body has to fail.
@@ -377,6 +378,23 @@ mod tests {
         assert!(
             !progress.is_stalled(),
             "a chunk moved, restarting the budget"
+        );
+    }
+
+    /// A chunk that moved after the clock was read is newer than the clock, and reads as
+    /// progress rather than as a budget gone by.
+    #[tokio::test(start_paused = true)]
+    async fn write_progress_is_not_stalled_by_a_chunk_newer_than_the_clock() {
+        let budget = Duration::from_millis(200);
+        let progress = WriteProgress::new(budget, None);
+
+        progress.mark(1);
+        let elapsed = progress.started.elapsed().as_millis() as u64;
+        progress.moved.store(elapsed + 1, Ordering::Relaxed);
+
+        assert!(
+            !progress.is_stalled(),
+            "the newest chunk stands after the clock"
         );
     }
 

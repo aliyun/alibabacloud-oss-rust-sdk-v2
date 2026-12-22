@@ -40,11 +40,6 @@ jobs:
           rustup component add rustfmt
           cargo fmt --all -- --check
 
-      - name: clippy
-        run: |
-          rustup component add clippy
-          cargo clippy --all-targets -- --deny warnings
-
       - name: Readme snippets
         run: python3 scripts/check_readme_code.py
 
@@ -94,6 +89,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
+
+      - name: clippy
+        run: |
+          rustup component add clippy
+          cargo clippy --all-targets -- --deny warnings
 
       - name: Unit tests
         run: cargo test --lib

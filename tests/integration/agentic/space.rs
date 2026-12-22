@@ -8,14 +8,14 @@
 
 use crate::agentic::{AGENTIC_SUFFIX, SPACE_SUFFIX};
 use crate::agentic_env_or_skip;
-use crate::common::service_error;
+use crate::common::{read_body, service_error};
 
+use alibabacloud_oss_v2::RequestBody;
 use alibabacloud_oss_v2::agentic::ListBucketSpacesRequest;
 use alibabacloud_oss_v2::models::{
     DeleteBucketRequest, DeleteObjectRequest, GetBucketAclRequest, GetBucketInfoRequest,
     GetObjectRequest, PutBucketAclRequest, PutBucketRequest, PutObjectRequest,
 };
-use alibabacloud_oss_v2::{BodyDataReader, RequestBody};
 
 #[tokio::test]
 #[serial_test::serial]
@@ -98,7 +98,7 @@ async fn test_bucket_space() {
         .expect("get_object on the space failed");
     assert_eq!(result.status(), 200);
     assert_eq!(
-        String::from_utf8_lossy(&result.get_all_data().await.expect("read body failed")),
+        String::from_utf8_lossy(&read_body(&mut result).await),
         "hello world"
     );
 
@@ -148,7 +148,7 @@ async fn test_bucket_space() {
         .await
         .expect("get_object through the helper name failed");
     assert_eq!(
-        String::from_utf8_lossy(&result.get_all_data().await.expect("read body failed")),
+        String::from_utf8_lossy(&read_body(&mut result).await),
         "hello helper"
     );
 

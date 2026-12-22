@@ -20,8 +20,11 @@ use alibabacloud_oss_v2::models::{
     DeleteMultipleObjectsRequest, DeleteObjectRequest, ListBucketsRequest,
     ListMultipartUploadsRequest, ListObjectVersionsRequest, ObjectIdentifier, PutBucketRequest,
 };
-use alibabacloud_oss_v2::models::{GetObjectRequest, PutObjectRequest, PutObjectResult};
-use alibabacloud_oss_v2::{BodyDataReader, RequestBody, ServiceError, SignatureVersion};
+use alibabacloud_oss_v2::models::{
+    GetObjectRequest, GetObjectResult, PutObjectRequest, PutObjectResult,
+};
+use alibabacloud_oss_v2::{RequestBody, ServiceError, SignatureVersion};
+use futures_util::TryStreamExt;
 
 pub type TestError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -409,7 +412,30 @@ pub async fn get_data(client: &Client, bucket: &str, key: &str) -> Vec<u8> {
         })
         .await
         .expect("get_object failed");
-    result.get_all_data().await.expect("read body failed")
+    read_body(&mut result).await
+}
+
+/// Polls a future once with a waker that runs nothing. `Pending` reports a future
+/// that waits, and dropping it then leaves whatever it was waiting on untouched.
+pub fn poll_once<F>(future: &mut F) -> std::task::Poll<F::Output>
+where
+    F: std::future::Future + Unpin,
+{
+    let waker = futures_util::task::noop_waker();
+    let mut cx = std::task::Context::from_waker(&waker);
+    std::pin::Pin::new(future).poll(&mut cx)
+}
+
+/// Reads a body chunk by chunk into one buffer.
+pub async fn read_body(result: &mut GetObjectResult) -> Vec<u8> {
+    let mut data = Vec::new();
+    while let Some(body) = result.body_mut() {
+        match body.try_next().await.expect("read body failed") {
+            Some(chunk) => data.extend_from_slice(&chunk),
+            None => break,
+        }
+    }
+    data
 }
 
 /// An address that never answers an HTTP request, so a callback to it fails.

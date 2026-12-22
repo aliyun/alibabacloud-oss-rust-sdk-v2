@@ -6,7 +6,7 @@ use std::time::Duration;
 use crate::utils::{is_valid_bucket_name, is_valid_method, is_valid_object_name};
 use crate::{ByteContent, ClientError, Headers};
 
-use super::{BodyDataReader, BodyStream, ResponseBody};
+use super::ResponseBody;
 
 #[derive(Default, Debug, Clone)]
 pub struct OperationMetadata {
@@ -82,24 +82,6 @@ impl std::fmt::Debug for OperationOutput {
             .field("body", &self.body)
             .field("op_metadata", &self.op_metadata)
             .finish()
-    }
-}
-
-impl BodyDataReader for OperationOutput {
-    /// A buffered body is read from memory, without a stream wrapper.
-    async fn get_all_data(&mut self) -> Result<Vec<u8>, Box<dyn std::error::Error + Send + Sync>> {
-        std::mem::take(&mut self.body)
-            .into_bytes()
-            .await
-            .map(|bytes| bytes.to_vec())
-    }
-
-    fn take_body(&mut self) -> Option<BodyStream> {
-        std::mem::take(&mut self.body).into_body_stream()
-    }
-
-    fn set_body(&mut self, body: Option<BodyStream>) {
-        self.body = body.map_or(ResponseBody::default(), ResponseBody::Stream);
     }
 }
 

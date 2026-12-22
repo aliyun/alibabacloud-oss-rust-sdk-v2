@@ -44,6 +44,7 @@ def manifest(name, sdk_path):
         f'name = "{name}"\nversion = "0.0.0"\nedition = "2021"\n\n'
         "[dependencies]\n"
         f'alibabacloud-oss-v2 = {{ path = "{sdk_path}" }}\n'
+        'futures-util = "0.3"\n'
         'tokio = { version = "1", features = ["macros", "rt-multi-thread"] }\n'
     )
 

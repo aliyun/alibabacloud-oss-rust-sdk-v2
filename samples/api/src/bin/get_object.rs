@@ -4,8 +4,8 @@
 
 use oss_samples_api::common;
 
-use alibabacloud_oss_v2::BodyDataReader;
 use alibabacloud_oss_v2::models::GetObjectRequest;
+use futures_util::TryStreamExt;
 
 #[tokio::main]
 async fn main() {
@@ -32,15 +32,19 @@ async fn main() {
                 result.content_type(),
                 result.etag()
             );
-            match result.get_all_data().await {
-                Ok(data) => {
-                    println!("content: {}", String::from_utf8_lossy(&data));
-                }
-                Err(e) => {
-                    common::print_error("GetObject read body", &e);
-                    std::process::exit(1);
+            // The body is a stream; every chunk is taken from the stream the result keeps.
+            let mut data: Vec<u8> = Vec::new();
+            while let Some(body) = result.body_mut() {
+                match body.try_next().await {
+                    Ok(Some(chunk)) => data.extend_from_slice(&chunk),
+                    Ok(None) => break,
+                    Err(e) => {
+                        common::print_error("GetObject read body", &e);
+                        std::process::exit(1);
+                    }
                 }
             }
+            println!("content: {}", String::from_utf8_lossy(&data));
         }
         Err(e) => {
             common::print_error("GetObject", &e);

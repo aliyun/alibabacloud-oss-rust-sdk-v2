@@ -17,10 +17,11 @@ use alibabacloud_oss_v2::models::{
 };
 use alibabacloud_oss_v2::utils::calc_crc64;
 use alibabacloud_oss_v2::{
-    BodyDataReader, ByteStream, OperationOptions, RequestBody, ServiceError, TransportError,
-    TransportErrorCode,
+    ByteStream, OperationOptions, RequestBody, ServiceError, TransportError, TransportErrorCode,
 };
 use bytes::Bytes;
+use futures_util::TryStreamExt;
+use std::task::Poll;
 
 #[tokio::test]
 #[serial_test::serial]
@@ -271,7 +272,7 @@ async fn test_get_object_range() {
         .expect("get_object range failed");
     assert_eq!(result.status(), 206);
     assert!(!result.content_range().is_empty());
-    assert_eq!(result.get_all_data().await.unwrap(), b"0123456789");
+    assert_eq!(read_body(&mut result).await, b"0123456789");
 
     // Out-of-bounds end: OSS ignores the invalid range and returns 200 full.
     let mut result = client
@@ -284,7 +285,7 @@ async fn test_get_object_range() {
         .await
         .expect("get_object invalid range failed");
     assert_eq!(result.status(), 200);
-    assert_eq!(result.get_all_data().await.unwrap(), content.as_bytes());
+    assert_eq!(read_body(&mut result).await, content.as_bytes());
 
     client
         .delete_object(&DeleteObjectRequest {
@@ -299,12 +300,12 @@ async fn test_get_object_range() {
 
 #[tokio::test]
 #[serial_test::serial]
-async fn test_get_object_try_next() {
+async fn test_get_object_reads_chunks() {
     let cfg = env_config_or_skip!();
     let client = default_client(&cfg);
     let bucket = unique_bucket_name(&cfg.bucket_prefix);
-    let key = unique_key("try-next");
-    let content = "chunked download via try_next";
+    let key = unique_key("chunked");
+    let content = "chunked download through the borrowed stream";
 
     create_bucket(&client, &bucket).await;
     put_text(&client, &bucket, &key, content).await;
@@ -319,10 +320,84 @@ async fn test_get_object_try_next() {
         .expect("get_object failed");
 
     let mut data = Vec::new();
-    while let Some(chunk) = result.try_next().await.expect("try_next failed") {
-        data.extend_from_slice(&chunk);
+    while let Some(body) = result.body_mut() {
+        match body.try_next().await.expect("read chunk failed") {
+            Some(chunk) => data.extend_from_slice(&chunk),
+            None => break,
+        }
     }
     assert_eq!(data, content.as_bytes());
+
+    client
+        .delete_object(&DeleteObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key),
+            ..Default::default()
+        })
+        .await
+        .expect("delete_object failed");
+    delete_bucket(&client, &bucket).await;
+}
+
+/// A read dropped while it waits on the body leaves the stream with the result,
+/// so the rest of the object still arrives on the next read.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_get_object_a_cancelled_read_keeps_the_body() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("cancelled-read");
+    let content: Vec<u8> = (0..512 * 1024).map(|i| b'a' + (i % 26) as u8).collect();
+
+    create_bucket(&client, &bucket).await;
+    client
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            body: Some(RequestBody::from_bytes(Bytes::from(content.clone()))),
+            ..Default::default()
+        })
+        .await
+        .expect("put_object failed");
+
+    let mut result = client
+        .get_object(&GetObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            ..Default::default()
+        })
+        .await
+        .expect("get_object failed");
+
+    // A poll that already holds a chunk is awaited to the end, and only a poll
+    // reporting that the read waits on the body is dropped.
+    let mut data = Vec::new();
+    let mut cancelled = false;
+    while !cancelled {
+        let Some(body) = result.body_mut() else { break };
+        let mut read = body.try_next();
+        match poll_once(&mut read) {
+            Poll::Ready(chunk) => match chunk.expect("read chunk failed") {
+                Some(chunk) => data.extend_from_slice(&chunk),
+                None => break,
+            },
+            Poll::Pending => cancelled = true,
+        }
+    }
+    assert!(cancelled, "no read ever waited on the body");
+    assert!(
+        result.body_mut().is_some(),
+        "the cancelled read took the body with it"
+    );
+
+    while let Some(body) = result.body_mut() {
+        match body.try_next().await.expect("read chunk failed") {
+            Some(chunk) => data.extend_from_slice(&chunk),
+            None => break,
+        }
+    }
+    assert_eq!(data, content, "the body left behind by the read is lost");
 
     client
         .delete_object(&DeleteObjectRequest {
@@ -373,9 +448,14 @@ async fn test_get_object_reads_a_small_body_inside_the_transport() {
             .expect("get_object failed");
         let mut data = Vec::new();
         let mut count = 0;
-        while let Some(chunk) = result.try_next().await.expect("try_next failed") {
-            count += 1;
-            data.extend_from_slice(&chunk);
+        while let Some(body) = result.body_mut() {
+            match body.try_next().await.expect("read chunk failed") {
+                Some(chunk) => {
+                    count += 1;
+                    data.extend_from_slice(&chunk);
+                }
+                None => break,
+            }
         }
         assert_eq!(data, *body);
         chunks.push(count);
@@ -479,8 +559,8 @@ async fn test_get_object_streamed_body_is_cut_at_the_operation_timeout() {
     let mut data = Vec::new();
     let mut paused = false;
     let mut failure = None;
-    loop {
-        match result.try_next().await {
+    while let Some(body) = result.body_mut() {
+        match body.try_next().await {
             Ok(Some(chunk)) => {
                 data.extend_from_slice(&chunk);
                 if !paused {

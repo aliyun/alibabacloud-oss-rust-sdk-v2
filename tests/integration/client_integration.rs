@@ -6,7 +6,6 @@
 use crate::common::*;
 use crate::env_config_or_skip;
 
-use alibabacloud_oss_v2::BodyDataReader;
 use alibabacloud_oss_v2::models::ListObjectsV2Request;
 use alibabacloud_oss_v2::models::{
     DeleteObjectRequest, GetObjectRequest, HeadObjectRequest, PutObjectRequest,
@@ -74,7 +73,7 @@ async fn test_object_lifecycle_normal() {
         .expect("get_object failed");
     assert_eq!(get_result.status(), 200);
     assert_eq!(get_result.content_type(), "text/plain");
-    let data = get_result.get_all_data().await.expect("read body failed");
+    let data = read_body(&mut get_result).await;
     assert_eq!(data, content.as_bytes());
 
     // ListObjectsV2: verify the object appears with the right key and size.
@@ -268,13 +267,7 @@ async fn test_signature_version_v1() {
         })
         .await
         .expect("get_object with a response override failed");
-    assert_eq!(
-        result
-            .get_all_data()
-            .await
-            .expect("read body of the override request"),
-        content.as_bytes()
-    );
+    assert_eq!(read_body(&mut result).await, content.as_bytes());
     assert!(
         result
             .headers()

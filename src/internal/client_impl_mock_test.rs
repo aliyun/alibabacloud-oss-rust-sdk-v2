@@ -11,10 +11,10 @@ use async_trait::async_trait;
 use base64::Engine;
 use bytes::Bytes;
 use chrono::{Duration as ChronoDuration, NaiveDateTime, Utc};
+use futures_util::StreamExt;
 use http::{HeaderMap, HeaderValue, Method, StatusCode};
 
 use super::ClientImpl;
-use crate::BodyDataReader;
 use crate::ByteStream;
 use crate::config::Config;
 use crate::credential::{
@@ -1797,6 +1797,19 @@ async fn pre_post_service_error_success_handlers_run_on_2xx() {
     assert_eq!(output.status, 200);
 }
 
+/// Reads a streamed body chunk by chunk, the way a caller of a streaming
+/// operation does.
+async fn read_streamed(body: ResponseBody) -> Vec<u8> {
+    let mut stream = body
+        .into_body_stream()
+        .expect("a body handed out as a stream");
+    let mut data = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        data.extend_from_slice(&chunk.expect("a chunk"));
+    }
+    data
+}
+
 /// A response whose body is a stream, optionally stating a length.
 fn streamed_response(body: &str, content_length: Option<&str>) -> ResponseMessage {
     type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -1847,14 +1860,14 @@ async fn invoke_asks_for_a_buffered_body_by_default() {
     mock.push(streamed_response("hello", Some("10")));
     let inner = mock_client(base_config(), mock.clone());
 
-    let mut output = inner
+    let output = inner
         .invoke_operation(list_objects_input(), OperationOptions::default())
         .await
         .unwrap();
 
     assert_eq!(mock.request_count(), 1);
     assert!(!mock.requests.lock().unwrap()[0].stream_response);
-    assert_eq!(output.get_all_data().await.unwrap(), b"hello");
+    assert_eq!(output.body.into_bytes().await.unwrap().to_vec(), b"hello");
 }
 
 /// An operation marked as streaming asks for a streamed body. The caller reads
@@ -1867,14 +1880,14 @@ async fn stream_response_operation_is_not_buffered() {
 
     let mut input = get_object_input();
     input.op_metadata.set(OPM_STREAM_RESPONSE, Arc::new(true));
-    let mut output = inner
+    let output = inner
         .invoke_operation(input, OperationOptions::default())
         .await
         .unwrap();
 
     assert_eq!(mock.request_count(), 1);
     assert!(mock.requests.lock().unwrap()[0].stream_response);
-    assert_eq!(output.get_all_data().await.unwrap(), b"hello");
+    assert_eq!(read_streamed(output.body).await, b"hello");
 }
 
 /// The buffered handler mounted on a streaming operation reads the body inside
@@ -1892,13 +1905,13 @@ async fn mounted_buffered_handler_retries_a_truncated_body() {
         "opm-response-handler",
         Arc::new(vec![buffered_response_handler()]),
     );
-    let mut output = inner
+    let output = inner
         .invoke_operation(input, OperationOptions::default())
         .await
         .unwrap();
 
     assert_eq!(mock.request_count(), 2);
-    assert_eq!(output.get_all_data().await.unwrap(), b"hello world");
+    assert_eq!(read_streamed(output.body).await, b"hello world");
 }
 
 // ---------------------------------------------------------------------------

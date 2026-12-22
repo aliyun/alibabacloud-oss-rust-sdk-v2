@@ -1,15 +1,15 @@
 //! Body streams and the read surface of a result model.
 //!
 //! [`ByteStream`] reads a request body, [`BodyStream`] reads a streamed response
-//! body, [`ResponseBody`] is the body as the transport returned it, and
-//! [`BodyDataReader`] is implemented by results that carry one.
+//! body, and [`ResponseBody`] is the body as the transport returned it.
+//! A result that carries a stream hands it out by reference, and a chunk is
+//! taken with [`futures_util::StreamExt::next`] or
+//! [`futures_util::TryStreamExt::try_next`].
 
 use bytes::Bytes;
 use futures_util::Stream;
 use futures_util::StreamExt;
-use log::error;
 use std::fmt;
-use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -229,66 +229,6 @@ impl ByteStream {
     }
 }
 
-/// Reads data from a result that carries a body stream.
-pub trait BodyDataReader {
-    /// Reads all remaining data from the body stream and returns the bytes.
-    fn get_all_data(&mut self) -> impl Future<Output = Result<Vec<u8>, BoxError>> + Send
-    where
-        Self: Send,
-    {
-        async move {
-            match self.take_body() {
-                Some(body) => match body.drain(0).await {
-                    Ok(bytes) => Ok(bytes.to_vec()),
-                    Err(e) => {
-                        error!("Error reading body chunk: {}", e);
-                        Err(e)
-                    }
-                },
-                // No body: return empty bytes.
-                None => Ok(Vec::new()),
-            }
-        }
-    }
-
-    /// Stops reading the body and releases the transport.
-    ///
-    /// Call it when leaving a read loop early: the unread remainder is
-    /// discarded and later reads return nothing.
-    fn close_body(&mut self) {
-        if let Some(mut body) = self.take_body() {
-            body.close();
-        }
-    }
-
-    /// Takes the body stream, if any.
-    fn take_body(&mut self) -> Option<BodyStream>;
-
-    /// Sets the body stream.
-    fn set_body(&mut self, body: Option<BodyStream>);
-
-    /// Reads the next chunk from the body stream, keeping the stream available
-    /// for subsequent calls. Returns `Ok(None)` at end of stream.
-    fn try_next(&mut self) -> impl Future<Output = Result<Option<Bytes>, BoxError>> + Send
-    where
-        Self: Send,
-    {
-        async move {
-            if let Some(mut body_stream) = self.take_body() {
-                let result = body_stream.next().await;
-                self.set_body(Some(body_stream));
-                match result {
-                    Some(Ok(bytes)) => Ok(Some(bytes)),
-                    Some(Err(e)) => Err(e),
-                    None => Ok(None),
-                }
-            } else {
-                Ok(None)
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -358,27 +298,43 @@ mod tests {
         assert_eq!(err.to_string(), "broken pipe");
     }
 
-    struct Owned(Option<BodyStream>);
+    /// Stands in for a result model, with the accessors `GetObjectResult` offers.
+    struct Reader {
+        body: Option<BodyStream>,
+    }
 
-    impl BodyDataReader for Owned {
-        fn take_body(&mut self) -> Option<BodyStream> {
-            self.0.take()
+    impl Reader {
+        fn body_mut(&mut self) -> Option<&mut BodyStream> {
+            self.body.as_mut()
         }
 
-        fn set_body(&mut self, body: Option<BodyStream>) {
-            self.0 = body;
+        fn take_body(&mut self) -> Option<BodyStream> {
+            self.body.take()
         }
     }
 
-    #[tokio::test]
-    async fn close_body_releases_the_result_stream() {
-        let mut result = Owned(Some(streamed(&["a", "b"])));
-        result.close_body();
-        assert!(result.get_all_data().await.unwrap().is_empty());
+    fn reader(chunks: &[&'static str]) -> Reader {
+        Reader {
+            body: Some(streamed(chunks)),
+        }
+    }
 
-        let mut result = Owned(None);
-        result.close_body();
-        assert_eq!(result.get_all_data().await.unwrap(), Vec::<u8>::new());
+    /// Chunks come from the stream the result holds by reference, and a drained
+    /// stream reads as nothing.
+    #[tokio::test]
+    async fn reads_go_through_the_borrowed_stream() {
+        let mut result = reader(&["a", "b"]);
+        let mut data = Vec::new();
+        while let Some(chunk) = result.body_mut().unwrap().next().await {
+            data.extend_from_slice(&chunk.unwrap());
+        }
+        assert_eq!(data, b"ab");
+        assert!(result.body_mut().is_some(), "the stream stays");
+        assert!(result.body_mut().unwrap().next().await.is_none());
+
+        let mut empty = Reader { body: None };
+        assert!(empty.body_mut().is_none());
+        assert!(empty.take_body().is_none());
     }
 
     /// A stream that reports being dropped, standing in for the transport
@@ -404,26 +360,101 @@ mod tests {
         (BodyStream::new(Notified(dropped.clone())), dropped.clone())
     }
 
-    /// Replacing the body with `None` drops the stream it held.
+    /// Taking the body moves the stream out; dropping what was taken releases
+    /// the transport behind it.
     #[test]
-    fn setting_the_body_to_none_drops_the_stream() {
+    fn taking_the_body_moves_the_stream_out() {
         let (body, dropped) = notified();
-        let mut result = Owned(Some(body));
+        let mut result = Reader { body: Some(body) };
         assert!(!dropped.load(Ordering::SeqCst));
 
-        result.set_body(None);
+        let taken = result.take_body().expect("a body");
+        assert!(result.body_mut().is_none());
+        assert!(!dropped.load(Ordering::SeqCst));
+        drop(taken);
         assert!(dropped.load(Ordering::SeqCst));
     }
 
-    /// `close_body` drops the stream and leaves the result without a body.
-    #[test]
-    fn close_body_drops_the_stream() {
-        let (body, dropped) = notified();
-        let mut result = Owned(Some(body));
+    /// Leaving a read loop early is done through the borrowed stream.
+    #[tokio::test]
+    async fn closing_the_result_stream_stops_the_reads() {
+        let mut result = reader(&["a", "b"]);
+        assert!(result.body_mut().unwrap().next().await.is_some());
 
-        result.close_body();
-        assert!(dropped.load(Ordering::SeqCst));
-        assert!(result.take_body().is_none());
+        result.body_mut().unwrap().close();
+        assert!(result.body_mut().unwrap().next().await.is_none());
+        assert!(
+            result.body_mut().is_some(),
+            "the stream stays with the result"
+        );
+    }
+
+    /// Releases the second chunk on a flag, standing in for a body that is slow
+    /// rather than finished.
+    struct Gate {
+        ready: bool,
+        waker: Option<std::task::Waker>,
+    }
+
+    struct Gated {
+        emitted: bool,
+        shared: Arc<std::sync::Mutex<Gate>>,
+    }
+
+    impl Stream for Gated {
+        type Item = Result<Bytes, BoxError>;
+
+        fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            if !self.emitted {
+                self.emitted = true;
+                return Poll::Ready(Some(Ok(Bytes::from_static(b"a"))));
+            }
+            let mut gate = self.shared.lock().unwrap_or_else(|err| err.into_inner());
+            if gate.ready {
+                return Poll::Ready(Some(Ok(Bytes::from_static(b"b"))));
+            }
+            gate.waker = Some(cx.waker().clone());
+            Poll::Pending
+        }
+    }
+
+    /// A read that holds the stream by reference cannot strand the body when it
+    /// is cancelled: the chunk released afterwards still arrives.
+    #[tokio::test]
+    async fn a_cancelled_read_keeps_the_stream() {
+        let gate = Arc::new(std::sync::Mutex::new(Gate {
+            ready: false,
+            waker: None,
+        }));
+        let mut result = Reader {
+            body: Some(BodyStream::new(Gated {
+                emitted: false,
+                shared: gate.clone(),
+            })),
+        };
+        assert_eq!(
+            result.body_mut().unwrap().next().await.unwrap().unwrap(),
+            Bytes::from_static(b"a")
+        );
+
+        // A caller-side deadline drops a read that is still waiting on the body.
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(10), async {
+            result.body_mut().unwrap().next().await
+        })
+        .await;
+
+        {
+            let mut held = gate.lock().unwrap_or_else(|err| err.into_inner());
+            held.ready = true;
+            if let Some(waker) = held.waker.take() {
+                waker.wake();
+            }
+        }
+        assert_eq!(
+            result.body_mut().unwrap().next().await.unwrap().unwrap(),
+            Bytes::from_static(b"b"),
+            "the chunk the body had left is still reachable"
+        );
     }
 
     /// `close` drops the wrapped producer and keeps the stream usable.

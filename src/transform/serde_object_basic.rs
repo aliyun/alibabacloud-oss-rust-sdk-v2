@@ -818,7 +818,6 @@ pub(crate) fn to_async_process_object(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::BodyDataReader;
     use crate::models::{Delete, JobParameters, ObjectIdentifier, RestoreRequest};
     use bytes::Bytes;
     use chrono::DateTime;
@@ -1166,6 +1165,19 @@ mod tests {
         );
     }
 
+    /// Reads a body through the stream the result keeps.
+    async fn read_all(result: &mut GetObjectResult) -> Vec<u8> {
+        let mut data = Vec::new();
+        while let Some(body) = result.body_mut() {
+            match body.next().await {
+                Some(Ok(chunk)) => data.extend_from_slice(&chunk),
+                Some(Err(err)) => panic!("the chunk failed: {err}"),
+                None => break,
+            }
+        }
+        data
+    }
+
     #[tokio::test]
     async fn to_get_object_reads_headers_and_body() {
         let mut output = output_with_headers([
@@ -1215,7 +1227,7 @@ mod tests {
         assert_eq!(result.tagging_count(), 2);
         assert!(result.delete_marker());
         assert_eq!(result.version_id(), "version-1");
-        assert_eq!(result.get_all_data().await.unwrap(), b"hello");
+        assert_eq!(read_all(&mut result).await, b"hello");
     }
 
     #[test]

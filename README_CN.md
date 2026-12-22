@@ -39,12 +39,20 @@ alibabacloud-oss-rust-sdk-v2 是 OSS 在 Rust 编程语言下的第二版 SDK（
 
 ### 在您的项目中使用
 
-SDK 尚未发布到 crates.io，请以 git 依赖方式引入：
+以 git 依赖方式引入：
 
 ```toml
 [dependencies]
 alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git" }
+futures-util = "0.3"      # 读取流式响应体
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
+
+cargo 默认从仓库的默认分支读取 crate。`rev`（提交号）或 `tag` 把依赖固定在仓库的某一个状态上，不随分支移动：
+
+```toml
+alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git", rev = "<commit>" }
+alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git", tag = "<tag>" }
 ```
 
 ### 通过源码构建
@@ -67,12 +75,13 @@ export OSS_ACCESS_KEY_SECRET="your_access_key_secret"
 
 ```rust
 use alibabacloud_oss_v2::{
-    BodyDataReader, RequestBody, SignatureVersion,
+    RequestBody, SignatureVersion,
     client::Client,
     config::Config,
     credential::EnvironmentVariableCredentialsProvider,
     models::{GetObjectRequest, PutObjectRequest},
 };
+use futures_util::TryStreamExt;
 use std::sync::Arc;
 
 #[tokio::main]
@@ -101,7 +110,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         ..Default::default()
     };
     let mut result = client.get_object(&request).await?;
-    let data = result.get_all_data().await?;
+    // 响应体是流；逐个数据块都从结果自持的流中读取。
+    let mut data: Vec<u8> = Vec::new();
+    while let Some(body) = result.body_mut() {
+        match body.try_next().await? {
+            Some(chunk) => data.extend_from_slice(&chunk),
+            None => break,
+        }
+    }
     println!("Content: {}", String::from_utf8_lossy(&data));
 
     Ok(())

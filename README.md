@@ -39,12 +39,21 @@ alibabacloud-oss-rust-sdk-v2 is the developer preview for the v2 of the OSS SDK 
 
 ### Use in your project
 
-The SDK is not published on crates.io yet; add it as a git dependency:
+Add the crate as a git dependency:
 
 ```toml
 [dependencies]
 alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git" }
+futures-util = "0.3"      # reading a streamed response body
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+```
+
+Cargo reads the crate from the default branch of the repository. A `rev` or a
+`tag` pins one of its states in place of a branch that moves:
+
+```toml
+alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git", rev = "<commit>" }
+alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git", tag = "<tag>" }
 ```
 
 ### Build from source
@@ -67,12 +76,13 @@ export OSS_ACCESS_KEY_SECRET="your_access_key_secret"
 
 ```rust
 use alibabacloud_oss_v2::{
-    BodyDataReader, RequestBody, SignatureVersion,
+    RequestBody, SignatureVersion,
     client::Client,
     config::Config,
     credential::EnvironmentVariableCredentialsProvider,
     models::{GetObjectRequest, PutObjectRequest},
 };
+use futures_util::TryStreamExt;
 use std::sync::Arc;
 
 #[tokio::main]
@@ -101,7 +111,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         ..Default::default()
     };
     let mut result = client.get_object(&request).await?;
-    let data = result.get_all_data().await?;
+    // The body is a stream; every chunk is taken from the stream the result keeps.
+    let mut data: Vec<u8> = Vec::new();
+    while let Some(body) = result.body_mut() {
+        match body.try_next().await? {
+            Some(chunk) => data.extend_from_slice(&chunk),
+            None => break,
+        }
+    }
     println!("Content: {}", String::from_utf8_lossy(&data));
 
     Ok(())

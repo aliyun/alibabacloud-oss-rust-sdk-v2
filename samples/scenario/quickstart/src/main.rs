@@ -13,6 +13,7 @@ use alibabacloud_oss_v2::{
     RequestBody,
     models::{GetBucketInfoRequest, GetObjectRequest, PutObjectRequest},
 };
+use futures_util::TryStreamExt;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -69,18 +70,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match client.get_object(&get_request).await {
         Ok(mut result) => {
             println!("   Download successful!");
-            // Use BodyDataReader trait to read stream data
-            use alibabacloud_oss_v2::BodyDataReader;
-
-            match result.get_all_data().await {
-                Ok(data) => {
-                    let content = String::from_utf8_lossy(&data);
-                    println!("   Content: {}", content);
-                    println!("   Size: {} bytes", data.len());
+            // The body is a stream; each chunk is taken from the stream the result keeps.
+            let mut data: Vec<u8> = Vec::new();
+            let mut whole = true;
+            while let Some(body) = result.body_mut() {
+                match body.try_next().await {
+                    Ok(Some(chunk)) => data.extend_from_slice(&chunk),
+                    Ok(None) => break,
+                    Err(e) => {
+                        println!("   Failed to read content: {}", e);
+                        whole = false;
+                        break;
+                    }
                 }
-                Err(e) => {
-                    println!("   Failed to read content: {}", e);
-                }
+            }
+            // The bytes are the whole object only after the read reached the end.
+            if whole {
+                println!("   Content: {}", String::from_utf8_lossy(&data));
+                println!("   Size: {} bytes", data.len());
             }
         }
         Err(e) => {

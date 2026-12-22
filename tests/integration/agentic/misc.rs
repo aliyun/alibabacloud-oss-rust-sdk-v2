@@ -10,13 +10,14 @@
 
 use crate::agentic::{AGENTIC_SUFFIX, is_second_level_domain_forbidden, rand_str};
 use crate::agentic_env_or_skip;
+use crate::common::read_body;
 
+use alibabacloud_oss_v2::RequestBody;
 use alibabacloud_oss_v2::agentic::{GetAgenticBucketRequest, ListBucketSpacesRequest};
 use alibabacloud_oss_v2::models::{
     DeleteBucketRequest, DeleteObjectRequest, GetBucketAclRequest, GetObjectRequest,
     PutBucketRequest, PutObjectRequest,
 };
-use alibabacloud_oss_v2::{BodyDataReader, RequestBody};
 
 const PATH_STYLE_SKIP: &str =
     "skipped: path-style addressing is not allowed on this endpoint (SecondLevelDomainForbidden)";
@@ -115,7 +116,7 @@ async fn test_path_style() {
         .expect("get_object path-style on the space failed");
     assert_eq!(result.status(), 200);
     assert_eq!(
-        String::from_utf8_lossy(&result.get_all_data().await.expect("read body failed")),
+        String::from_utf8_lossy(&read_body(&mut result).await),
         "hello path-style"
     );
 

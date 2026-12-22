@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use oss_samples_agentic_api::common;
 
-use alibabacloud_oss_v2::{BodyDataReader, OperationInput, OperationOptions};
+use alibabacloud_oss_v2::{OperationInput, OperationOptions};
 
 #[tokio::main]
 async fn main() {
@@ -40,13 +40,15 @@ async fn main() {
         .invoke_operation(&input, OperationOptions::default())
         .await
     {
-        Ok(mut output) => {
+        Ok(output) => {
             println!(
                 "status code: {}, requestId: {}",
                 output.status,
                 output.headers.get("x-oss-request-id").unwrap_or("")
             );
-            let body = output.get_all_data().await.unwrap_or_default();
+            // The whole body is asked for at once; reading chunk by chunk is done on
+            // the stream behind ResponseBody::into_body_stream().
+            let body = output.body.into_bytes().await.unwrap_or_default();
             println!("body: {}", String::from_utf8_lossy(&body));
         }
         Err(e) => {

@@ -3,7 +3,7 @@
 use super::RequestCommon;
 use crate::models::Owner;
 use crate::utils::option_time_rfc3339_serde;
-use crate::{BodyDataReader, BodyStream, ByteContent, Headers, ProgressCallback};
+use crate::{BodyStream, ByteContent, Headers, ProgressCallback};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -545,6 +545,45 @@ impl GetObjectResult {
     pub fn version_id(&self) -> &str {
         self.headers.get("x-oss-version-id").unwrap_or("")
     }
+
+    /// The body stream, kept by the result.
+    ///
+    /// A chunk is taken with [`futures_util::StreamExt::next`] or
+    /// [`futures_util::TryStreamExt::try_next`] on the borrowed stream. A read
+    /// that is cancelled leaves the stream here, and a later read continues from
+    /// the chunk it was waiting for. `None` means the body was already taken or
+    /// the response carried none, and a read loop over it ends with no bytes.
+    ///
+    /// ```
+    /// # use alibabacloud_oss_v2::models::GetObjectResult;
+    /// # use futures_util::TryStreamExt;
+    /// # type BoxedError = Box<dyn std::error::Error + Send + Sync>;
+    /// # #[allow(dead_code)]
+    /// async fn download(mut result: GetObjectResult) -> Result<(), BoxedError> {
+    ///     let mut data = Vec::new();
+    ///     while let Some(body) = result.body_mut() {
+    ///         match body.try_next().await? {
+    ///             Some(chunk) => data.extend_from_slice(&chunk),
+    ///             None => break,
+    ///         }
+    ///     }
+    ///     Ok(())
+    /// }
+    /// ```
+    #[inline]
+    pub fn body_mut(&mut self) -> Option<&mut BodyStream> {
+        self.body.as_mut()
+    }
+
+    /// Takes the body stream out of the result, for a read that ends here.
+    ///
+    /// Dropping the taken stream discards its unread remainder, and
+    /// [`BodyStream::close`] does the same while leaving the stream with the
+    /// result.
+    #[inline]
+    pub fn take_body(&mut self) -> Option<BodyStream> {
+        self.body.take()
+    }
 }
 
 impl std::fmt::Debug for GetObjectResult {
@@ -555,16 +594,6 @@ impl std::fmt::Debug for GetObjectResult {
             .field("status", &self.status)
             .field("headers", &self.headers)
             .finish()
-    }
-}
-
-impl BodyDataReader for GetObjectResult {
-    fn take_body(&mut self) -> Option<BodyStream> {
-        self.body.take()
-    }
-
-    fn set_body(&mut self, body: Option<BodyStream>) {
-        self.body = body;
     }
 }
 

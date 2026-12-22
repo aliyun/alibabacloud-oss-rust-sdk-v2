@@ -3,7 +3,6 @@
 use crate::common::*;
 use crate::env_config_or_skip;
 
-use alibabacloud_oss_v2::BodyDataReader;
 use alibabacloud_oss_v2::{OperationInput, OperationOptions, RequestBody};
 
 #[tokio::test]
@@ -36,7 +35,7 @@ async fn test_invoke_operation_put_get_delete() {
     assert!(output.headers.get("etag").is_some());
 
     // GetObject through raw OperationInput; read the returned stream.
-    let mut output = client
+    let output = client
         .invoke_operation(
             &OperationInput {
                 op_name: "GetObject".to_string(),
@@ -50,7 +49,7 @@ async fn test_invoke_operation_put_get_delete() {
         .await
         .expect("invoke GetObject failed");
     assert_eq!(output.status, 200);
-    let data = output.get_all_data().await.expect("read body failed");
+    let data = output.body.into_bytes().await.expect("read body failed");
     assert_eq!(data, content.as_bytes());
 
     // DeleteObject through raw OperationInput.

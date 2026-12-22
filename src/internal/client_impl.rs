@@ -1524,7 +1524,7 @@ mod tests {
 
         let user_agent = resolve_user_agent(&config);
 
-        assert!(user_agent.starts_with("alibabacloud-oss-sdk-rust-v2/"));
+        assert!(user_agent.starts_with("alibabacloud-rust-sdk-v2/"));
         assert!(user_agent.ends_with("/CustomAgent/1.0"));
     }
 

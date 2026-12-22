@@ -1,5 +1,9 @@
 use std::sync::OnceLock;
 
+/// The product token the `User-Agent` opens with, naming the language SDK the way
+/// the rest of the OSS SDK family does.
+pub(crate) const SDK_NAME: &str = "alibabacloud-rust-sdk-v2";
+
 /// The `User-Agent` value used when the client configuration does not set one.
 pub(crate) fn default_user_agent() -> &'static str {
     static USER_AGENT: OnceLock<String> = OnceLock::new();
@@ -11,7 +15,7 @@ pub(crate) fn default_user_agent() -> &'static str {
 fn build_default_user_agent() -> String {
     format!(
         "{}/{} ({}/-/{};-)",
-        env!("CARGO_PKG_NAME"),
+        SDK_NAME,
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,
@@ -25,7 +29,7 @@ mod tests {
     #[test]
     fn test_default_user_agent() {
         let expected = format!(
-            "alibabacloud-oss-sdk-rust-v2/1.0.0-dev ({}/-/{};-)",
+            "alibabacloud-rust-sdk-v2/1.0.0-dev ({}/-/{};-)",
             std::env::consts::OS,
             std::env::consts::ARCH
         );

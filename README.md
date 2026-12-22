@@ -157,6 +157,12 @@ cd samples/api
 cargo run --bin put_object -- --region cn-hangzhou --bucket my-bucket --key my-object
 ```
 
+## Migration Guide
+
+If you are upgrading from the preview crate `alibabacloud-oss-sdk-rust-v2` 0.1.x,
+see the [Migration Guide](MIGRATION.md) for the package rename, the install
+line, and the moved module paths.
+
 ## Testing
 
 ```bash

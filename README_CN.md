@@ -156,6 +156,11 @@ cd samples/api
 cargo run --bin put_object -- --region cn-hangzhou --bucket my-bucket --key my-object
 ```
 
+## 迁移指南
+
+如果您正在从预览版本的 crate `alibabacloud-oss-sdk-rust-v2` 0.1.x 升级，
+请参阅[迁移指南](MIGRATION_CN.md)，了解包改名、安装方式与模块路径的变化。
+
 ## 测试
 
 ```bash

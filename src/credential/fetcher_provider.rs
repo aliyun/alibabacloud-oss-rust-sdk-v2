@@ -61,7 +61,7 @@ where
     /// # use std::sync::Arc;
     /// # use chrono::Utc;
     /// #
-    /// # use alibabacloud_oss_sdk_rust_v2::credential::{
+    /// # use alibabacloud_oss_v2::credential::{
     /// #     Credentials, CredentialsFetcher, CredentialsFetcherFunc,
     /// # };
     /// #
@@ -146,7 +146,7 @@ impl CredentialsFetcherProvider {
     /// # use std::time::Duration;
     /// # use chrono::Utc;
     /// #
-    /// # use alibabacloud_oss_sdk_rust_v2::credential::{
+    /// # use alibabacloud_oss_v2::credential::{
     /// #     Credentials, CredentialsFetcher, CredentialsFetcherProvider, CredentialsProvider,
     /// # };
     /// # use tokio::sync::RwLock;
@@ -298,7 +298,7 @@ impl CredentialsProvider for CredentialsFetcherProvider {
     /// # use std::time::Duration;
     /// # use chrono::Utc;
     /// #
-    /// # use alibabacloud_oss_sdk_rust_v2::credential::{
+    /// # use alibabacloud_oss_v2::credential::{
     /// #     Credentials, CredentialsFetcher, CredentialsFetcherProvider, CredentialsProvider,
     /// # };
     /// # use tokio::sync::RwLock;

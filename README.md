@@ -43,7 +43,7 @@ The SDK is not published on crates.io yet; add it as a git dependency:
 
 ```toml
 [dependencies]
-alibabacloud-oss-sdk-rust-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git" }
+alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -66,7 +66,7 @@ export OSS_ACCESS_KEY_SECRET="your_access_key_secret"
 ```
 
 ```rust
-use alibabacloud_oss_sdk_rust_v2::{
+use alibabacloud_oss_v2::{
     client::{BodyDataReader, Client},
     config::Config,
     credential::EnvironmentVariableCredentialsProvider,
@@ -117,7 +117,7 @@ Service-side failures carry a `ServiceError` with the parsed OSS error details:
 match client.get_object(&request).await {
     Ok(_) => { /* use the result */ }
     Err(e) => {
-        if let Some(se) = e.downcast_ref::<alibabacloud_oss_sdk_rust_v2::ServiceError>() {
+        if let Some(se) = e.downcast_ref::<alibabacloud_oss_v2::ServiceError>() {
             eprintln!("Status: {}", se.status_code());
             eprintln!("Code: {}", se.error_code());
             eprintln!("Message: {}", se.error_message());

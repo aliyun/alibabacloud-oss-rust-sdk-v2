@@ -4,7 +4,7 @@
 
 use oss_samples_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::models::DescribeRegionsRequest;
+use alibabacloud_oss_v2::models::DescribeRegionsRequest;
 
 #[tokio::main]
 async fn main() {

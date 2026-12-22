@@ -4,12 +4,12 @@ use std::io::{Error as IoError, ErrorKind};
 use std::sync::Arc;
 use std::time::Duration;
 
-use alibabacloud_oss_sdk_rust_v2::client::Client;
-use alibabacloud_oss_sdk_rust_v2::config::Config;
-use alibabacloud_oss_sdk_rust_v2::credential::AnonymousCredentialsProvider;
-use alibabacloud_oss_sdk_rust_v2::models::ListObjectsRequest;
-use alibabacloud_oss_sdk_rust_v2::retry::{NopRetryer, Retryer, Standard};
-use alibabacloud_oss_sdk_rust_v2::{TransportError, TransportErrorCode};
+use alibabacloud_oss_v2::client::Client;
+use alibabacloud_oss_v2::config::Config;
+use alibabacloud_oss_v2::credential::AnonymousCredentialsProvider;
+use alibabacloud_oss_v2::models::ListObjectsRequest;
+use alibabacloud_oss_v2::retry::{NopRetryer, Retryer, Standard};
+use alibabacloud_oss_v2::{TransportError, TransportErrorCode};
 
 #[test]
 fn test_nop_retryer_max_attempts() {

@@ -143,10 +143,10 @@ impl Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::models::ListObjectsV2Request;
-    /// # use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::ListObjectsV2Request;
+    /// # use alibabacloud_oss_v2::paginator::Paginator;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -177,10 +177,10 @@ impl Client {
     /// ends the stream, so the error is reported rather than swallowed:
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::models::ListObjectsV2Request;
-    /// # use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::ListObjectsV2Request;
+    /// # use alibabacloud_oss_v2::paginator::Paginator;
     /// # use futures_util::StreamExt;
     /// #
     /// # tokio_test::block_on(async {
@@ -227,11 +227,11 @@ impl Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::models::ListObjectsV2Request;
-    /// # use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::ListObjectsV2Request;
+    /// # use alibabacloud_oss_v2::paginator::Paginator;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();

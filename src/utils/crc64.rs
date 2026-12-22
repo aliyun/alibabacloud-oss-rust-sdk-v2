@@ -44,7 +44,7 @@ static TABLE: [u64; 256] = make_table();
 /// # Examples
 ///
 /// ```
-/// use alibabacloud_oss_sdk_rust_v2::utils::calc_crc64;
+/// use alibabacloud_oss_v2::utils::calc_crc64;
 ///
 /// assert_eq!(calc_crc64(0, b"123456789"), 0x995dc9bbdf1939fa);
 /// ```
@@ -61,7 +61,7 @@ pub fn calc_crc64(init: u64, data: &[u8]) -> u64 {
 /// # Examples
 ///
 /// ```
-/// use alibabacloud_oss_sdk_rust_v2::utils::Crc64;
+/// use alibabacloud_oss_v2::utils::Crc64;
 ///
 /// let mut crc = Crc64::new();
 /// crc.update(b"12345");
@@ -140,7 +140,7 @@ fn gf2_matrix_square(mat: &[u64; GF2_DIM]) -> [u64; GF2_DIM] {
 /// # Examples
 ///
 /// ```
-/// use alibabacloud_oss_sdk_rust_v2::utils::{calc_crc64, combine_crc64};
+/// use alibabacloud_oss_v2::utils::{calc_crc64, combine_crc64};
 ///
 /// let a: &[u8] = b"123456789";
 /// let b: &[u8] = b"This is a test of the emergency broadcast system.";

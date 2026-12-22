@@ -11,12 +11,12 @@
 use crate::agentic::{AGENTIC_SUFFIX, is_second_level_domain_forbidden, rand_str};
 use crate::agentic_env_or_skip;
 
-use alibabacloud_oss_sdk_rust_v2::agentic::{GetAgenticBucketRequest, ListBucketSpacesRequest};
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::agentic::{GetAgenticBucketRequest, ListBucketSpacesRequest};
+use alibabacloud_oss_v2::models::{
     DeleteBucketRequest, DeleteObjectRequest, GetBucketAclRequest, GetObjectRequest,
     PutBucketRequest, PutObjectRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::{BodyDataReader, RequestBody};
+use alibabacloud_oss_v2::{BodyDataReader, RequestBody};
 
 const PATH_STYLE_SKIP: &str =
     "skipped: path-style addressing is not allowed on this endpoint (SecondLevelDomainForbidden)";

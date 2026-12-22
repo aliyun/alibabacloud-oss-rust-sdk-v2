@@ -25,9 +25,9 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::{OperationInput, OperationOptions};
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::{OperationInput, OperationOptions};
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();

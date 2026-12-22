@@ -5,8 +5,8 @@
 
 use oss_samples_agentic_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::agentic::ListBucketSpacesRequest;
-use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
+use alibabacloud_oss_v2::agentic::ListBucketSpacesRequest;
+use alibabacloud_oss_v2::paginator::Paginator;
 
 #[tokio::main]
 async fn main() {

@@ -12,16 +12,16 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use base64::engine::general_purpose;
 
-use alibabacloud_oss_sdk_rust_v2::client::{Client, PresignResult};
-use alibabacloud_oss_sdk_rust_v2::config::Config;
-use alibabacloud_oss_sdk_rust_v2::credential::{CredentialsProvider, StaticCredentialsProvider};
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::client::{Client, PresignResult};
+use alibabacloud_oss_v2::config::Config;
+use alibabacloud_oss_v2::credential::{CredentialsProvider, StaticCredentialsProvider};
+use alibabacloud_oss_v2::models::{
     AbortMultipartUploadRequest, CreateBucketConfiguration, Delete, DeleteBucketRequest,
     DeleteMultipleObjectsRequest, DeleteObjectRequest, ListBucketsRequest,
     ListMultipartUploadsRequest, ListObjectVersionsRequest, ObjectIdentifier, PutBucketRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::models::{GetObjectRequest, PutObjectRequest, PutObjectResult};
-use alibabacloud_oss_sdk_rust_v2::{BodyDataReader, RequestBody, ServiceError, SignatureVersion};
+use alibabacloud_oss_v2::models::{GetObjectRequest, PutObjectRequest, PutObjectResult};
+use alibabacloud_oss_v2::{BodyDataReader, RequestBody, ServiceError, SignatureVersion};
 
 pub type TestError = Box<dyn std::error::Error + Send + Sync>;
 

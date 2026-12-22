@@ -43,7 +43,7 @@ SDK 尚未发布到 crates.io，请以 git 依赖方式引入：
 
 ```toml
 [dependencies]
-alibabacloud-oss-sdk-rust-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git" }
+alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git" }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -66,7 +66,7 @@ export OSS_ACCESS_KEY_SECRET="your_access_key_secret"
 ```
 
 ```rust
-use alibabacloud_oss_sdk_rust_v2::{
+use alibabacloud_oss_v2::{
     client::{BodyDataReader, Client},
     config::Config,
     credential::EnvironmentVariableCredentialsProvider,
@@ -117,7 +117,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 match client.get_object(&request).await {
     Ok(_) => { /* 使用结果 */ }
     Err(e) => {
-        if let Some(se) = e.downcast_ref::<alibabacloud_oss_sdk_rust_v2::ServiceError>() {
+        if let Some(se) = e.downcast_ref::<alibabacloud_oss_v2::ServiceError>() {
             eprintln!("Status: {}", se.status_code());
             eprintln!("Code: {}", se.error_code());
             eprintln!("Message: {}", se.error_message());

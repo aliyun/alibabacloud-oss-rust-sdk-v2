@@ -5,7 +5,7 @@
 
 use oss_samples_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::models::PutBucketPolicyRequest;
+use alibabacloud_oss_v2::models::PutBucketPolicyRequest;
 
 #[tokio::main]
 async fn main() {

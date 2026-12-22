@@ -14,7 +14,7 @@
 
 use oss_samples_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::{
+use alibabacloud_oss_v2::{
     RequestBody,
     client::Client,
     models::{GetObjectRequest, PutObjectRequest},
@@ -75,9 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             println!("   Captured error: {}", e);
 
             // Service errors carry the parsed OSS error code and message.
-            if let Some(service_error) =
-                e.downcast_ref::<alibabacloud_oss_sdk_rust_v2::ServiceError>()
-            {
+            if let Some(service_error) = e.downcast_ref::<alibabacloud_oss_v2::ServiceError>() {
                 println!("   HTTP status: {}", service_error.status_code());
                 println!("   Error code: {}", service_error.error_code());
                 println!("   Error message: {}", service_error.error_message());

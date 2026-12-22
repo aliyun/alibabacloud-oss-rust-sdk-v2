@@ -1,6 +1,6 @@
 // Integration tests for credential providers
 
-use alibabacloud_oss_sdk_rust_v2::credential::{
+use alibabacloud_oss_v2::credential::{
     AnonymousCredentialsProvider, Credentials, CredentialsProvider, StaticCredentialsProvider,
 };
 use chrono::{DateTime, Utc};

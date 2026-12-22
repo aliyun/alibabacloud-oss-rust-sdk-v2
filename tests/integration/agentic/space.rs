@@ -10,12 +10,12 @@ use crate::agentic::{AGENTIC_SUFFIX, SPACE_SUFFIX};
 use crate::agentic_env_or_skip;
 use crate::common::service_error;
 
-use alibabacloud_oss_sdk_rust_v2::agentic::ListBucketSpacesRequest;
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::agentic::ListBucketSpacesRequest;
+use alibabacloud_oss_v2::models::{
     DeleteBucketRequest, DeleteObjectRequest, GetBucketAclRequest, GetBucketInfoRequest,
     GetObjectRequest, PutBucketAclRequest, PutBucketRequest, PutObjectRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::{BodyDataReader, RequestBody};
+use alibabacloud_oss_v2::{BodyDataReader, RequestBody};
 
 #[tokio::test]
 #[serial_test::serial]

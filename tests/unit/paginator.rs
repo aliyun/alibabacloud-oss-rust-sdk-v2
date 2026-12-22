@@ -3,18 +3,18 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use alibabacloud_oss_sdk_rust_v2::client::Client;
-use alibabacloud_oss_sdk_rust_v2::config::Config;
-use alibabacloud_oss_sdk_rust_v2::credential::StaticCredentialsProvider;
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::client::Client;
+use alibabacloud_oss_v2::config::Config;
+use alibabacloud_oss_v2::credential::StaticCredentialsProvider;
+use alibabacloud_oss_v2::models::{
     ListBucketsRequest, ListMultipartUploadsRequest, ListObjectVersionsRequest,
     ListObjectsV2Request, ListPartsRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
-use alibabacloud_oss_sdk_rust_v2::transport::{
+use alibabacloud_oss_v2::paginator::Paginator;
+use alibabacloud_oss_v2::transport::{
     HttpTransport, RequestMessage, RequestOptions, ResponseBody, ResponseMessage,
 };
-use alibabacloud_oss_sdk_rust_v2::{ClientError, OperationOptions};
+use alibabacloud_oss_v2::{ClientError, OperationOptions};
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::{StreamExt, TryStreamExt};

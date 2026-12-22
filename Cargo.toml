@@ -1,5 +1,5 @@
 [package]
-name = "alibabacloud-oss-sdk-rust-v2"
+name = "alibabacloud-oss-v2"
 description = "Rust SDK of Alibaba Cloud OSS Service V2"
 version = "1.0.0-dev"
 edition = "2024"

@@ -15,10 +15,10 @@
 //!   `next_page` returns is a page and the one error channel is yours:
 //!
 //!   ```no_run
-//!   # use alibabacloud_oss_sdk_rust_v2::client::Client;
-//!   # use alibabacloud_oss_sdk_rust_v2::config::Config;
-//!   # use alibabacloud_oss_sdk_rust_v2::models::ListObjectsV2Request;
-//!   # use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
+//!   # use alibabacloud_oss_v2::client::Client;
+//!   # use alibabacloud_oss_v2::config::Config;
+//!   # use alibabacloud_oss_v2::models::ListObjectsV2Request;
+//!   # use alibabacloud_oss_v2::paginator::Paginator;
 //!   #
 //!   # tokio_test::block_on(async {
 //!   let client = Client::new(&Config::default()).unwrap();

@@ -79,9 +79,9 @@ impl AgenticBucketClient {
     /// ```no_run
     /// # use std::collections::HashMap;
     /// # use std::sync::Arc;
-    /// # use alibabacloud_oss_sdk_rust_v2::agentic::AgenticBucketClient;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::{OperationInput, OperationOptions};
+    /// # use alibabacloud_oss_v2::agentic::AgenticBucketClient;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::{OperationInput, OperationOptions};
     /// #
     /// # tokio_test::block_on(async {
     /// let config = Config::new()

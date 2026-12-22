@@ -1,6 +1,6 @@
 // Integration tests for API model types
 
-use alibabacloud_oss_sdk_rust_v2::{Headers, OperationInput, OperationOutput, RequestBody};
+use alibabacloud_oss_v2::{Headers, OperationInput, OperationOutput, RequestBody};
 
 #[test]
 fn test_operation_input_default() {
@@ -119,10 +119,7 @@ fn test_request_body_one_shot_stream() {
     assert!(!RequestBody::from_bytes(bytes::Bytes::from_static(b"data")).is_one_shot());
 
     let stream = futures_util::stream::iter(vec![Ok(bytes::Bytes::from("data"))]);
-    let content = RequestBody::from_stream(
-        alibabacloud_oss_sdk_rust_v2::ByteStream::new(stream),
-        Some(4),
-    );
+    let content = RequestBody::from_stream(alibabacloud_oss_v2::ByteStream::new(stream), Some(4));
     assert!(content.is_one_shot());
     assert_eq!(content.content_length(), Some(4));
 }

@@ -144,7 +144,7 @@ mod tests_full_jitter_backoff {
 /// ```
 /// # use std::time::Duration;
 /// #
-/// # use alibabacloud_oss_sdk_rust_v2::retry::EqualJitterBackoff;
+/// # use alibabacloud_oss_v2::retry::EqualJitterBackoff;
 /// #
 /// let base_delay = Duration::from_secs(1);
 /// let max_backoff = Duration::from_secs(10);

@@ -67,7 +67,7 @@ impl BodyStream {
     /// finished stream does nothing.
     ///
     /// ```
-    /// use alibabacloud_oss_sdk_rust_v2::BodyStream;
+    /// use alibabacloud_oss_v2::BodyStream;
     /// use bytes::Bytes;
     /// use futures_util::StreamExt;
     ///

@@ -33,8 +33,8 @@ impl super::AgenticBucketClient {
     /// # Example
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::agentic::{AgenticBucketClient, ListBucketSpacesRequest};
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_v2::agentic::{AgenticBucketClient, ListBucketSpacesRequest};
+    /// # use alibabacloud_oss_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let config = Config::new()
@@ -88,9 +88,9 @@ impl super::AgenticBucketClient {
     /// # Example
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::agentic::{AgenticBucketClient, ListBucketSpacesRequest};
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::agentic::{AgenticBucketClient, ListBucketSpacesRequest};
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {

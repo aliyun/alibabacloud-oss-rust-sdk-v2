@@ -297,7 +297,7 @@ pub const OPM_STREAM_REQUEST: &str = "opm-stream-request";
 /// `OperationInput.body` or a request model's `body` field.
 ///
 /// ```
-/// # use alibabacloud_oss_sdk_rust_v2::RequestBody;
+/// # use alibabacloud_oss_v2::RequestBody;
 /// let body = RequestBody::from_string("<xml>...</xml>");
 /// assert_eq!(body.content_length(), Some(14));
 /// ```

@@ -9,14 +9,14 @@ use std::time::{Duration, Instant};
 use crate::common::*;
 use crate::env_config_or_skip;
 
-use alibabacloud_oss_sdk_rust_v2::client::Client;
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::client::Client;
+use alibabacloud_oss_v2::models::{
     CleanRestoredObjectRequest, Delete, DeleteMultipleObjectsRequest, DeleteObjectRequest,
     GetObjectRequest, HeadObjectRequest, JobParameters, ObjectIdentifier, PutObjectRequest,
     RestoreObjectRequest, RestoreRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::utils::calc_crc64;
-use alibabacloud_oss_sdk_rust_v2::{
+use alibabacloud_oss_v2::utils::calc_crc64;
+use alibabacloud_oss_v2::{
     BodyDataReader, ByteStream, OperationOptions, RequestBody, ServiceError, TransportError,
     TransportErrorCode,
 };

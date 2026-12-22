@@ -17,7 +17,7 @@ impl StaticCredentialsProvider {
     /// # Example
     ///
     /// ```
-    /// # use alibabacloud_oss_sdk_rust_v2::credential::StaticCredentialsProvider;
+    /// # use alibabacloud_oss_v2::credential::StaticCredentialsProvider;
     /// #
     /// let id = "test_id";
     /// let secret = "test_secret";

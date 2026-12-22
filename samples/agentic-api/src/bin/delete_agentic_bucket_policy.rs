@@ -5,7 +5,7 @@
 
 use oss_samples_agentic_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::agentic::DeleteAgenticBucketPolicyRequest;
+use alibabacloud_oss_v2::agentic::DeleteAgenticBucketPolicyRequest;
 
 #[tokio::main]
 async fn main() {

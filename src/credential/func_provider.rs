@@ -26,7 +26,7 @@ where
     /// # use std::error::Error;
     /// # use std::sync::Arc;
     /// #
-    /// # use alibabacloud_oss_sdk_rust_v2::credential::{
+    /// # use alibabacloud_oss_v2::credential::{
     /// #     Credentials, CredentialsProvider, CredentialsProviderFunc,
     /// # };
     /// #

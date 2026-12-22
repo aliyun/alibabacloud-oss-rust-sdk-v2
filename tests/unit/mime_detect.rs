@@ -2,14 +2,14 @@
 
 use std::sync::{Arc, Mutex};
 
-use alibabacloud_oss_sdk_rust_v2::RequestBody;
-use alibabacloud_oss_sdk_rust_v2::client::{Client, PresignOptions};
-use alibabacloud_oss_sdk_rust_v2::config::Config;
-use alibabacloud_oss_sdk_rust_v2::credential::StaticCredentialsProvider;
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::RequestBody;
+use alibabacloud_oss_v2::client::{Client, PresignOptions};
+use alibabacloud_oss_v2::config::Config;
+use alibabacloud_oss_v2::credential::StaticCredentialsProvider;
+use alibabacloud_oss_v2::models::{
     AppendObjectRequest, InitiateMultipartUploadRequest, PutObjectRequest, SealAppendObjectRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::transport::{
+use alibabacloud_oss_v2::transport::{
     HttpTransport, RequestMessage, RequestOptions, ResponseBody, ResponseMessage,
 };
 use async_trait::async_trait;

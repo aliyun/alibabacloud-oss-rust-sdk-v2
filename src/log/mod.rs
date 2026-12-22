@@ -50,7 +50,7 @@ impl From<&str> for LogLevel {
     /// # Examples
     ///
     /// ```
-    /// # use alibabacloud_oss_sdk_rust_v2::log::LogLevel;
+    /// # use alibabacloud_oss_v2::log::LogLevel;
     /// #
     /// let level: LogLevel = "error".into();
     /// assert_eq!(level, LogLevel::Error);

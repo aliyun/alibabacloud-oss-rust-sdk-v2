@@ -7,7 +7,7 @@ use crate::agentic::reap_disabled;
 use crate::agentic_env_or_skip;
 use crate::common::service_error;
 
-use alibabacloud_oss_sdk_rust_v2::agentic::{
+use alibabacloud_oss_v2::agentic::{
     AgenticBucketStatus, DeleteAgenticBucketRequest, PutAgenticBucketStatusRequest,
 };
 

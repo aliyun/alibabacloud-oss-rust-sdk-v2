@@ -31,7 +31,7 @@ where
 /// The progress callback carried by a request.
 ///
 /// ```
-/// # use alibabacloud_oss_sdk_rust_v2::{ProgressCallback, ProgressListener};
+/// # use alibabacloud_oss_v2::{ProgressCallback, ProgressListener};
 /// # use std::sync::Arc;
 /// # use std::sync::atomic::{AtomicU64, Ordering};
 /// let last = Arc::new(AtomicU64::new(0));

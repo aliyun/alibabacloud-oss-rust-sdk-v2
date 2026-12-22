@@ -8,10 +8,10 @@
 
 use std::sync::Arc;
 
-use alibabacloud_oss_sdk_rust_v2::ServiceError;
-use alibabacloud_oss_sdk_rust_v2::client::Client;
-use alibabacloud_oss_sdk_rust_v2::config::Config;
-use alibabacloud_oss_sdk_rust_v2::credential::EnvironmentVariableCredentialsProvider;
+use alibabacloud_oss_v2::ServiceError;
+use alibabacloud_oss_v2::client::Client;
+use alibabacloud_oss_v2::config::Config;
+use alibabacloud_oss_v2::credential::EnvironmentVariableCredentialsProvider;
 
 pub type SampleError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -50,7 +50,7 @@ pub fn extra_arg(name: &str) -> Option<String> {
 }
 
 /// Returns the x-oss-request-id recorded in a result's headers.
-pub fn request_id(headers: &alibabacloud_oss_sdk_rust_v2::Headers) -> &str {
+pub fn request_id(headers: &alibabacloud_oss_v2::Headers) -> &str {
     headers.get("x-oss-request-id").unwrap_or("")
 }
 

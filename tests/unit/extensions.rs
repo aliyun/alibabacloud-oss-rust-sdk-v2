@@ -7,13 +7,13 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use alibabacloud_oss_sdk_rust_v2::client::Client;
-use alibabacloud_oss_sdk_rust_v2::config::Config;
-use alibabacloud_oss_sdk_rust_v2::credential::StaticCredentialsProvider;
-use alibabacloud_oss_sdk_rust_v2::transport::{
+use alibabacloud_oss_v2::client::Client;
+use alibabacloud_oss_v2::config::Config;
+use alibabacloud_oss_v2::credential::StaticCredentialsProvider;
+use alibabacloud_oss_v2::transport::{
     HttpTransport, RequestMessage, RequestOptions, ResponseBody, ResponseMessage,
 };
-use alibabacloud_oss_sdk_rust_v2::{OperationOptions, ServiceError};
+use alibabacloud_oss_v2::{OperationOptions, ServiceError};
 use async_trait::async_trait;
 use bytes::Bytes;
 use http::StatusCode;
@@ -87,13 +87,11 @@ fn client_retrying_with(transport: Arc<Scripted>, attempts: u32) -> Client {
         .with_region("cn-hangzhou")
         .with_credentials_provider(Arc::new(StaticCredentialsProvider::new("ak", "sk", &[])))
         .with_retryer(Arc::new(
-            alibabacloud_oss_sdk_rust_v2::retry::Standard::default()
+            alibabacloud_oss_v2::retry::Standard::default()
                 .with_max_attempts(attempts)
                 // Retrying costs a delay, and these tests count requests rather than wait.
                 .with_backoff(Box::new(
-                    alibabacloud_oss_sdk_rust_v2::retry::FixedDelayBackoff::new(
-                        std::time::Duration::ZERO,
-                    ),
+                    alibabacloud_oss_v2::retry::FixedDelayBackoff::new(std::time::Duration::ZERO),
                 )),
         ))
         .with_http_transport(transport);

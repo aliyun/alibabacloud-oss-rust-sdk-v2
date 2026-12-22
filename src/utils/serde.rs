@@ -9,7 +9,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 /// and intermediate proxies may return.
 ///
 /// ```
-/// # use alibabacloud_oss_sdk_rust_v2::utils::parse_http_date;
+/// # use alibabacloud_oss_v2::utils::parse_http_date;
 /// let time = parse_http_date("Fri, 13 Nov 2015 14:47:53 GMT").unwrap();
 /// assert_eq!(time.to_rfc3339(), "2015-11-13T14:47:53+00:00");
 /// assert!(parse_http_date("not a date").is_none());
@@ -35,7 +35,7 @@ pub fn parse_http_date(value: &str) -> Option<DateTime<Utc>> {
 /// sent on the wire; this helper only removes the formatting chore.
 ///
 /// ```
-/// # use alibabacloud_oss_sdk_rust_v2::utils::{format_http_date, parse_http_date};
+/// # use alibabacloud_oss_v2::utils::{format_http_date, parse_http_date};
 /// let time = parse_http_date("Fri, 13 Nov 2015 14:47:53 GMT").unwrap();
 /// assert_eq!(format_http_date(&time), "Fri, 13 Nov 2015 14:47:53 GMT");
 /// ```

@@ -35,10 +35,10 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::RequestBody;
+    /// # use alibabacloud_oss_v2::models::PutObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::RequestBody;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -86,11 +86,11 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::RequestBody;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::PutObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::RequestBody;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {
@@ -156,9 +156,9 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::{GetObjectRequest, GetObjectResult};
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::{GetObjectRequest, GetObjectResult};
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -206,10 +206,10 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::{GetObjectRequest, GetObjectResult};
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::{GetObjectRequest, GetObjectResult};
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {
@@ -273,9 +273,9 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::{HeadObjectRequest, HeadObjectResult};
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::{HeadObjectRequest, HeadObjectResult};
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -324,10 +324,10 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::{HeadObjectRequest, HeadObjectResult};
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::{HeadObjectRequest, HeadObjectResult};
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {
@@ -387,9 +387,9 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::DeleteObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::DeleteObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -435,10 +435,10 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::DeleteObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::DeleteObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {
@@ -494,9 +494,9 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::CopyObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::CopyObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -544,10 +544,10 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::CopyObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::CopyObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {
@@ -606,9 +606,9 @@ impl super::Client {
     /// # Example
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::{Delete, DeleteMultipleObjectsRequest, ObjectIdentifier};
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::{Delete, DeleteMultipleObjectsRequest, ObjectIdentifier};
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -668,10 +668,10 @@ impl super::Client {
     /// # Example
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::{Delete, DeleteMultipleObjectsRequest, ObjectIdentifier};
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::{Delete, DeleteMultipleObjectsRequest, ObjectIdentifier};
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {
@@ -743,9 +743,9 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::GetObjectMetaRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::GetObjectMetaRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -792,10 +792,10 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::GetObjectMetaRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::GetObjectMetaRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {
@@ -855,10 +855,10 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::AppendObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::RequestBody;
+    /// # use alibabacloud_oss_v2::models::AppendObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::RequestBody;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -928,11 +928,11 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::AppendObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::RequestBody;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::AppendObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::RequestBody;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {
@@ -1009,9 +1009,9 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::SealAppendObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::SealAppendObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -1058,10 +1058,10 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::SealAppendObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::SealAppendObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {
@@ -1118,9 +1118,9 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::{RestoreObjectRequest, RestoreRequest, JobParameters};
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::{RestoreObjectRequest, RestoreRequest, JobParameters};
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -1172,10 +1172,10 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::RestoreObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::RestoreObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {
@@ -1229,9 +1229,9 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::CleanRestoredObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::CleanRestoredObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -1277,10 +1277,10 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::CleanRestoredObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::CleanRestoredObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {
@@ -1334,9 +1334,9 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::ProcessObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::ProcessObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -1383,10 +1383,10 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::ProcessObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::ProcessObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {
@@ -1442,9 +1442,9 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::AsyncProcessObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::AsyncProcessObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();
@@ -1492,10 +1492,10 @@ impl super::Client {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::models::AsyncProcessObjectRequest;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::Client;
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::models::AsyncProcessObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// # use std::time::Duration;
     /// #
     /// # tokio_test::block_on(async {

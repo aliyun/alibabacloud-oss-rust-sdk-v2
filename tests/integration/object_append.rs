@@ -3,14 +3,14 @@
 use crate::common::*;
 use crate::env_config_or_skip;
 
-use alibabacloud_oss_sdk_rust_v2::RequestBody;
-use alibabacloud_oss_sdk_rust_v2::SignatureVersion;
-use alibabacloud_oss_sdk_rust_v2::client::Client;
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::RequestBody;
+use alibabacloud_oss_v2::SignatureVersion;
+use alibabacloud_oss_v2::client::Client;
+use alibabacloud_oss_v2::models::{
     AppendObjectRequest, AppendObjectResult, DeleteObjectRequest, HeadObjectRequest,
     SealAppendObjectRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::utils::calc_crc64;
+use alibabacloud_oss_v2::utils::calc_crc64;
 
 /// Appends `content` at `position`, continuing the CRC64 check from `init_crc`.
 async fn append_text(

@@ -5,8 +5,8 @@
 use crate::common::*;
 use crate::env_config_or_skip;
 
-use alibabacloud_oss_sdk_rust_v2::ServiceError;
-use alibabacloud_oss_sdk_rust_v2::models::{CopyObjectRequest, DeleteObjectRequest};
+use alibabacloud_oss_v2::ServiceError;
+use alibabacloud_oss_v2::models::{CopyObjectRequest, DeleteObjectRequest};
 
 #[tokio::test]
 #[serial_test::serial]
@@ -66,11 +66,11 @@ async fn test_copy_object_metadata_directive_replace() {
 
     create_bucket(&client, &bucket).await;
 
-    let mut request: alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest =
-        alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest {
+    let mut request: alibabacloud_oss_v2::models::PutObjectRequest =
+        alibabacloud_oss_v2::models::PutObjectRequest {
             bucket: Some(bucket.clone()),
             key: Some(source.clone()),
-            body: Some(alibabacloud_oss_sdk_rust_v2::RequestBody::from_string(
+            body: Some(alibabacloud_oss_v2::RequestBody::from_string(
                 "meta copy".to_string(),
             )),
             content_type: Some("text/plain".to_string()),
@@ -97,7 +97,7 @@ async fn test_copy_object_metadata_directive_replace() {
     assert_eq!(result.status(), 200);
 
     let head = client
-        .head_object(&alibabacloud_oss_sdk_rust_v2::models::HeadObjectRequest {
+        .head_object(&alibabacloud_oss_v2::models::HeadObjectRequest {
             bucket: Some(bucket.clone()),
             key: Some(dest.clone()),
             ..Default::default()

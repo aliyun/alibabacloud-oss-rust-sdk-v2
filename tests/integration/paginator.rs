@@ -5,14 +5,14 @@
 use crate::common::*;
 use crate::env_config_or_skip;
 
-use alibabacloud_oss_sdk_rust_v2::RequestBody;
-use alibabacloud_oss_sdk_rust_v2::client::Client;
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::RequestBody;
+use alibabacloud_oss_v2::client::Client;
+use alibabacloud_oss_v2::models::{
     InitiateMultipartUploadRequest, ListBucketsRequest, ListMultipartUploadsRequest,
     ListObjectVersionsRequest, ListObjectsRequest, ListObjectsV2Request, ListPartsRequest,
     UploadPartRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
+use alibabacloud_oss_v2::paginator::Paginator;
 use bytes::Bytes;
 use futures_util::TryStreamExt;
 

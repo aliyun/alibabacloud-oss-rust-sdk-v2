@@ -4,8 +4,8 @@
 
 use oss_samples_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::BodyDataReader;
-use alibabacloud_oss_sdk_rust_v2::models::GetObjectRequest;
+use alibabacloud_oss_v2::BodyDataReader;
+use alibabacloud_oss_v2::models::GetObjectRequest;
 
 #[tokio::main]
 async fn main() {

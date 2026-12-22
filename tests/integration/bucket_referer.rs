@@ -6,9 +6,9 @@ use std::time::Duration;
 use crate::common::*;
 use crate::env_config_or_skip;
 
-use alibabacloud_oss_sdk_rust_v2::SignatureVersion;
-use alibabacloud_oss_sdk_rust_v2::client::Client;
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::SignatureVersion;
+use alibabacloud_oss_v2::client::Client;
+use alibabacloud_oss_v2::models::{
     GetBucketRefererRequest, GetBucketRefererResult, PutBucketRefererRequest, RefererBlacklist,
     RefererConfiguration, RefererList,
 };

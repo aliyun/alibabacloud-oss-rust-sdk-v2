@@ -26,19 +26,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use alibabacloud_oss_sdk_rust_v2::agentic::{
+use alibabacloud_oss_v2::agentic::{
     AgenticBucketClient, AgenticBucketStatus, BucketSpaceHelper, CreateAgenticBucketConfiguration,
     CreateAgenticBucketRequest, DeleteAgenticBucketRequest, GetAgenticBucketRequest,
     ListAgenticBucketsRequest, ListBucketSpacesRequest, PutAgenticBucketStatusRequest,
     new_bucket_space_client,
 };
-use alibabacloud_oss_sdk_rust_v2::client::Client;
-use alibabacloud_oss_sdk_rust_v2::config::Config;
-use alibabacloud_oss_sdk_rust_v2::credential::StaticCredentialsProvider;
-use alibabacloud_oss_sdk_rust_v2::models::{
-    DeleteBucketRequest, DeleteObjectRequest, ListObjectsV2Request,
-};
-use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
+use alibabacloud_oss_v2::client::Client;
+use alibabacloud_oss_v2::config::Config;
+use alibabacloud_oss_v2::credential::StaticCredentialsProvider;
+use alibabacloud_oss_v2::models::{DeleteBucketRequest, DeleteObjectRequest, ListObjectsV2Request};
+use alibabacloud_oss_v2::paginator::Paginator;
 use tokio::sync::OnceCell;
 
 /// The tail an agentic bucket name resolves with, and the one a bucket space of it uses.
@@ -391,7 +389,7 @@ pub async fn reap_bucket_spaces(env: &AgenticEnv, bucket: &str) {
 /// Whether `err` is the service saying that path-style addressing is not allowed on this
 /// endpoint.
 pub fn is_second_level_domain_forbidden(err: &(dyn std::error::Error + 'static)) -> bool {
-    use alibabacloud_oss_sdk_rust_v2::ServiceError;
+    use alibabacloud_oss_v2::ServiceError;
 
     err.downcast_ref::<ServiceError>()
         .is_some_and(|e| e.error_code() == "SecondLevelDomainForbidden")

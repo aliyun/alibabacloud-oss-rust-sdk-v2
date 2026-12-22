@@ -64,7 +64,7 @@ impl PresignOptions {
     /// ```
     /// use std::time::Duration;
     ///
-    /// use alibabacloud_oss_sdk_rust_v2::client::PresignOptions;
+    /// use alibabacloud_oss_v2::client::PresignOptions;
     ///
     /// let options = PresignOptions::default().with_expires_in(Duration::from_secs(3600));
     /// assert!(options.expiration.is_some());
@@ -189,9 +189,9 @@ impl super::Client {
     ///
     /// ```no_run
     /// # use std::time::Duration;
-    /// # use alibabacloud_oss_sdk_rust_v2::client::{Client, PresignOptions};
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::models::GetObjectRequest;
+    /// # use alibabacloud_oss_v2::client::{Client, PresignOptions};
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::GetObjectRequest;
     /// #
     /// # tokio_test::block_on(async {
     /// let client = Client::new(&Config::default()).unwrap();

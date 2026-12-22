@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, RwLock};
 
-use alibabacloud_oss_sdk_rust_v2::log::{
+use alibabacloud_oss_v2::log::{
     LogLevel, LogOutput, Logger, StandardLogPrinter, StandardLogger, StringWriter,
 };
 

@@ -4,10 +4,8 @@
 use crate::common::*;
 use crate::env_config_or_skip;
 
-use alibabacloud_oss_sdk_rust_v2::models::ListBucketsRequest;
-use alibabacloud_oss_sdk_rust_v2::models::{
-    DeleteBucketRequest, GetBucketInfoRequest, PutBucketRequest,
-};
+use alibabacloud_oss_v2::models::ListBucketsRequest;
+use alibabacloud_oss_v2::models::{DeleteBucketRequest, GetBucketInfoRequest, PutBucketRequest};
 
 #[tokio::test]
 #[serial_test::serial]

@@ -1,6 +1,6 @@
 // Integration tests for error types
 
-use alibabacloud_oss_sdk_rust_v2::{
+use alibabacloud_oss_v2::{
     CanceledError, ClientError, DeserializationError, Headers, OperationError, SerializationError,
     ServiceError, new_err_param_invalid, new_err_param_null, new_err_param_required,
     new_err_param_type_not_support,

@@ -5,19 +5,15 @@
 use crate::common::*;
 use crate::env_config_or_skip;
 
-use alibabacloud_oss_sdk_rust_v2::RequestBody;
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::RequestBody;
+use alibabacloud_oss_v2::models::{
     AbortMultipartUploadRequest, CompleteMultipartUpload, CompleteMultipartUploadRequest,
     DeleteObjectRequest, InitiateMultipartUploadRequest, ListMultipartUploadsRequest,
     ListPartsRequest, Part, UploadPartCopyRequest, UploadPartRequest,
 };
 use bytes::Bytes;
 
-async fn initiate(
-    client: &alibabacloud_oss_sdk_rust_v2::client::Client,
-    bucket: &str,
-    key: &str,
-) -> String {
+async fn initiate(client: &alibabacloud_oss_v2::client::Client, bucket: &str, key: &str) -> String {
     let result = client
         .initiate_multipart_upload(&InitiateMultipartUploadRequest {
             bucket: Some(bucket.to_string()),
@@ -34,7 +30,7 @@ async fn initiate(
 }
 
 async fn upload_part(
-    client: &alibabacloud_oss_sdk_rust_v2::client::Client,
+    client: &alibabacloud_oss_v2::client::Client,
     bucket: &str,
     key: &str,
     upload_id: &str,
@@ -149,7 +145,7 @@ async fn test_upload_part_copy() {
 
     let content = vec![b'c'; 100 * 1024];
     let source_put = client
-        .put_object(&alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest {
+        .put_object(&alibabacloud_oss_v2::models::PutObjectRequest {
             bucket: Some(bucket.clone()),
             key: Some(source.clone()),
             body: Some(RequestBody::from_bytes(Bytes::from(content.clone()))),
@@ -228,7 +224,7 @@ async fn test_upload_part_copy_special_char_source() {
 
     let content = vec![b'c'; 100 * 1024];
     client
-        .put_object(&alibabacloud_oss_sdk_rust_v2::models::PutObjectRequest {
+        .put_object(&alibabacloud_oss_v2::models::PutObjectRequest {
             bucket: Some(bucket.clone()),
             key: Some(source.to_string()),
             body: Some(RequestBody::from_bytes(Bytes::from(content.clone()))),

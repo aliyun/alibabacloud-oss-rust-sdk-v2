@@ -30,7 +30,7 @@ struct HeaderEntry {
 /// # Examples
 ///
 /// ```
-/// use alibabacloud_oss_sdk_rust_v2::Headers;
+/// use alibabacloud_oss_v2::Headers;
 ///
 /// let mut headers = Headers::new();
 /// headers.insert("Content-Type", "text/plain");
@@ -117,7 +117,7 @@ impl Headers {
     /// `None` when the header is absent or malformed.
     ///
     /// ```
-    /// # use alibabacloud_oss_sdk_rust_v2::Headers;
+    /// # use alibabacloud_oss_v2::Headers;
     /// let mut headers = Headers::new();
     /// headers.insert("Last-Modified", "Fri, 13 Nov 2015 14:47:53 GMT");
     /// let time = headers.as_http_date("last-modified").unwrap();

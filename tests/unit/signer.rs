@@ -1,10 +1,10 @@
 // Integration tests for signing functionality
 
-use alibabacloud_oss_sdk_rust_v2::credential::{
+use alibabacloud_oss_v2::credential::{
     Credentials, CredentialsProvider, StaticCredentialsProvider,
 };
-use alibabacloud_oss_sdk_rust_v2::signer::{Signer, SignerV4, SigningContext};
-use alibabacloud_oss_sdk_rust_v2::transport::RequestMessage;
+use alibabacloud_oss_v2::signer::{Signer, SignerV4, SigningContext};
+use alibabacloud_oss_v2::transport::RequestMessage;
 use chrono::DateTime;
 use http::Method;
 

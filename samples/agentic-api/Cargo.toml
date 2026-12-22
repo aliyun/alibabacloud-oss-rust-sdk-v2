@@ -7,6 +7,6 @@ rust-version = "1.87"
 publish = false
 
 [dependencies]
-alibabacloud-oss-sdk-rust-v2 = { path = "../.." }
+alibabacloud-oss-v2 = { path = "../.." }
 http = "1.1.0"
 tokio = { version = "1.38.0", features = ["rt-multi-thread", "macros"] }

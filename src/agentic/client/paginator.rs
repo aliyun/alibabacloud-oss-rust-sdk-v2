@@ -84,9 +84,9 @@ impl AgenticBucketClient {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::agentic::{AgenticBucketClient, ListAgenticBucketsRequest};
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
+    /// # use alibabacloud_oss_v2::agentic::{AgenticBucketClient, ListAgenticBucketsRequest};
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::paginator::Paginator;
     /// #
     /// # tokio_test::block_on(async {
     /// let config = Config::new()
@@ -118,9 +118,9 @@ impl AgenticBucketClient {
     /// The same listing of the bucket spaces of one agentic bucket, taken as a stream:
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::agentic::{AgenticBucketClient, ListBucketSpacesRequest};
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
+    /// # use alibabacloud_oss_v2::agentic::{AgenticBucketClient, ListBucketSpacesRequest};
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::paginator::Paginator;
     /// # use futures_util::StreamExt;
     /// #
     /// # tokio_test::block_on(async {
@@ -166,10 +166,10 @@ impl AgenticBucketClient {
     /// # Examples
     ///
     /// ```no_run
-    /// # use alibabacloud_oss_sdk_rust_v2::agentic::{AgenticBucketClient, ListBucketSpacesRequest};
-    /// # use alibabacloud_oss_sdk_rust_v2::config::Config;
-    /// # use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
-    /// # use alibabacloud_oss_sdk_rust_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::agentic::{AgenticBucketClient, ListBucketSpacesRequest};
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::paginator::Paginator;
+    /// # use alibabacloud_oss_v2::OperationOptions;
     /// #
     /// # tokio_test::block_on(async {
     /// let config = Config::new()

@@ -5,7 +5,7 @@
 
 use oss_samples_agentic_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::models::GetBucketAclRequest;
+use alibabacloud_oss_v2::models::GetBucketAclRequest;
 
 #[tokio::main]
 async fn main() {

@@ -9,7 +9,7 @@
 use crate::agentic_env_or_skip;
 use crate::common::service_error;
 
-use alibabacloud_oss_sdk_rust_v2::agentic::{
+use alibabacloud_oss_v2::agentic::{
     DeleteAgenticBucketEncryptionRequest, DeleteAgenticBucketPolicyRequest,
     DeleteAgenticBucketPublicAccessBlockRequest, DeleteAgenticBucketStorageQuotaRequest,
     GetAgenticBucketAclRequest, GetAgenticBucketEncryptionRequest, GetAgenticBucketPolicyRequest,
@@ -19,7 +19,7 @@ use alibabacloud_oss_sdk_rust_v2::agentic::{
     PutAgenticBucketPublicAccessBlockRequest, PutAgenticBucketStorageQuotaRequest,
     PutAgenticBucketVersioningRequest, QuotaConfiguration,
 };
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::models::{
     ApplyServerSideEncryptionByDefault, PublicAccessBlockConfiguration, ServerSideEncryptionRule,
     VersioningConfiguration,
 };

@@ -4,7 +4,7 @@
 
 use oss_samples_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::models::GetObjectMetaRequest;
+use alibabacloud_oss_v2::models::GetObjectMetaRequest;
 
 #[tokio::main]
 async fn main() {

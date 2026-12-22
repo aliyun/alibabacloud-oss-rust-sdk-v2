@@ -7,7 +7,7 @@ rust-version = "1.87"
 publish = false
 
 [dependencies]
-alibabacloud-oss-sdk-rust-v2 = { path = "../.." }
+alibabacloud-oss-v2 = { path = "../.." }
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 bytes = "1.6.0"
 http = "1.1.0"

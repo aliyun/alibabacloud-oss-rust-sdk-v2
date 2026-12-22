@@ -3,13 +3,9 @@
 use crate::common::*;
 use crate::env_config_or_skip;
 
-use alibabacloud_oss_sdk_rust_v2::models::{GetBucketAclRequest, PutBucketAclRequest};
+use alibabacloud_oss_v2::models::{GetBucketAclRequest, PutBucketAclRequest};
 
-async fn assert_acl(
-    client: &alibabacloud_oss_sdk_rust_v2::client::Client,
-    bucket: &str,
-    acl: &str,
-) {
+async fn assert_acl(client: &alibabacloud_oss_v2::client::Client, bucket: &str, acl: &str) {
     let result = client
         .get_bucket_acl(&GetBucketAclRequest {
             bucket: Some(bucket.to_string()),

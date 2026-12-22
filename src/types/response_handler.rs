@@ -76,7 +76,7 @@ pub fn buffered_response_handler() -> ResponseHandler {
 /// inspects headers or an already-buffered body does not have to box a future.
 ///
 /// ```
-/// # use alibabacloud_oss_sdk_rust_v2::sync_response_handler;
+/// # use alibabacloud_oss_v2::sync_response_handler;
 /// let handler = sync_response_handler(|response| {
 ///     if response.is_success() {
 ///         Ok(())

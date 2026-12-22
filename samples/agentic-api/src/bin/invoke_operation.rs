@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use oss_samples_agentic_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::{BodyDataReader, OperationInput, OperationOptions};
+use alibabacloud_oss_v2::{BodyDataReader, OperationInput, OperationOptions};
 
 #[tokio::main]
 async fn main() {

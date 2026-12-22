@@ -8,12 +8,12 @@ use crate::agentic::disable_and_reap;
 use crate::agentic_env_or_skip;
 use crate::common::service_error;
 
-use alibabacloud_oss_sdk_rust_v2::ClientError;
-use alibabacloud_oss_sdk_rust_v2::agentic::{
+use alibabacloud_oss_v2::ClientError;
+use alibabacloud_oss_v2::agentic::{
     AgenticBucketStatus, CreateAgenticBucketConfiguration, GetAgenticBucketRequest,
     ListAgenticBucketsRequest, ListBucketSpacesRequest, PutAgenticBucketStatusRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
+use alibabacloud_oss_v2::paginator::Paginator;
 
 /// A bucket created with a configuration reads back as the physical name the client
 /// expanded, and the listing that carries it names the same bucket.
@@ -249,7 +249,7 @@ async fn test_list_bucket_spaces() {
 #[serial_test::serial]
 async fn test_an_unusable_account_id_is_reported_before_sending() {
     let env = agentic_env_or_skip!();
-    let client = alibabacloud_oss_sdk_rust_v2::agentic::AgenticBucketClient::new(
+    let client = alibabacloud_oss_v2::agentic::AgenticBucketClient::new(
         &env.config.clone().with_account_id("bad-account"),
     )
     .expect("the client is built even from a configuration that cannot name a bucket");

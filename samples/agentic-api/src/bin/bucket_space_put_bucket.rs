@@ -9,7 +9,7 @@
 
 use oss_samples_agentic_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::models::PutBucketRequest;
+use alibabacloud_oss_v2::models::PutBucketRequest;
 
 #[tokio::main]
 async fn main() {

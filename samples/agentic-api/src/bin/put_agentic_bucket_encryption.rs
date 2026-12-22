@@ -9,10 +9,8 @@
 
 use oss_samples_agentic_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::agentic::PutAgenticBucketEncryptionRequest;
-use alibabacloud_oss_sdk_rust_v2::models::{
-    ApplyServerSideEncryptionByDefault, ServerSideEncryptionRule,
-};
+use alibabacloud_oss_v2::agentic::PutAgenticBucketEncryptionRequest;
+use alibabacloud_oss_v2::models::{ApplyServerSideEncryptionByDefault, ServerSideEncryptionRule};
 
 #[tokio::main]
 async fn main() {

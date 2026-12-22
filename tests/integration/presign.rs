@@ -10,11 +10,11 @@ use std::time::Duration;
 
 use chrono::Utc;
 
-use alibabacloud_oss_sdk_rust_v2::SignatureVersion;
-use alibabacloud_oss_sdk_rust_v2::client::{Client, PresignOptions};
-use alibabacloud_oss_sdk_rust_v2::config::Config;
-use alibabacloud_oss_sdk_rust_v2::credential::AnonymousCredentialsProvider;
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::SignatureVersion;
+use alibabacloud_oss_v2::client::{Client, PresignOptions};
+use alibabacloud_oss_v2::config::Config;
+use alibabacloud_oss_v2::credential::AnonymousCredentialsProvider;
+use alibabacloud_oss_v2::models::{
     AbortMultipartUploadRequest, CompleteMultipartUpload, CompleteMultipartUploadRequest,
     GetObjectRequest, HeadObjectRequest, InitiateMultipartUploadRequest, Part, PutObjectRequest,
     UploadPartRequest,

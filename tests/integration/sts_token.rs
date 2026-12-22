@@ -19,10 +19,10 @@ use hmac::{Hmac, KeyInit, Mac};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use sha1::Sha1;
 
-use alibabacloud_oss_sdk_rust_v2::SignatureVersion;
-use alibabacloud_oss_sdk_rust_v2::client::{Client, PresignOptions};
-use alibabacloud_oss_sdk_rust_v2::credential::{Credentials, StaticCredentialsProvider};
-use alibabacloud_oss_sdk_rust_v2::models::{
+use alibabacloud_oss_v2::SignatureVersion;
+use alibabacloud_oss_v2::client::{Client, PresignOptions};
+use alibabacloud_oss_v2::credential::{Credentials, StaticCredentialsProvider};
+use alibabacloud_oss_v2::models::{
     GetObjectRequest, HeadObjectRequest, ListObjectsV2Request, PutObjectRequest,
 };
 

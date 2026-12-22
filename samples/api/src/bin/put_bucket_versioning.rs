@@ -5,7 +5,7 @@
 
 use oss_samples_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::models::{PutBucketVersioningRequest, VersioningConfiguration};
+use alibabacloud_oss_v2::models::{PutBucketVersioningRequest, VersioningConfiguration};
 
 #[tokio::main]
 async fn main() {

@@ -5,9 +5,7 @@
 
 use oss_samples_api::common;
 
-use alibabacloud_oss_sdk_rust_v2::models::{
-    PutBucketRefererRequest, RefererConfiguration, RefererList,
-};
+use alibabacloud_oss_v2::models::{PutBucketRefererRequest, RefererConfiguration, RefererList};
 
 #[tokio::main]
 async fn main() {

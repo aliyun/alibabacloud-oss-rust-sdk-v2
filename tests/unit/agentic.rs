@@ -8,24 +8,22 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use alibabacloud_oss_sdk_rust_v2::agentic::{
+use alibabacloud_oss_v2::agentic::{
     AgenticBucketClient, AgenticBucketStatus, CreateAgenticBucketConfiguration,
     CreateAgenticBucketRequest, DeleteAgenticBucketRequest, GetAgenticBucketRequest,
     ListAgenticBucketsRequest, ListBucketSpacesRequest, PutAgenticBucketAclRequest,
     PutAgenticBucketEncryptionRequest, PutAgenticBucketPolicyRequest,
     PutAgenticBucketStatusRequest,
 };
-use alibabacloud_oss_sdk_rust_v2::config::Config;
-use alibabacloud_oss_sdk_rust_v2::credential::AnonymousCredentialsProvider;
-use alibabacloud_oss_sdk_rust_v2::log::LogLevel;
-use alibabacloud_oss_sdk_rust_v2::models::{
-    ApplyServerSideEncryptionByDefault, ServerSideEncryptionRule,
-};
-use alibabacloud_oss_sdk_rust_v2::paginator::Paginator;
-use alibabacloud_oss_sdk_rust_v2::transport::{
+use alibabacloud_oss_v2::config::Config;
+use alibabacloud_oss_v2::credential::AnonymousCredentialsProvider;
+use alibabacloud_oss_v2::log::LogLevel;
+use alibabacloud_oss_v2::models::{ApplyServerSideEncryptionByDefault, ServerSideEncryptionRule};
+use alibabacloud_oss_v2::paginator::Paginator;
+use alibabacloud_oss_v2::transport::{
     HttpTransport, RequestMessage, RequestOptions, ResponseBody, ResponseMessage,
 };
-use alibabacloud_oss_sdk_rust_v2::{ClientError, OperationOptions, ServiceError};
+use alibabacloud_oss_v2::{ClientError, OperationOptions, ServiceError};
 use async_trait::async_trait;
 use bytes::Bytes;
 use futures_util::{StreamExt, TryStreamExt};

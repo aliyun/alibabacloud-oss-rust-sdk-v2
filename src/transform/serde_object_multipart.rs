@@ -497,6 +497,7 @@ pub(crate) fn to_list_multipart_uploads(
         is_truncated: xml.is_truncated,
         delimiter: xml.delimiter,
         prefix: xml.prefix,
+        common_prefixes: xml.common_prefixes,
         uploads: xml.uploads,
         ..Default::default()
     };
@@ -519,6 +520,13 @@ pub(crate) fn to_list_multipart_uploads(
             .map(|upload| &mut upload.key)
             .collect();
         decode_url_fields(&mut keys);
+
+        let mut prefixes: Vec<&mut Option<String>> = result
+            .common_prefixes
+            .iter_mut()
+            .map(|group| &mut group.prefix)
+            .collect();
+        decode_url_fields(&mut prefixes);
     }
 
     Ok(result)
@@ -1271,7 +1279,7 @@ mod tests {
     #[test]
     fn to_list_multipart_uploads_parses_xml_and_decodes_keys() {
         let output = output_with_body(
-            "<ListMultipartUploadsResult><Bucket>bucket</Bucket><Prefix>p%2F</Prefix><Delimiter>%2F</Delimiter><KeyMarker>k%2F</KeyMarker><NextKeyMarker>n%2F</NextKeyMarker><UploadIdMarker>umarker</UploadIdMarker><NextUploadIdMarker>numarker</NextUploadIdMarker><MaxUploads>100</MaxUploads><IsTruncated>false</IsTruncated><EncodingType>url</EncodingType><Upload><Key>a%2Fb</Key><UploadId>upload-1</UploadId></Upload></ListMultipartUploadsResult>",
+            "<ListMultipartUploadsResult><Bucket>bucket</Bucket><Prefix>p%2F</Prefix><Delimiter>%2F</Delimiter><KeyMarker>k%2F</KeyMarker><NextKeyMarker>n%2F</NextKeyMarker><UploadIdMarker>umarker</UploadIdMarker><NextUploadIdMarker>numarker</NextUploadIdMarker><MaxUploads>100</MaxUploads><IsTruncated>false</IsTruncated><EncodingType>url</EncodingType><CommonPrefixes><Prefix>a%2F</Prefix></CommonPrefixes><Upload><Key>a%2Fb</Key><UploadId>upload-1</UploadId></Upload></ListMultipartUploadsResult>",
         );
 
         let result = to_list_multipart_uploads(output).unwrap();
@@ -1288,6 +1296,22 @@ mod tests {
         assert_eq!(result.uploads.len(), 1);
         assert_eq!(result.uploads[0].key.as_deref(), Some("a/b"));
         assert_eq!(result.uploads[0].upload_id.as_deref(), Some("upload-1"));
+        assert_eq!(result.common_prefixes().len(), 1);
+        assert_eq!(result.common_prefixes()[0].prefix.as_deref(), Some("a/"));
+    }
+
+    /// A page that holds nothing but groups still states its content.
+    #[test]
+    fn to_list_multipart_uploads_reads_a_page_of_common_prefixes() {
+        let output = output_with_body(
+            "<ListMultipartUploadsResult><Bucket>bucket</Bucket><Prefix>p/</Prefix><Delimiter>/</Delimiter><IsTruncated>false</IsTruncated><CommonPrefixes><Prefix>p/a/</Prefix></CommonPrefixes><CommonPrefixes><Prefix>p/b/</Prefix></CommonPrefixes></ListMultipartUploadsResult>",
+        );
+
+        let result = to_list_multipart_uploads(output).unwrap();
+        assert!(result.uploads().is_empty());
+        assert_eq!(result.common_prefixes().len(), 2);
+        assert_eq!(result.common_prefixes()[0].prefix.as_deref(), Some("p/a/"));
+        assert_eq!(result.common_prefixes()[1].prefix.as_deref(), Some("p/b/"));
     }
 
     /// The next-page cursor is written `NextUploadIdMarker`, and a follow-up
@@ -1306,13 +1330,18 @@ mod tests {
     #[test]
     fn to_list_multipart_uploads_without_encoding_type_keeps_the_wire_form() {
         let output = output_with_body(
-            "<ListMultipartUploadsResult><Bucket>bucket</Bucket><Prefix>p%2F</Prefix><Upload><Key>a%2Fb</Key></Upload></ListMultipartUploadsResult>",
+            "<ListMultipartUploadsResult><Bucket>bucket</Bucket><Prefix>p%2F</Prefix><CommonPrefixes><Prefix>a%2F</Prefix></CommonPrefixes><Upload><Key>a%2Fb</Key></Upload></ListMultipartUploadsResult>",
         );
 
         let result = to_list_multipart_uploads(output).unwrap();
         assert_eq!(result.encoding_type(), "");
         assert_eq!(result.prefix(), "p%2F");
         assert_eq!(result.uploads[0].key.as_deref(), Some("a%2Fb"));
+        assert_eq!(
+            result.common_prefixes()[0].prefix.as_deref(),
+            Some("a%2F"),
+            "an unescaped page is handed over as it arrived"
+        );
     }
 
     // Lazy getters must return defaults when no XML body / headers were set.

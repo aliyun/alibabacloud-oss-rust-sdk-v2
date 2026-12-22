@@ -1,6 +1,7 @@
 //! Multipart upload operations.
 
 use super::RequestCommon;
+use crate::models::CommonPrefix;
 use crate::utils::option_time_rfc3339_serde;
 use crate::{ByteContent, Headers, ProgressCallback};
 use chrono::{DateTime, Utc};
@@ -1089,6 +1090,10 @@ pub struct ListMultipartUploadsResultXml {
     #[serde(rename = "Prefix")]
     pub prefix: Option<String>,
 
+    /// If the Delimiter parameter is specified, the CommonPrefixes element.
+    #[serde(rename = "CommonPrefixes", default)]
+    pub common_prefixes: Vec<CommonPrefix>,
+
     /// The container that stores information about the ongoing uploads.
     #[serde(rename = "Upload", default)]
     pub uploads: Vec<MultipartUpload>,
@@ -1128,6 +1133,9 @@ pub struct ListMultipartUploadsResult {
 
     /// The prefix that the names of the returned objects must contain.
     pub(crate) prefix: Option<String>,
+
+    /// If the Delimiter parameter is specified, the CommonPrefixes element.
+    pub(crate) common_prefixes: Vec<CommonPrefix>,
 
     /// The container that stores information about the ongoing uploads.
     pub(crate) uploads: Vec<MultipartUpload>,
@@ -1218,6 +1226,12 @@ impl ListMultipartUploadsResult {
     #[inline]
     pub fn prefix(&self) -> &str {
         self.prefix.as_deref().unwrap_or("")
+    }
+
+    /// If the Delimiter parameter is specified, the CommonPrefixes element.
+    #[inline]
+    pub fn common_prefixes(&self) -> &Vec<CommonPrefix> {
+        &self.common_prefixes
     }
 
     /// The list of multipart uploads.

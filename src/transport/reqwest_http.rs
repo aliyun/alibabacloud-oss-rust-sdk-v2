@@ -1426,21 +1426,21 @@ mod tests {
                 .expect("the response head");
             socket.write_all(&chunk).expect("a first chunk");
             socket.flush().ok();
-            // Three more chunks, each landing past the budget one read is given,
-            // and each arriving within one idle window of the last.
+            // Three more chunks, the whole run outlasting one budget while each gap
+            // stays well inside one idle window.
             for _ in 0..3 {
-                std::thread::sleep(Duration::from_millis(150));
+                std::thread::sleep(Duration::from_millis(400));
                 socket.write_all(&chunk).expect("a further chunk");
                 socket.flush().ok();
             }
             // The close arrives with the body short of the length it states,
             // inside the window one read is given.
-            std::thread::sleep(Duration::from_millis(60));
+            std::thread::sleep(Duration::from_millis(100));
             drop(socket);
         });
 
         let transport = ReqwestHttpTransport::from_config(&TransportConfig {
-            read_write_timeout: Some(Duration::from_millis(400)),
+            read_write_timeout: Some(Duration::from_millis(3000)),
             ..Default::default()
         })
         .expect("transport from the config");
@@ -1451,7 +1451,9 @@ mod tests {
                 &mut request,
                 &RequestOptions {
                     stream_response: true,
-                    read_write_timeout: Some(Duration::from_millis(200)),
+                    // The chunks of the paced body land at 0, 400, 800 and 1200ms, and
+                    // the close follows at around 1300ms.
+                    read_write_timeout: Some(Duration::from_millis(1000)),
                     ..Default::default()
                 },
             )
@@ -1481,11 +1483,11 @@ mod tests {
         );
         assert!(chunks >= 3, "the chunks past one budget went unread");
         assert!(
-            elapsed > Duration::from_millis(450),
+            elapsed > Duration::from_millis(1200),
             "the reads were cut at one budget: {elapsed:?}"
         );
         assert!(
-            elapsed < Duration::from_secs(1),
+            elapsed < Duration::from_millis(2000),
             "the close was read at once: {elapsed:?}"
         );
         server.join().expect("the server saw the request");

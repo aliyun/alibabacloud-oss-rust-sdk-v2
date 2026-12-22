@@ -56,6 +56,7 @@ tokio-util = { version = "0.7", default-features = false, features = ["codec"] }
 url = "2.2"
 
 [dev-dependencies]
-mockito = "1.4"
+# the parking_lot default of mockito turns on tokio/parking_lot
+mockito = { version = "1.7", default-features = false, features = ["color"] }
 serial_test = "3"
 tokio-test = "0.4"

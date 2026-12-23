@@ -315,6 +315,9 @@ impl HttpTransport for ReqwestHttpTransport {
             .read_write_timeout
             .unwrap_or(self.read_write_timeout);
         let span = options.timeout.unwrap_or(self.timeout);
+        // A budget at the top of the range names no stall clock of its own: the send
+        // runs on its span alone.
+        let timeout_only = budget == Duration::MAX;
         // A send that streams neither way reads its body here, under one deadline of
         // budget and span alike. A send that streams carries the span and keeps a
         // budget here for each phase it reads.
@@ -327,7 +330,7 @@ impl HttpTransport for ReqwestHttpTransport {
 
         // An upload is watched for a stall, and one budget past its last chunk is the
         // wait for its head. The length the body states tells which phase a cut was in.
-        let progress = options.stream_request.then(|| {
+        let progress = (options.stream_request && !timeout_only).then(|| {
             WriteProgress::new(
                 budget,
                 request
@@ -363,7 +366,9 @@ impl HttpTransport for ReqwestHttpTransport {
                 result = builder.send() => result.map_err(boxed_transport_error)?,
                 _ = progress.watch() => return Err(progress.stalled()),
             },
-            None if one_deadline => builder.send().await.map_err(boxed_transport_error)?,
+            None if one_deadline || timeout_only => {
+                builder.send().await.map_err(boxed_transport_error)?
+            }
             None => {
                 // A send that hands its body out names the span over the whole of it:
                 // the wait for the head keeps its own budget. An upload keeps its watch
@@ -388,11 +393,13 @@ impl HttpTransport for ReqwestHttpTransport {
         } else if streamed && !is_small_body(&headers) {
             // A body that leaves with the response is read by the caller: the span runs
             // to its last byte, and the budget here restarts at every chunk that lands.
-            ResponseBody::Stream(crate::BodyStream::new(ReadBudget::new(
-                response.bytes_stream().map_err(boxed_transport_error),
-                budget,
-            )))
-        } else if one_deadline {
+            let chunks = response.bytes_stream().map_err(boxed_transport_error);
+            ResponseBody::Stream(if timeout_only {
+                crate::BodyStream::new(chunks)
+            } else {
+                crate::BodyStream::new(ReadBudget::new(chunks, budget))
+            })
+        } else if one_deadline || timeout_only {
             // The deadline this send carries runs to its last byte: no clock here.
             ResponseBody::Buffered(response.bytes().await.map_err(boxed_transport_error)?)
         } else {
@@ -2721,5 +2728,546 @@ mod tests {
         }
         original.assert();
         moved.assert();
+    }
+
+    /// A budget at the top of the range leaves the clocks out: an upload paced past
+    /// one budget runs to its end on the span alone, where the same body is cut.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_upload_paced_past_its_budget_runs_on_the_span_alone() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        let addr = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            let mut whole = 0usize;
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().expect("accepted connection");
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    match socket.read(&mut byte) {
+                        Ok(1) => head.push(byte[0]),
+                        _ => break,
+                    }
+                }
+                // The peer keeps taking the body; an aborted attempt ends the read.
+                let mut left = 4 * 1024;
+                let mut buf = vec![0u8; 1024];
+                while left > 0 {
+                    match socket.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(read) => left -= read,
+                    }
+                }
+                whole = 4 * 1024 - left;
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n")
+                    .ok();
+                socket.flush().ok();
+            }
+            whole
+        });
+
+        // One chunk every 300ms: past one budget, well inside the span.
+        let paced = || {
+            let source = futures_util::stream::unfold(0u8, |index| async move {
+                if index >= 4 {
+                    return None;
+                }
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                Some((
+                    Ok::<_, Box<dyn std::error::Error + Send + Sync>>(bytes::Bytes::from(vec![
+                        index;
+                        1024
+                    ])),
+                    index + 1,
+                ))
+            });
+            RequestBody::from_stream(crate::ByteStream::new(source), Some(4 * 1024))
+        };
+
+        let transport = ReqwestHttpTransport::from_config(&TransportConfig {
+            read_write_timeout: Some(Duration::from_millis(200)),
+            ..Default::default()
+        })
+        .expect("transport from the config");
+
+        let mut request = RequestMessage::new(http::Method::PUT, format!("http://{addr}/key"));
+        request.body = Some(paced());
+        let started = Instant::now();
+        let err = transport
+            .send(
+                &mut request,
+                &RequestOptions {
+                    stream_request: true,
+                    timeout: Some(Duration::from_secs(5)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect_err("the chunks stop moving");
+        let elapsed = started.elapsed();
+        let (code, text) = transport_error(err);
+        assert_eq!(code, TransportErrorCode::Timeout, "reported as: {text}");
+        assert!(
+            text.contains("with no request body chunk handed over"),
+            "reported as: {text}"
+        );
+        assert!(
+            elapsed < Duration::from_millis(900),
+            "the upload ran on past its budget: {elapsed:?}"
+        );
+
+        let mut request = RequestMessage::new(http::Method::PUT, format!("http://{addr}/key"));
+        request.body = Some(paced());
+        let started = Instant::now();
+        let response = transport
+            .send(
+                &mut request,
+                &RequestOptions {
+                    stream_request: true,
+                    read_write_timeout: Some(Duration::MAX),
+                    timeout: Some(Duration::from_secs(5)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("the span covers the whole upload");
+        let elapsed = started.elapsed();
+        assert_eq!(response.status, StatusCode::OK);
+        assert!(
+            elapsed > Duration::from_millis(900),
+            "the upload finished without the gaps it was paced with: {elapsed:?}"
+        );
+        assert_eq!(
+            server.join().expect("the peer read both bodies"),
+            4 * 1024,
+            "the second body did not arrive whole"
+        );
+    }
+
+    /// A buffered body is uploaded the same way: with the span alone it arrives whole
+    /// past a late head, where a budget of any ordinary size cuts the send.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_buffered_upload_past_its_budget_runs_on_the_span_alone() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        let addr = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            let mut whole = 0usize;
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().expect("accepted connection");
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    match socket.read(&mut byte) {
+                        Ok(1) => head.push(byte[0]),
+                        _ => break,
+                    }
+                }
+                // The body is taken, and the head it waits for is late past one budget.
+                let mut read = 0usize;
+                let mut buf = vec![0u8; 1024];
+                while read < 8 * 1024 {
+                    match socket.read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(n) => read += n,
+                    }
+                }
+                whole = read;
+                std::thread::sleep(Duration::from_millis(400));
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                    .ok();
+                socket.flush().ok();
+            }
+            whole
+        });
+
+        let transport = ReqwestHttpTransport::from_config(&TransportConfig {
+            read_write_timeout: Some(Duration::from_millis(200)),
+            ..Default::default()
+        })
+        .expect("transport from the config");
+        let uploading = |budget: Option<Duration>| RequestOptions {
+            stream_request: true,
+            read_write_timeout: budget,
+            timeout: Some(Duration::from_secs(5)),
+            ..Default::default()
+        };
+
+        let mut request = RequestMessage::new(http::Method::PUT, format!("http://{addr}/key"));
+        request.body = Some(RequestBody::from_bytes(vec![b'x'; 8 * 1024]));
+        let started = Instant::now();
+        let err = transport
+            .send(&mut request, &uploading(None))
+            .await
+            .expect_err("the head is late past one budget");
+        let elapsed = started.elapsed();
+        let (code, text) = transport_error(err);
+        assert_eq!(code, TransportErrorCode::Timeout, "reported as: {text}");
+        assert!(
+            elapsed < Duration::from_millis(900),
+            "the upload ran on past its budget: {elapsed:?}"
+        );
+
+        let mut request = RequestMessage::new(http::Method::PUT, format!("http://{addr}/key"));
+        request.body = Some(RequestBody::from_bytes(vec![b'x'; 8 * 1024]));
+        let response = transport
+            .send(&mut request, &uploading(Some(Duration::MAX)))
+            .await
+            .expect("the span covers the whole upload");
+        assert_eq!(response.status, StatusCode::OK);
+        assert_eq!(
+            server.join().expect("the peer read both bodies"),
+            8 * 1024,
+            "the body did not arrive whole"
+        );
+    }
+
+    /// A head that stops arriving is waited for on the span alone once the budget names
+    /// no clock of its own, while a budget of any ordinary size still cuts the wait.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_late_head_is_waited_for_on_the_span_alone() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        let addr = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            for _ in 0..4 {
+                let (mut socket, _) = listener.accept().expect("accepted connection");
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    match socket.read(&mut byte) {
+                        Ok(1) => head.push(byte[0]),
+                        _ => break,
+                    }
+                }
+                // The head is late past one budget and well inside the span.
+                std::thread::sleep(Duration::from_millis(400));
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
+                    .ok();
+                socket.flush().ok();
+            }
+        });
+
+        let transport = ReqwestHttpTransport::from_config(&TransportConfig {
+            read_write_timeout: Some(Duration::from_millis(200)),
+            ..Default::default()
+        })
+        .expect("transport from the config");
+        let streamed = |budget: Option<Duration>| RequestOptions {
+            stream_response: true,
+            read_write_timeout: budget,
+            timeout: Some(Duration::from_secs(5)),
+            ..Default::default()
+        };
+
+        // A budget of an ordinary size is a clock of its own.
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let started = Instant::now();
+        let err = transport
+            .send(&mut request, &streamed(Some(Duration::from_millis(200))))
+            .await
+            .expect_err("the head is late past one budget");
+        let elapsed = started.elapsed();
+        let (code, text) = transport_error(err);
+        assert_eq!(code, TransportErrorCode::Timeout, "reported as: {text}");
+        assert!(
+            text.contains("before a response head arrived"),
+            "reported as: {text}"
+        );
+        assert!(
+            elapsed < Duration::from_millis(900),
+            "the head was waited for past its budget: {elapsed:?}"
+        );
+
+        // The span alone waits for the same head.
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let started = Instant::now();
+        let response = transport
+            .send(&mut request, &streamed(Some(Duration::MAX)))
+            .await
+            .expect("the head arrives inside the span");
+        let elapsed = started.elapsed();
+        assert_eq!(response.status, StatusCode::OK);
+        assert!(
+            elapsed > Duration::from_millis(300),
+            "the head arrived before the peer sent it: {elapsed:?}"
+        );
+
+        // A budget of zero is a budget, and a clock runs on it.
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let started = Instant::now();
+        let err = transport
+            .send(&mut request, &streamed(Some(Duration::ZERO)))
+            .await
+            .expect_err("a zero budget does not wait");
+        let elapsed = started.elapsed();
+        let (code, text) = transport_error(err);
+        assert_eq!(code, TransportErrorCode::Timeout, "reported as: {text}");
+        assert!(
+            elapsed < Duration::from_millis(350),
+            "a zero budget waited for the head: {elapsed:?}"
+        );
+
+        // An unset budget is inherited, not left out.
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let err = transport
+            .send(&mut request, &streamed(None))
+            .await
+            .expect_err("the budget the transport was built with still applies");
+        let (code, text) = transport_error(err);
+        assert_eq!(code, TransportErrorCode::Timeout, "reported as: {text}");
+        assert!(
+            text.contains("200ms"),
+            "the inherited budget is missing from: {text}"
+        );
+        server.join().expect("the peer answered every head");
+    }
+
+    /// A body read inside the send keeps to the span alone once the budget names no clock
+    /// of its own:
+    /// a small success body and an error body both arrive past one budget.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_body_read_inside_the_send_runs_on_the_span_alone() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        let addr = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            let answers = [
+                ("HTTP/1.1 200 OK\r\ncontent-length: 4096\r\n", 4096),
+                ("HTTP/1.1 200 OK\r\ncontent-length: 4096\r\n", 4096),
+                ("HTTP/1.1 404 Not Found\r\ncontent-length: 1024\r\n", 1024),
+            ];
+            for (head, size) in answers {
+                let (mut socket, _) = listener.accept().expect("accepted connection");
+                let mut request_head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !request_head.ends_with(b"\r\n\r\n") {
+                    match socket.read(&mut byte) {
+                        Ok(1) => request_head.push(byte[0]),
+                        _ => break,
+                    }
+                }
+                // The head goes out at once, the body 400ms later.
+                socket.write_all(head.as_bytes()).ok();
+                socket.write_all(b"connection: close\r\n\r\n").ok();
+                socket.flush().ok();
+                std::thread::sleep(Duration::from_millis(400));
+                socket.write_all(&vec![b'b'; size]).ok();
+                socket.flush().ok();
+            }
+        });
+
+        let transport = ReqwestHttpTransport::from_config(&TransportConfig {
+            read_write_timeout: Some(Duration::from_millis(200)),
+            ..Default::default()
+        })
+        .expect("transport from the config");
+        let streamed = |budget: Option<Duration>| RequestOptions {
+            stream_response: true,
+            read_write_timeout: budget,
+            timeout: Some(Duration::from_secs(5)),
+            ..Default::default()
+        };
+
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let err = transport
+            .send(&mut request, &streamed(Some(Duration::from_millis(200))))
+            .await
+            .expect_err("the body is late past one budget");
+        let (code, text) = transport_error(err);
+        assert_eq!(code, TransportErrorCode::Timeout, "reported as: {text}");
+        assert!(
+            text.contains("with no response body chunk arriving"),
+            "reported as: {text}"
+        );
+
+        // A body read here under the span alone is not timed by a clock of its own.
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let started = Instant::now();
+        let response = transport
+            .send(&mut request, &streamed(Some(Duration::MAX)))
+            .await
+            .expect("the body arrives inside the span");
+        let elapsed = started.elapsed();
+        assert_eq!(response.status, StatusCode::OK);
+        match response.body {
+            ResponseBody::Buffered(bytes) => assert_eq!(bytes.len(), 4096),
+            ResponseBody::Stream(_) => panic!("the body was streamed"),
+        }
+        assert!(
+            elapsed > Duration::from_millis(300),
+            "the body was read before the peer sent it: {elapsed:?}"
+        );
+
+        // An error body of a streamed send takes the same reading.
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let response = transport
+            .send(&mut request, &streamed(Some(Duration::MAX)))
+            .await
+            .expect("the error body arrives inside the span");
+        assert_eq!(response.status, StatusCode::NOT_FOUND);
+        match response.body {
+            ResponseBody::Buffered(bytes) => assert_eq!(bytes.len(), 1024),
+            ResponseBody::Stream(_) => panic!("the body was streamed"),
+        }
+        server.join().expect("the peer served every request");
+    }
+
+    /// A body handed out as a stream is read past one budget when the span alone bounds
+    /// the send.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_streamed_body_paced_past_its_budget_runs_on_the_span_alone() {
+        use futures_util::StreamExt;
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        let addr = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut socket, _) = listener.accept().expect("accepted connection");
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") {
+                    match socket.read(&mut byte) {
+                        Ok(1) => head.push(byte[0]),
+                        _ => break,
+                    }
+                }
+                socket
+                    .write_all(
+                        b"HTTP/1.1 200 OK\r\ncontent-length: 262144\r\nconnection: close\r\n\r\n",
+                    )
+                    .ok();
+                // Four chunks of a body above the small-body threshold, 300ms apart.
+                let chunk = vec![b'a'; 64 * 1024];
+                for _ in 0..4 {
+                    std::thread::sleep(Duration::from_millis(300));
+                    socket.write_all(&chunk).ok();
+                    socket.flush().ok();
+                }
+            }
+        });
+
+        let transport = ReqwestHttpTransport::from_config(&TransportConfig {
+            read_write_timeout: Some(Duration::from_millis(200)),
+            ..Default::default()
+        })
+        .expect("transport from the config");
+        let streamed = |budget: Option<Duration>| RequestOptions {
+            stream_response: true,
+            read_write_timeout: budget,
+            timeout: Some(Duration::from_secs(10)),
+            ..Default::default()
+        };
+
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let response = transport
+            .send(&mut request, &streamed(Some(Duration::from_millis(200))))
+            .await
+            .expect("the head arrives");
+        let ResponseBody::Stream(mut body) = response.body else {
+            panic!("the body was not streamed");
+        };
+        let err = body
+            .next()
+            .await
+            .expect("a read is attempted")
+            .expect_err("the first chunk is late past one budget");
+        let (code, text) = transport_error(err);
+        assert_eq!(code, TransportErrorCode::Timeout, "reported as: {text}");
+        assert!(
+            text.contains("with no response body chunk arriving"),
+            "reported as: {text}"
+        );
+        drop(body);
+
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let response = transport
+            .send(&mut request, &streamed(Some(Duration::MAX)))
+            .await
+            .expect("the head arrives");
+        let ResponseBody::Stream(mut body) = response.body else {
+            panic!("the body was not streamed");
+        };
+        let started = Instant::now();
+        let mut read = 0usize;
+        while let Some(item) = body.next().await {
+            read += item.expect("the chunks outlive one budget").len();
+        }
+        let elapsed = started.elapsed();
+        assert_eq!(read, 4 * 64 * 1024, "the body stopped short");
+        assert!(
+            elapsed > Duration::from_millis(900),
+            "the gaps between chunks went unwaited: {elapsed:?}"
+        );
+        server.join().expect("the peer sent both bodies");
+    }
+
+    /// The span alone still ends a send the peer never answers: a budget at the top of the
+    /// range is left out, not turned into a wait.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_span_only_send_still_ends_at_its_span() {
+        use std::io::Read;
+        use std::net::TcpListener;
+        use std::time::{Duration, Instant};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
+        let addr = listener.local_addr().expect("listener address");
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().expect("accepted connection");
+            // Read the request head, then stay silent.
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                match socket.read(&mut byte) {
+                    Ok(1) => head.push(byte[0]),
+                    _ => break,
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1500));
+            drop(socket);
+        });
+
+        let transport = ReqwestHttpTransport::from_config(&Default::default())
+            .expect("transport from the default config");
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let started = Instant::now();
+        let err = transport
+            .send(
+                &mut request,
+                &RequestOptions {
+                    stream_response: true,
+                    read_write_timeout: Some(Duration::MAX),
+                    timeout: Some(Duration::from_millis(300)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect_err("the peer never answers");
+        let elapsed = started.elapsed();
+        let (code, text) = transport_error(err);
+        assert_eq!(code, TransportErrorCode::Timeout, "reported as: {text}");
+        assert!(
+            elapsed < Duration::from_millis(900),
+            "the send ran on past the span it named: {elapsed:?}"
+        );
+        server.join().expect("the peer held the connection");
     }
 }

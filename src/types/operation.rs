@@ -167,13 +167,24 @@ pub struct OperationOptions {
     /// Read/write budget of one attempt: the span one read of the response body or
     /// one write of the request body is allowed to take without a chunk moving, and
     /// the wait for a response head of an attempt that hands its body out. An attempt
-    /// that streams neither way is bounded by it from its send to its last byte.
+    /// that streams neither way is bounded by it from its send to its last byte. A
+    /// [`timeout_only`](Self::timeout_only) attempt ignores this budget.
     pub read_write_timeout: Option<Duration>,
     /// Absolute span of one attempt, from its send to the last byte of its body. It
     /// covers a body handed out as a stream as well, and a large transfer over a slow
     /// link asks for a larger one. An attempt that streams neither way is bounded by
     /// the shorter of it and the read/write budget.
     pub timeout: Option<Duration>,
+    /// Runs one attempt on its [`timeout`](Self::timeout) alone. Off by default.
+    ///
+    /// Once set, the attempt ignores the read/write budget, including one this request
+    /// names through [`read_write_timeout`](Self::read_write_timeout): an upload that
+    /// stops handing over chunks, a head that stops arriving and a body whose chunks stop
+    /// arriving are all cut by `timeout` instead. `timeout` still bounds a single attempt,
+    /// falls back to the client configuration when unset, and reaches the reading of a
+    /// streamed response body. Connection setup, the streamed-body flags and the retry
+    /// loop are untouched.
+    pub timeout_only: bool,
 }
 
 impl OperationOptions {
@@ -194,6 +205,13 @@ impl OperationOptions {
         self.timeout = Some(value);
         self
     }
+
+    /// Bounds a single request attempt by its `timeout` alone, ignoring the read/write
+    /// budget of the attempt.
+    pub fn with_timeout_only(mut self, value: bool) -> Self {
+        self.timeout_only = value;
+        self
+    }
 }
 
 #[cfg(test)]
@@ -206,6 +224,7 @@ mod tests {
         assert!(opts.retry_max_attempts.is_none());
         assert!(opts.read_write_timeout.is_none());
         assert!(opts.timeout.is_none());
+        assert!(!opts.timeout_only);
     }
 
     #[test]
@@ -213,9 +232,11 @@ mod tests {
         let opts = OperationOptions::default()
             .with_retry_max_attempts(5)
             .with_read_write_timeout(Duration::from_secs(10))
-            .with_timeout(Duration::from_secs(60));
+            .with_timeout(Duration::from_secs(60))
+            .with_timeout_only(true);
         assert_eq!(opts.retry_max_attempts, Some(5));
         assert_eq!(opts.read_write_timeout, Some(Duration::from_secs(10)));
         assert_eq!(opts.timeout, Some(Duration::from_secs(60)));
+        assert!(opts.timeout_only);
     }
 }

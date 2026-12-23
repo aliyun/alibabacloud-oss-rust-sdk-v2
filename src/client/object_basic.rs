@@ -80,10 +80,13 @@ impl super::Client {
     ///
     /// * `request` - The `PutObjectRequest` containing the necessary
     ///   information for the upload.
-    /// * `options` - The `OperationOptions` overriding the retry budget and the
-    ///   read/write timeout of a single attempt.
+    /// * `options` - The `OperationOptions` overriding the retry budget, the
+    ///   read/write budget and the span of a single attempt.
     ///
     /// # Examples
+    ///
+    /// A body taken from a file is handed over chunk by chunk: the read/write budget
+    /// restarts at every chunk that moves, and the span names the whole transfer.
     ///
     /// ```no_run
     /// # use alibabacloud_oss_v2::models::PutObjectRequest;
@@ -97,15 +100,51 @@ impl super::Client {
     /// let client = Client::new(&Config::default()).unwrap();
     /// let request = PutObjectRequest {
     ///     bucket: Some("my-bucket".to_string()),
-    ///     key: Some("my-object".to_string()),
-    ///     body: Some(RequestBody::from_string("Content of the object")),
+    ///     key: Some("data.bin".to_string()),
+    ///     body: Some(RequestBody::from_file("path/to/data.bin")),
     ///     object_acl: Some("default".to_string()),
     ///     ..Default::default()
     /// };
     ///
     /// let options = OperationOptions::default()
     ///     .with_retry_max_attempts(5)
-    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///     .with_read_write_timeout(Duration::from_secs(10))
+    ///     .with_timeout(Duration::from_secs(60));
+    ///
+    /// match client.put_object_with_options(&request, options).await {
+    ///     Ok(put_object_result) => {
+    ///         println!("Object uploaded successfully: {:?}", put_object_result.etag());
+    ///     }
+    ///     Err(error) => {
+    ///         eprintln!("Failed to upload object: {}", error);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    ///
+    /// A small payload can run one attempt on its span alone: `timeout_only` leaves the
+    /// stall clocks out, and the attempt ends at `timeout`.
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::models::PutObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::RequestBody;
+    /// # use alibabacloud_oss_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = PutObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("state.json".to_string()),
+    ///     body: Some(RequestBody::from_bytes(br#"{"status":"ok"}"#.to_vec())),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_timeout(Duration::from_secs(3))
+    ///     .with_timeout_only(true);
     ///
     /// match client.put_object_with_options(&request, options).await {
     ///     Ok(put_object_result) => {
@@ -200,10 +239,13 @@ impl super::Client {
     ///
     /// * `request` - The `GetObjectRequest` specifying the bucket and key of
     ///   the object to retrieve.
-    /// * `options` - The `OperationOptions` overriding the retry budget and the
-    ///   read/write timeout of a single attempt.
+    /// * `options` - The `OperationOptions` overriding the retry budget, the
+    ///   read/write budget and the span of a single attempt.
     ///
     /// # Examples
+    ///
+    /// The read/write budget judges one stretch with no chunk moving, and the span runs
+    /// from the send of the request to the last byte of a body handed out as a stream.
     ///
     /// ```no_run
     /// # use alibabacloud_oss_v2::models::{GetObjectRequest, GetObjectResult};
@@ -222,7 +264,8 @@ impl super::Client {
     ///
     /// let options = OperationOptions::default()
     ///     .with_retry_max_attempts(5)
-    ///     .with_read_write_timeout(Duration::from_secs(30));
+    ///     .with_read_write_timeout(Duration::from_secs(10))
+    ///     .with_timeout(Duration::from_secs(60));
     ///
     /// match client.get_object_with_options(&request, options).await {
     ///     Ok(_result) => {
@@ -231,6 +274,44 @@ impl super::Client {
     ///     }
     ///     Err(err) => {
     ///         // Error occurred while retrieving the object
+    ///         eprintln!("Error: {}", err);
+    ///     }
+    /// }
+    /// # })
+    /// ```
+    ///
+    /// A small payload read on the span alone lands in memory: `timeout_only` leaves the
+    /// stall clocks out, and the span runs to the last byte of the body.
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::models::GetObjectRequest;
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::ResponseBody;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let request = GetObjectRequest {
+    ///     bucket: Some("my-bucket".to_string()),
+    ///     key: Some("state.json".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// let options = OperationOptions::default()
+    ///     .with_timeout(Duration::from_secs(10))
+    ///     .with_timeout_only(true);
+    ///
+    /// match client.get_object_with_options(&request, options).await {
+    ///     Ok(mut result) => {
+    ///         let data = ResponseBody::Stream(result.take_body())
+    ///             .into_bytes()
+    ///             .await
+    ///             .expect("the body arrives inside the span");
+    ///         println!("{} bytes read into memory", data.len());
+    ///     }
+    ///     Err(err) => {
     ///         eprintln!("Error: {}", err);
     ///     }
     /// }

@@ -405,7 +405,13 @@ impl ClientImpl {
         context.retry_max_attempts = opts
             .retry_max_attempts
             .unwrap_or_else(|| self.options.retryer.max_attempts());
-        context.read_write_timeout = opts.read_write_timeout;
+        // One clock for the attempt: a budget at the top of the range stands for
+        // "no stall clock", and a transport cuts the attempt by its span alone.
+        context.read_write_timeout = if opts.timeout_only {
+            Some(Duration::MAX)
+        } else {
+            opts.read_write_timeout
+        };
         context.timeout = opts.timeout;
 
         // The slot is absent when a clock skew is not corrected.
@@ -1034,6 +1040,39 @@ mod tests {
             key: Some("key.txt".to_string()),
             ..Default::default()
         }
+    }
+
+    /// `timeout_only` replaces the budget the merge would carry, and a closed flag
+    /// passes the options through untouched.
+    #[test]
+    fn timeout_only_replaces_the_merged_budget() {
+        let inner = ClientImpl::new(&Config::default().with_region("cn-hangzhou"), &[]).unwrap();
+        let input = resolver_test_input();
+
+        let mut span_only = ExecuteContext::default();
+        inner.apply_operation_options(
+            &mut span_only,
+            &input,
+            &OperationOptions::default()
+                .with_read_write_timeout(Duration::from_secs(3))
+                .with_timeout(Duration::from_secs(30))
+                .with_timeout_only(true),
+        );
+        assert_eq!(span_only.read_write_timeout, Some(Duration::MAX));
+        assert_eq!(span_only.timeout, Some(Duration::from_secs(30)));
+
+        let mut budgeted = ExecuteContext::default();
+        inner.apply_operation_options(
+            &mut budgeted,
+            &input,
+            &OperationOptions::default().with_read_write_timeout(Duration::from_secs(3)),
+        );
+        assert_eq!(budgeted.read_write_timeout, Some(Duration::from_secs(3)));
+        assert!(budgeted.timeout.is_none());
+
+        let mut unset = ExecuteContext::default();
+        inner.apply_operation_options(&mut unset, &input, &OperationOptions::default());
+        assert_eq!(unset.read_write_timeout, None);
     }
 
     /// Runs the apply steps with default options.

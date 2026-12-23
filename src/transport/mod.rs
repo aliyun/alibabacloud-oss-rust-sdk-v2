@@ -43,6 +43,14 @@ pub struct RequestOptions {
     /// the wait for a response head of a send that hands its body out. A send that
     /// streams neither way is bounded by it from its send to its last byte, and that
     /// bound is the deadline its request carries.
+    ///
+    /// An unset budget is the one the transport was built with. `Some(Duration::MAX)` is a
+    /// disabled budget: the send keeps its `timeout` as its only deadline, and an
+    /// implementor starts no stall clock, leaving out the wait for a response head, the
+    /// watch over uploaded chunks and the budget measured between body chunks. The client
+    /// merges in that value for
+    /// [`OperationOptions::timeout_only`](crate::OperationOptions::timeout_only). Every
+    /// other budget is a budget, `Duration::ZERO` included.
     pub read_write_timeout: Option<Duration>,
     /// Absolute span of this send, overriding the span the transport was built with.
     /// It runs to the last byte of the body, whether the body is read here or handed
@@ -73,6 +81,10 @@ pub trait HttpTransport: Send + Sync {
     /// other than 203, and the response states a length above 64 KiB or states
     /// no length; every other body is buffered. An error response body is always
     /// buffered.
+    ///
+    /// A [`RequestOptions::read_write_timeout`] of `Some(Duration::MAX)` is a disabled
+    /// budget: the attempt keeps its `timeout` as the only deadline, and no head, upload
+    /// or body-chunk clock is started.
     async fn send(
         &self,
         request: &mut RequestMessage,

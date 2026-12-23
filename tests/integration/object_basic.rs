@@ -595,6 +595,89 @@ async fn test_get_object_streamed_body_is_cut_at_the_operation_timeout() {
     delete_bucket(&client, &bucket).await;
 }
 
+/// `timeout_only` leaves the stall clocks out: a small payload is written and read on its
+/// span, and a span shorter than a round trip still ends the attempt.
+#[tokio::test]
+#[serial_test::serial]
+async fn test_put_get_object_with_timeout_only() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("timeout-only");
+    let content = "a small payload written and read on the span alone";
+
+    create_bucket(&client, &bucket).await;
+
+    client
+        .put_object_with_options(
+            &PutObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(key.clone()),
+                body: Some(RequestBody::from_bytes(Bytes::from(
+                    content.as_bytes().to_vec(),
+                ))),
+                ..Default::default()
+            },
+            OperationOptions::default()
+                .with_timeout(Duration::from_secs(30))
+                .with_timeout_only(true),
+        )
+        .await
+        .expect("put_object_with_options failed");
+
+    let mut result = client
+        .get_object_with_options(
+            &GetObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(key.clone()),
+                ..Default::default()
+            },
+            OperationOptions::default()
+                .with_timeout(Duration::from_secs(30))
+                .with_timeout_only(true),
+        )
+        .await
+        .expect("get_object_with_options failed");
+
+    let mut data = Vec::new();
+    loop {
+        match result.body_mut().try_next().await {
+            Ok(Some(chunk)) => data.extend_from_slice(&chunk),
+            Ok(None) => break,
+            Err(err) => panic!("the read was cut: {err}"),
+        }
+    }
+    assert_eq!(data, content.as_bytes());
+
+    let err = client
+        .get_object_with_options(
+            &GetObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(key.clone()),
+                ..Default::default()
+            },
+            OperationOptions::default()
+                .with_timeout(Duration::from_millis(1))
+                .with_timeout_only(true),
+        )
+        .await
+        .expect_err("a head cannot arrive inside 1ms");
+    let error = err
+        .downcast_ref::<TransportError>()
+        .expect("a transport failure, not one of the caller's");
+    assert_eq!(error.code(), TransportErrorCode::Timeout);
+
+    client
+        .delete_object(&DeleteObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key),
+            ..Default::default()
+        })
+        .await
+        .expect("delete_object failed");
+    delete_bucket(&client, &bucket).await;
+}
+
 #[tokio::test]
 #[serial_test::serial]
 async fn test_head_object_conditions() {

@@ -98,25 +98,28 @@ pub struct FileContent {
 }
 
 impl FileContent {
-    /// Creates file content over `[offset, offset + length)`. The file size
-    /// is probed, the offset is clamped to it and the length defaults to the
-    /// remaining bytes. If the file cannot be stat'ed, the length stays
-    /// unknown and the offset resets to 0.
+    /// Creates file content over `[offset, offset + length)`. A `length` that is given
+    /// stands as it is: the file is not probed and the range goes on the caller's word.
+    /// Without one, the file size is probed, the offset is clamped to it and the length
+    /// becomes the remaining bytes; a file that cannot be stat'ed then keeps an unknown
+    /// length and resets the offset to 0.
     pub fn new(path: impl Into<PathBuf>, offset: u64, length: Option<u64>) -> Self {
         let path = path.into();
+        if let Some(len) = length {
+            return Self {
+                path,
+                offset,
+                length: Some(len),
+            };
+        }
         match std::fs::metadata(&path) {
             Ok(meta) => {
                 let size = meta.len();
                 let offset = offset.min(size);
-                let remaining = size - offset;
-                let length = Some(match length {
-                    Some(len) => remaining.min(len),
-                    None => remaining,
-                });
                 Self {
                     path,
                     offset,
-                    length,
+                    length: Some(size - offset),
                 }
             }
             Err(_) => Self {
@@ -146,97 +149,7 @@ impl ByteContent for FileContent {
     }
 
     fn span_source(&self) -> ByteStream {
-        use futures_util::TryStreamExt;
-        use tokio_util::codec::{BytesCodec, FramedRead};
-
-        enum State {
-            Open {
-                path: PathBuf,
-                offset: u64,
-                remaining: Option<u64>,
-            },
-            Read {
-                framed: FramedRead<tokio::fs::File, BytesCodec>,
-                remaining: Option<u64>,
-            },
-            Done,
-        }
-
-        let stream = futures_util::stream::unfold(
-            State::Open {
-                path: self.path.clone(),
-                offset: self.offset,
-                remaining: self.length,
-            },
-            |mut state| async move {
-                loop {
-                    match state {
-                        State::Done => return None,
-                        State::Open {
-                            path,
-                            offset,
-                            remaining,
-                        } => {
-                            let mut file = match tokio::fs::File::open(&path).await {
-                                Ok(file) => file,
-                                Err(e) => return Some((Err(e), State::Done)),
-                            };
-                            if offset > 0 {
-                                use tokio::io::AsyncSeekExt;
-                                if let Err(e) = file.seek(std::io::SeekFrom::Start(offset)).await {
-                                    return Some((Err(e), State::Done));
-                                }
-                            }
-                            state = State::Read {
-                                framed: FramedRead::with_capacity(
-                                    file,
-                                    BytesCodec::new(),
-                                    BODY_CHUNK_SIZE,
-                                ),
-                                remaining,
-                            };
-                        }
-                        State::Read {
-                            mut framed,
-                            mut remaining,
-                        } => {
-                            if remaining == Some(0) {
-                                return None;
-                            }
-                            match framed.next().await {
-                                Some(Ok(chunk)) => {
-                                    let mut bytes = chunk.freeze();
-                                    if let Some(left) = remaining {
-                                        if (bytes.len() as u64) >= left {
-                                            bytes = bytes.slice(..left as usize);
-                                            remaining = Some(0);
-                                        } else {
-                                            remaining = Some(left - bytes.len() as u64);
-                                        }
-                                    }
-                                    return Some((Ok(bytes), State::Read { framed, remaining }));
-                                }
-                                Some(Err(e)) => return Some((Err(e), State::Done)),
-                                None => {
-                                    // The file ended with bytes of the stated length unread.
-                                    if remaining.is_some_and(|left| left > 0) {
-                                        return Some((
-                                            Err(std::io::Error::new(
-                                                std::io::ErrorKind::UnexpectedEof,
-                                                "the file ended before its stated length",
-                                            )),
-                                            State::Done,
-                                        ));
-                                    }
-                                    return None;
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-        );
-        ByteStream::new(stream.map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>))
+        crate::utils::file_chunks(self.path.clone(), self.offset, self.length)
     }
 
     fn path(&self) -> Option<&Path> {
@@ -427,6 +340,19 @@ mod tests {
         data
     }
 
+    /// Reads a stream to the failure it ends with.
+    async fn drain_error(mut stream: ByteStream) -> std::io::ErrorKind {
+        while let Some(chunk) = stream.next().await {
+            if let Err(err) = chunk {
+                return err
+                    .downcast_ref::<std::io::Error>()
+                    .expect("the failure is an io error")
+                    .kind();
+            }
+        }
+        panic!("the stream ended without a failure");
+    }
+
     #[tokio::test]
     async fn bytes_content_spans_replay() {
         let content = BytesContent::new(Bytes::from("hello"));
@@ -477,10 +403,19 @@ mod tests {
         assert_eq!(part.content_length(), Some(4));
         assert_eq!(drain(part.span_source()).await, b"2345");
 
-        // Offset clamped to the file size; length capped to the remainder.
-        let clamped = FileContent::new(&path, 20, Some(100));
-        assert_eq!(clamped.content_length(), Some(0));
-        assert!(drain(clamped.span_source()).await.is_empty());
+        // A stated length goes on the caller's word: nothing is probed, and a range past
+        // the end of the file is held to that length and reported as a short body.
+        let past_end = FileContent::new(&path, 20, Some(100));
+        assert_eq!(past_end.content_length(), Some(100));
+        assert_eq!(
+            drain_error(past_end.span_source()).await,
+            std::io::ErrorKind::UnexpectedEof
+        );
+
+        // A range the file does cover is read without a probe of its own.
+        let unread = FileContent::new(dir.join("never-opened.bin"), 0, Some(0));
+        assert_eq!(unread.content_length(), Some(0));
+        assert!(drain(unread.span_source()).await.is_empty());
 
         // Missing file: unknown length, offset reset.
         let missing = FileContent::new(dir.join("missing.bin"), 5, None);

@@ -137,29 +137,31 @@ fn states_a_timeout(err: &(dyn std::error::Error + 'static)) -> bool {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transport_timeout_is_retried_up_to_the_attempts() {
     use std::net::TcpListener;
-    use std::time::Instant;
+    use std::sync::mpsc::RecvTimeoutError;
 
     let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
     let addr = listener.local_addr().expect("listener address");
-    // Accepts every connection, holds it open without answering, and stops once
-    // no new one arrives for a second. The count it returns is how many attempts
-    // reached the wire.
+    let (stop, heard) = std::sync::mpsc::channel::<()>();
+    // Accepts every connection, holds it open without answering, and stops on word from the
+    // client. The count it returns is how many attempts reached the wire. Being told when to
+    // stop rather than deciding on a length of idle time keeps a socket open for the attempt
+    // still running: a listener that gave up early would leave that one reading a reset.
     let server = std::thread::spawn(move || {
         listener
             .set_nonblocking(true)
             .expect("nonblocking listener");
         let mut held = Vec::new();
-        let mut last = Instant::now();
-        while last.elapsed() < Duration::from_secs(1) {
+        loop {
             match listener.accept() {
-                Ok((socket, _)) => {
-                    held.push(socket);
-                    last = Instant::now();
-                }
-                Err(err) if err.kind() == ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(20));
-                }
+                Ok((socket, _)) => held.push(socket),
+                Err(err) if err.kind() == ErrorKind::WouldBlock => {}
                 Err(_) => break,
+            }
+            // The wait paces the poll of a nonblocking listener, and ends the thread. A
+            // connection the thread has not picked up yet waits in the accept queue.
+            match heard.recv_timeout(Duration::from_millis(20)) {
+                Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Timeout) => {}
             }
         }
         held.len()
@@ -183,6 +185,9 @@ async fn a_transport_timeout_is_retried_up_to_the_attempts() {
         .list_objects(&request)
         .await
         .expect_err("nothing on the other end answers");
+    // Nothing more is wanted from the wire, and a panicked assertion drops `stop`,
+    // which ends the thread just the same.
+    let _ = stop.send(());
     assert!(states_a_timeout(&*err), "reported as: {err}");
     assert_eq!(
         server.join().expect("the listener stopped"),

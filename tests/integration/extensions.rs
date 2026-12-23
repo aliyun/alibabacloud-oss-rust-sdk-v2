@@ -4,7 +4,7 @@ use crate::common::*;
 use crate::env_config_or_skip;
 
 use alibabacloud_oss_v2::OperationOptions;
-use alibabacloud_oss_v2::models::DeleteObjectRequest;
+use alibabacloud_oss_v2::models::{DeleteObjectRequest, PutObjectRequest};
 
 #[tokio::test]
 #[serial_test::serial]
@@ -217,4 +217,89 @@ async fn test_exist_with_invalid_credentials() {
     );
 
     delete_bucket(&good_client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_put_object_from_file() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("from-file");
+
+    create_bucket(&client, &bucket).await;
+
+    // Above the 64 KiB chunk size: the upload reads the file in pieces.
+    let content: Vec<u8> = (0..200 * 1024).map(|i| (i % 251) as u8).collect();
+    let path = std::env::temp_dir().join(format!(
+        "oss_rust_sdk_put_from_file_{}.bin",
+        std::process::id()
+    ));
+    std::fs::write(&path, &content).expect("the local file is written");
+
+    let mut request = PutObjectRequest {
+        bucket: Some(bucket.clone()),
+        key: Some(key.clone()),
+        ..Default::default()
+    };
+    let result = match client.put_object_from_file(&mut request, &path).await {
+        Ok(result) => result,
+        Err(err) => panic!("put_object_from_file failed: {err}"),
+    };
+    assert_eq!(result.status(), 200);
+    assert!(!result.etag().is_empty(), "the service stated an etag");
+    assert!(
+        request.body.is_none(),
+        "the body the call set is cleared on the way out"
+    );
+    assert_eq!(
+        get_data(&client, &bucket, &key).await,
+        content,
+        "the object holds the bytes of the file"
+    );
+
+    std::fs::remove_file(&path).ok();
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_put_object_from_file_with_a_missing_path() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("absent");
+
+    create_bucket(&client, &bucket).await;
+
+    let mut request = PutObjectRequest {
+        bucket: Some(bucket.clone()),
+        key: Some(key.clone()),
+        ..Default::default()
+    };
+    let err = match client
+        .put_object_from_file(&mut request, "/tmp/oss-rust-sdk-absent-xyz.bin")
+        .await
+    {
+        Ok(_) => panic!("the file is not there"),
+        Err(err) => err,
+    };
+
+    // The size of the body is taken before the request is built: the answer of the
+    // operating system arrives unwrapped and no request was spent on it.
+    let io_error = err
+        .downcast_ref::<std::io::Error>()
+        .expect("the failure is the answer of the operating system");
+    assert_eq!(io_error.kind(), std::io::ErrorKind::NotFound);
+    assert!(request.body.is_none(), "the request stays reusable");
+    assert!(
+        !client
+            .is_object_exist(&bucket, &key)
+            .await
+            .expect("is_object_exist failed"),
+        "a body that never arrived leaves no object behind"
+    );
+
+    delete_bucket(&client, &bucket).await;
 }

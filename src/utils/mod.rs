@@ -1,6 +1,7 @@
 pub(crate) mod clock;
 mod crc64;
 mod endpoint;
+mod fs_utils;
 mod http_range;
 mod md5;
 mod mime;
@@ -12,6 +13,7 @@ mod xml;
 
 pub use self::crc64::*;
 pub(crate) use self::endpoint::*;
+pub(crate) use self::fs_utils::*;
 pub use self::http_range::*;
 pub(super) use self::md5::*;
 pub(crate) use self::mime::*;

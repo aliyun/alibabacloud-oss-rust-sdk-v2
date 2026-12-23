@@ -320,11 +320,8 @@ async fn test_get_object_reads_chunks() {
         .expect("get_object failed");
 
     let mut data = Vec::new();
-    while let Some(body) = result.body_mut() {
-        match body.try_next().await.expect("read chunk failed") {
-            Some(chunk) => data.extend_from_slice(&chunk),
-            None => break,
-        }
+    while let Some(chunk) = result.body_mut().try_next().await.expect("read chunk") {
+        data.extend_from_slice(&chunk);
     }
     assert_eq!(data, content.as_bytes());
 
@@ -375,8 +372,7 @@ async fn test_get_object_a_cancelled_read_keeps_the_body() {
     let mut data = Vec::new();
     let mut cancelled = false;
     while !cancelled {
-        let Some(body) = result.body_mut() else { break };
-        let mut read = body.try_next();
+        let mut read = result.body_mut().try_next();
         match poll_once(&mut read) {
             Poll::Ready(chunk) => match chunk.expect("read chunk failed") {
                 Some(chunk) => data.extend_from_slice(&chunk),
@@ -387,15 +383,13 @@ async fn test_get_object_a_cancelled_read_keeps_the_body() {
     }
     assert!(cancelled, "no read ever waited on the body");
     assert!(
-        result.body_mut().is_some(),
-        "the cancelled read took the body with it"
+        data.len() < content.len(),
+        "the read had already finished: {}",
+        data.len()
     );
 
-    while let Some(body) = result.body_mut() {
-        match body.try_next().await.expect("read chunk failed") {
-            Some(chunk) => data.extend_from_slice(&chunk),
-            None => break,
-        }
+    while let Some(chunk) = result.body_mut().try_next().await.expect("read chunk") {
+        data.extend_from_slice(&chunk);
     }
     assert_eq!(data, content, "the body left behind by the read is lost");
 
@@ -448,14 +442,9 @@ async fn test_get_object_reads_a_small_body_inside_the_transport() {
             .expect("get_object failed");
         let mut data = Vec::new();
         let mut count = 0;
-        while let Some(body) = result.body_mut() {
-            match body.try_next().await.expect("read chunk failed") {
-                Some(chunk) => {
-                    count += 1;
-                    data.extend_from_slice(&chunk);
-                }
-                None => break,
-            }
+        while let Some(chunk) = result.body_mut().try_next().await.expect("read chunk") {
+            count += 1;
+            data.extend_from_slice(&chunk);
         }
         assert_eq!(data, *body);
         chunks.push(count);
@@ -559,8 +548,8 @@ async fn test_get_object_streamed_body_is_cut_at_the_operation_timeout() {
     let mut data = Vec::new();
     let mut paused = false;
     let mut failure = None;
-    while let Some(body) = result.body_mut() {
-        match body.try_next().await {
+    loop {
+        match result.body_mut().try_next().await {
             Ok(Some(chunk)) => {
                 data.extend_from_slice(&chunk);
                 if !paused {

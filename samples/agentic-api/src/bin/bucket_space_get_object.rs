@@ -40,8 +40,8 @@ async fn main() {
             );
             // The body is a stream; every chunk is taken from the stream the result keeps.
             let mut data: Vec<u8> = Vec::new();
-            while let Some(body) = result.body_mut() {
-                match body.try_next().await {
+            loop {
+                match result.body_mut().try_next().await {
                     Ok(Some(chunk)) => data.extend_from_slice(&chunk),
                     Ok(None) => break,
                     Err(e) => {

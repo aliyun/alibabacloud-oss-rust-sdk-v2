@@ -339,7 +339,7 @@ impl GetObjectRequest {
 
 #[derive(Default)]
 pub struct GetObjectResult {
-    pub(crate) body: Option<BodyStream>,
+    pub(crate) body: BodyStream,
     pub(crate) status: i32,
     pub(crate) headers: Headers,
 }
@@ -551,8 +551,9 @@ impl GetObjectResult {
     /// A chunk is taken with [`futures_util::StreamExt::next`] or
     /// [`futures_util::TryStreamExt::try_next`] on the borrowed stream. A read
     /// that is cancelled leaves the stream here, and a later read continues from
-    /// the chunk it was waiting for. `None` means the body was already taken or
-    /// the response carried none, and a read loop over it ends with no bytes.
+    /// the chunk it was waiting for. The stream is always present: after
+    /// [`take_body`](Self::take_body) it is an empty one, and a body with no
+    /// content reads as no chunks.
     ///
     /// ```
     /// # use alibabacloud_oss_v2::models::GetObjectResult;
@@ -561,28 +562,25 @@ impl GetObjectResult {
     /// # #[allow(dead_code)]
     /// async fn download(mut result: GetObjectResult) -> Result<(), BoxedError> {
     ///     let mut data = Vec::new();
-    ///     while let Some(body) = result.body_mut() {
-    ///         match body.try_next().await? {
-    ///             Some(chunk) => data.extend_from_slice(&chunk),
-    ///             None => break,
-    ///         }
+    ///     while let Some(chunk) = result.body_mut().try_next().await? {
+    ///         data.extend_from_slice(&chunk);
     ///     }
     ///     Ok(())
     /// }
     /// ```
     #[inline]
-    pub fn body_mut(&mut self) -> Option<&mut BodyStream> {
-        self.body.as_mut()
+    pub fn body_mut(&mut self) -> &mut BodyStream {
+        &mut self.body
     }
 
     /// Takes the body stream out of the result, for a read that ends here.
     ///
-    /// Dropping the taken stream discards its unread remainder, and
-    /// [`BodyStream::close`] does the same while leaving the stream with the
-    /// result.
+    /// An empty stream takes the place of the one handed out. Dropping the taken
+    /// stream discards its unread remainder, and [`BodyStream::close`] does the
+    /// same while leaving the stream with the result.
     #[inline]
-    pub fn take_body(&mut self) -> Option<BodyStream> {
-        self.body.take()
+    pub fn take_body(&mut self) -> BodyStream {
+        std::mem::take(&mut self.body)
     }
 }
 

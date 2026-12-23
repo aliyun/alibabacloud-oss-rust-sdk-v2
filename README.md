@@ -113,11 +113,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut result = client.get_object(&request).await?;
     // The body is a stream; every chunk is taken from the stream the result keeps.
     let mut data: Vec<u8> = Vec::new();
-    while let Some(body) = result.body_mut() {
-        match body.try_next().await? {
-            Some(chunk) => data.extend_from_slice(&chunk),
-            None => break,
-        }
+    while let Some(chunk) = result.body_mut().try_next().await? {
+        data.extend_from_slice(&chunk);
     }
     println!("Content: {}", String::from_utf8_lossy(&data));
 

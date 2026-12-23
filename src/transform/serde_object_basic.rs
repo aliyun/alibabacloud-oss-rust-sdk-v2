@@ -203,7 +203,9 @@ pub(crate) fn to_get_object(
     mut output: OperationOutput,
 ) -> Result<GetObjectResult, Box<dyn std::error::Error + Send + Sync>> {
     let mut result = GetObjectResult {
-        body: std::mem::take(&mut output.body).into_body_stream(),
+        body: std::mem::take(&mut output.body)
+            .into_body_stream()
+            .unwrap_or_default(),
         ..Default::default()
     };
     fill_common(&mut result.status, &mut result.headers, &mut output);
@@ -1168,12 +1170,8 @@ mod tests {
     /// Reads a body through the stream the result keeps.
     async fn read_all(result: &mut GetObjectResult) -> Vec<u8> {
         let mut data = Vec::new();
-        while let Some(body) = result.body_mut() {
-            match body.next().await {
-                Some(Ok(chunk)) => data.extend_from_slice(&chunk),
-                Some(Err(err)) => panic!("the chunk failed: {err}"),
-                None => break,
-            }
+        while let Some(chunk) = result.body_mut().next().await {
+            data.extend_from_slice(&chunk.expect("a chunk"));
         }
         data
     }
@@ -1228,6 +1226,21 @@ mod tests {
         assert!(result.delete_marker());
         assert_eq!(result.version_id(), "version-1");
         assert_eq!(read_all(&mut result).await, b"hello");
+    }
+
+    /// A response with no body keeps a stream that reads as finished, before and
+    /// after the stream is taken out.
+    #[tokio::test]
+    async fn to_get_object_of_a_bodyless_response_reads_as_finished() {
+        let mut result = to_get_object(output_with_headers([("Content-Length", "0")])).unwrap();
+
+        assert!(result.body_mut().next().await.is_none());
+        assert!(result.body_mut().next().await.is_none());
+
+        let taken = result.take_body();
+        assert!(taken.drain(0).await.unwrap().is_empty());
+        assert!(result.body_mut().next().await.is_none());
+        assert_eq!(read_all(&mut result).await, Vec::<u8>::new());
     }
 
     #[test]

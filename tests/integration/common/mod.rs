@@ -429,11 +429,8 @@ where
 /// Reads a body chunk by chunk into one buffer.
 pub async fn read_body(result: &mut GetObjectResult) -> Vec<u8> {
     let mut data = Vec::new();
-    while let Some(body) = result.body_mut() {
-        match body.try_next().await.expect("read body failed") {
-            Some(chunk) => data.extend_from_slice(&chunk),
-            None => break,
-        }
+    while let Some(chunk) = result.body_mut().try_next().await.expect("read body") {
+        data.extend_from_slice(&chunk);
     }
     data
 }

@@ -91,32 +91,30 @@ body: Some(RequestBody::from_string("Hello OSS!")),
 
 ## Reading a streamed body
 
-0.1.x published a `BodyDataReader` trait for reaching the response body of a result: `get_all_data()`, `take_body()`, `set_body()` and `try_next()` under `client`, and `get_all_data()`, `get_all_data_as_string()`, `take_body()`, `set_body_data()`, `get_cached_body_data()` under `types::operation`. 1.x has no such trait. A streamed body is read through the result model itself: `GetObjectResult` carries the inherent `body_mut()` and `take_body()`, and `OperationOutput` keeps its public `body` field.
+0.1.x published a `BodyDataReader` trait for reaching the response body of a result: `get_all_data()`, `take_body()`, `set_body()` and `try_next()` under `client`, and `get_all_data()`, `get_all_data_as_string()`, `take_body()`, `set_body_data()`, `get_cached_body_data()` under `types::operation`. 1.x has no such trait. A streamed body is read through the result model itself: `GetObjectResult` carries the inherent `body_mut()` and `take_body()`, and `OperationOutput` keeps its public `body` field. The body in 1.x is a plain `BodyStream`, not an `Option`, so a result always holds a readable stream and an empty one ends at once.
 
 | 0.1.x | 1.x |
 |:------|:----|
-| `result.get_all_data().await` | a chunk loop over `result.body_mut()`, or `result.take_body().map(ResponseBody::Stream).unwrap_or_default().into_bytes().await` |
+| `result.get_all_data().await` | a chunk loop over `result.body_mut()`, or `ResponseBody::Stream(result.take_body()).into_bytes().await` |
 | `result.get_all_data_as_string().await` | the same bytes read to the end, then `String::from_utf8_lossy` |
-| `result.try_next().await` | `body.try_next().await` on `result.body_mut().unwrap()`, from `futures_util::TryStreamExt` |
-| `result.set_body(body)` | none: `take_body()` moves the stream out, and the field stays crate-private |
+| `result.try_next().await` | `result.body_mut().try_next().await`, from `futures_util::TryStreamExt` |
+| `result.body`, a public `Option<BodyStream>` | none: the field stays crate-private, and `body_mut()` or `take_body()` reach the stream |
+| `result.set_body(body)` | none: `take_body()` moves the stream out and leaves an empty one in its place |
 | `result.set_body_data(data)`, `result.get_cached_body_data()` | none: a body is not cached by the result |
 | `output.get_all_data().await` | `output.body.into_bytes().await` |
 
-The stream type changed with the trait. 0.1.x handed out `Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>`; 1.x hands out the `BodyStream` struct, whose chunk error is `Box<dyn std::error::Error + Send + Sync>`. Leaving a read loop early is done with `result.body_mut().unwrap().close()`, or by dropping the stream from `take_body()`.
+The stream type changed with the trait. 0.1.x handed out `Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>`; 1.x hands out the `BodyStream` struct, whose chunk error is `Box<dyn std::error::Error + Send + Sync>`. Leaving a read loop early is done with `result.body_mut().close()`, or by dropping the stream from `take_body()`.
 
 ```rust
 use futures_util::TryStreamExt;
 
 let mut data: Vec<u8> = Vec::new();
-while let Some(body) = result.body_mut() {
-    match body.try_next().await? {
-        Some(chunk) => data.extend_from_slice(&chunk),
-        None => break,
-    }
+while let Some(chunk) = result.body_mut().try_next().await? {
+    data.extend_from_slice(&chunk);
 }
 ```
 
-`body_mut()` hands the stream out by reference: a read cancelled while it waits on the body leaves the stream with the result, and the unread part stays reachable. Reading chunk by chunk needs `futures-util`, the crate whose `Stream` trait `BodyStream` implements.
+`body_mut()` hands the stream out by reference: a read cancelled while it waits on the body leaves the stream with the result, and the unread part stays reachable. `None` from a read means the body has ended, including after `take_body()`. Reading chunk by chunk needs `futures-util`, the crate whose `Stream` trait `BodyStream` implements.
 
 ## User-Agent
 

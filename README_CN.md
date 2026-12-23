@@ -112,11 +112,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut result = client.get_object(&request).await?;
     // 响应体是流；逐个数据块都从结果自持的流中读取。
     let mut data: Vec<u8> = Vec::new();
-    while let Some(body) = result.body_mut() {
-        match body.try_next().await? {
-            Some(chunk) => data.extend_from_slice(&chunk),
-            None => break,
-        }
+    while let Some(chunk) = result.body_mut().try_next().await? {
+        data.extend_from_slice(&chunk);
     }
     println!("Content: {}", String::from_utf8_lossy(&data));
 

@@ -91,32 +91,30 @@ body: Some(RequestBody::from_string("Hello OSS!")),
 
 ## 读取流式响应体
 
-0.1.x 发布了用于读取结果响应体的 `BodyDataReader` trait：`client` 下是 `get_all_data()`、`take_body()`、`set_body()`、`try_next()`，`types::operation` 下是 `get_all_data()`、`get_all_data_as_string()`、`take_body()`、`set_body_data()`、`get_cached_body_data()`。1.x 不再有该 trait，流式响应体通过结果模型本身读取：`GetObjectResult` 提供 inherent 方法 `body_mut()` 与 `take_body()`，`OperationOutput` 保留其公开的 `body` 字段。
+0.1.x 发布了用于读取结果响应体的 `BodyDataReader` trait：`client` 下是 `get_all_data()`、`take_body()`、`set_body()`、`try_next()`，`types::operation` 下是 `get_all_data()`、`get_all_data_as_string()`、`take_body()`、`set_body_data()`、`get_cached_body_data()`。1.x 不再有该 trait，流式响应体通过结果模型本身读取：`GetObjectResult` 提供 inherent 方法 `body_mut()` 与 `take_body()`，`OperationOutput` 保留其公开的 `body` 字段。1.x 的响应体是普通的 `BodyStream`，不再是 `Option`：结果始终持有一个可读的流，空的流立即读取结束。
 
 | 0.1.x | 1.x |
 |:------|:----|
-| `result.get_all_data().await` | 对 `result.body_mut()` 逐块读取，或 `result.take_body().map(ResponseBody::Stream).unwrap_or_default().into_bytes().await` |
+| `result.get_all_data().await` | 对 `result.body_mut()` 逐块读取，或 `ResponseBody::Stream(result.take_body()).into_bytes().await` |
 | `result.get_all_data_as_string().await` | 同样读到结尾，再用 `String::from_utf8_lossy` 转换 |
-| `result.try_next().await` | 在 `result.body_mut().unwrap()` 上调用 `body.try_next().await`，来自 `futures_util::TryStreamExt` |
-| `result.set_body(body)` | 无对应接口：`take_body()` 将流移出，该字段仍为 crate 私有 |
+| `result.try_next().await` | `result.body_mut().try_next().await`，来自 `futures_util::TryStreamExt` |
+| `result.body`，公开的 `Option<BodyStream>` | 无对应接口：该字段仍为 crate 私有，通过 `body_mut()` 或 `take_body()` 访问流 |
+| `result.set_body(body)` | 无对应接口：`take_body()` 将流移出，原位留下一个空的流 |
 | `result.set_body_data(data)`、`result.get_cached_body_data()` | 无对应接口：结果不再缓存响应体 |
 | `output.get_all_data().await` | `output.body.into_bytes().await` |
 
-流的类型也随之变化：0.1.x 交出的是 `Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>`，1.x 交出的是 `BodyStream` 结构体，其数据块错误类型为 `Box<dyn std::error::Error + Send + Sync>`。提前结束读取用 `result.body_mut().unwrap().close()`，或直接丢弃 `take_body()` 取出的流。
+流的类型也随之变化：0.1.x 交出的是 `Pin<Box<dyn Stream<Item = Result<Bytes, reqwest::Error>> + Send>>`，1.x 交出的是 `BodyStream` 结构体，其数据块错误类型为 `Box<dyn std::error::Error + Send + Sync>`。提前结束读取用 `result.body_mut().close()`，或直接丢弃 `take_body()` 取出的流。
 
 ```rust
 use futures_util::TryStreamExt;
 
 let mut data: Vec<u8> = Vec::new();
-while let Some(body) = result.body_mut() {
-    match body.try_next().await? {
-        Some(chunk) => data.extend_from_slice(&chunk),
-        None => break,
-    }
+while let Some(chunk) = result.body_mut().try_next().await? {
+    data.extend_from_slice(&chunk);
 }
 ```
 
-`body_mut()` 以借用方式交出流：一次在等待响应体时被取消的读取不会带走流，未读的部分仍可继续读取。逐块读取需要依赖 `futures-util`，`BodyStream` 实现的正是它的 `Stream` trait。
+`body_mut()` 以借用方式交出流：一次在等待响应体时被取消的读取不会带走流，未读的部分仍可继续读取。读取返回 `None` 表示响应体已读完，`take_body()` 之后同样如此。逐块读取需要依赖 `futures-util`，`BodyStream` 实现的正是它的 `Stream` trait。
 
 ## User-Agent
 

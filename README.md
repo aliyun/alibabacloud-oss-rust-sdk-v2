@@ -31,6 +31,7 @@ alibabacloud-oss-rust-sdk-v2 is the developer preview for the v2 of the OSS SDK 
 - **Flexible Request Body** -- construct from text, bytes, or an async stream
 - **Paginators** -- `paginator()` walks every page of a listing, through `has_next()`/`next_page()` or a `Stream`
 - **Existence Checks** -- `is_object_exist()` and `is_bucket_exist()` turn one metadata request into a `bool`
+- **File-Like API** -- read and seek OSS objects asynchronously, with optional concurrent prefetch
 - **Agentic Bucket APIs** -- `AgenticBucketClient` and `new_bucket_space_client()` for the agentic bucket and its bucket spaces, expanding a short name into the `{bucket}-{account-id}-{region}-ab-apsr` / `-bs-apsr` name the request is signed with
 - **Configurable Transport & Endpoints** -- timeouts, proxy, path-style/CNAME, internal/dual-stack/accelerate endpoints
 - **Logging** -- configurable log level and custom log printer

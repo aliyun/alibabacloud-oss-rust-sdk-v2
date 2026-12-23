@@ -15,7 +15,7 @@ use std::collections::HashMap;
 /// when the transform merges them into [`OperationInput`](crate::OperationInput);
 /// query parameter keys stay case-sensitive end to end. Reach it through the
 /// request's `set_header`/`set_parameter`/`get_headers`/`get_parameters` methods.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct RequestCommon {
     /// Custom HTTP headers (raw keys; normalized at transform time).
     pub(crate) headers: HashMap<String, String>,

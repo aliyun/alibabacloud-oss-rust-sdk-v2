@@ -16,6 +16,7 @@ use crate::ClientError;
 use crate::FileContent;
 use crate::OperationOptions;
 use crate::ServiceError;
+use crate::fs::{OpenOptions, ReadOnlyFile};
 use crate::models::{
     GetBucketAclRequest, GetObjectMetaRequest, GetObjectRequest, PutObjectRequest, PutObjectResult,
 };
@@ -598,6 +599,103 @@ impl super::Client {
             }
             ask.request.range = Some(format!("bytes={}-", written));
         }
+    }
+
+    /// Opens a whole object for single-stream reading and seeking.
+    ///
+    /// Seeking only moves the cursor; a later read may send a range request. Call
+    /// [`Self::open_object_with_options`] to enable concurrent prefetch.
+    ///
+    /// # Arguments
+    ///
+    /// * `bucket` - The name of the bucket.
+    /// * `key` - The name of the object.
+    ///
+    /// # Returns
+    ///
+    /// Returns a [`ReadOnlyFile`] with metadata from HEAD; the body is fetched on demand.
+    ///
+    /// # Errors
+    ///
+    /// An error if the bucket or key is empty or the HEAD request fails.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// match client.open_object("example-bucket", "data.bin").await {
+    ///     Ok(file) => println!("object length: {:?}", file.metadata().content_length()),
+    ///     Err(err) => eprintln!("Error: {}", err),
+    /// }
+    /// # })
+    /// ```
+    pub async fn open_object(
+        &self,
+        bucket: &str,
+        key: &str,
+    ) -> Result<ReadOnlyFile, Box<dyn std::error::Error + Send + Sync>> {
+        self.open_object_with_options(bucket, key, &OpenOptions::default())
+            .await
+    }
+
+    /// Opens a whole object with optional concurrent prefetch.
+    ///
+    /// Opening fetches metadata with HEAD; reads fetch the body on demand. Prefetch can start
+    /// after the configured sequential read threshold if the object's length and an ETag or
+    /// Last-Modified header are known. Reaching the out-of-order read threshold disables
+    /// prefetch for this handle. As with [`Self::open_object`], seeking only moves the cursor.
+    ///
+    /// # Arguments
+    ///
+    /// * `bucket` - The name of the bucket.
+    /// * `key` - The name of the object.
+    /// * `options` - The [`OpenOptions`] selecting the version, prefetch, and per-request settings.
+    ///
+    /// # Errors
+    ///
+    /// The same errors as [`Self::open_object`], or an error if enabled prefetch options exceed
+    /// the supported window limits.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::fs::OpenOptions;
+    /// # use alibabacloud_oss_v2::OperationOptions;
+    /// # use std::io::SeekFrom;
+    /// # use tokio::io::{AsyncReadExt, AsyncSeekExt};
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let options = OpenOptions::default()
+    ///     .enable_prefetch(true)
+    ///     .version_id("example-version-id")
+    ///     .operation_options(OperationOptions::default().with_retry_max_attempts(4));
+    /// let mut file = client
+    ///     .open_object_with_options("example-bucket", "data.bin", &options)
+    ///     .await
+    ///     .unwrap();
+    ///
+    /// let mut header = [0; 4];
+    /// file.read_exact(&mut header).await.unwrap();
+    ///
+    /// file.seek(SeekFrom::Start(1024)).await.unwrap();
+    /// let mut data = [0; 4];
+    /// file.read_exact(&mut data).await.unwrap();
+    /// # })
+    /// ```
+    pub async fn open_object_with_options(
+        &self,
+        bucket: &str,
+        key: &str,
+        options: &OpenOptions,
+    ) -> Result<ReadOnlyFile, Box<dyn std::error::Error + Send + Sync>> {
+        ReadOnlyFile::open(self.clone(), bucket, key, options).await
     }
 }
 

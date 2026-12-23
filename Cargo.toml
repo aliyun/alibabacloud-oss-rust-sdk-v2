@@ -29,6 +29,7 @@ chrono = { version = "0.4.34", default-features = false, features = ["std", "clo
 futures-util = { version = "0.3", default-features = false, features = [
     "std",
     "async-await",
+    "io",
 ] }
 hmac = "0.13"
 http = "1.0"

@@ -117,6 +117,8 @@ my-bucket --key my-object`.
 |--------|-----|
 | [is_object_exist.rs](src/bin/is_object_exist.rs) | IsObjectExist (built on GetObjectMeta) |
 | [is_bucket_exist.rs](src/bin/is_bucket_exist.rs) | IsBucketExist (built on GetBucketAcl) |
+| [open_object.rs](src/bin/open_object.rs) | ReadOnlyFile through `open_object` (metadata, read, seek) |
+| [open_object_with_options.rs](src/bin/open_object_with_options.rs) | ReadOnlyFile through `open_object_with_options` (prefetch window, version, request options) |
 
 ## Generic
 

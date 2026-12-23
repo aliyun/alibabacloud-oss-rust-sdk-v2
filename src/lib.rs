@@ -4,6 +4,7 @@ pub mod agentic;
 pub mod client;
 pub mod config;
 pub mod credential;
+pub mod fs;
 pub(crate) mod internal;
 pub mod log;
 pub mod models;

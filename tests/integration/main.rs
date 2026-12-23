@@ -23,6 +23,7 @@ mod bucket_transfer_acceleration;
 mod bucket_versioning;
 mod client_integration;
 mod extensions;
+mod fs;
 mod invoke_operation;
 mod object_acl;
 mod object_append;

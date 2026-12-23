@@ -48,6 +48,7 @@ struct RecordedRequest {
     headers: HeaderMap,
     body_len: Option<u64>,
     stream_response: bool,
+    read_write_timeout: Option<Duration>,
     timeout: Option<Duration>,
 }
 
@@ -102,6 +103,7 @@ impl HttpTransport for MockTransport {
             headers: request.headers.clone(),
             body_len: request.body.as_ref().and_then(|b| b.content_length()),
             stream_response: options.stream_response,
+            read_write_timeout: options.read_write_timeout,
             timeout: options.timeout,
         });
         let mut response = self
@@ -434,6 +436,52 @@ async fn operation_timeout_reaches_the_transport() {
         .unwrap();
     let unset = mock.requests.lock().unwrap()[1].timeout;
     assert_eq!(unset, None);
+}
+
+/// `timeout_only` reaches the transport as a budget at the top of the range, and an
+/// unset flag passes the budget the options carry.
+#[tokio::test]
+async fn timeout_only_reaches_the_transport() {
+    let mock = Arc::new(MockTransport::new());
+    for id in ["id-1", "id-2", "id-3"] {
+        mock.push_response(StatusCode::OK, id, "");
+    }
+    let inner = mock_client(base_config(), mock.clone());
+
+    inner
+        .invoke_operation(
+            put_bucket_acl_input(),
+            OperationOptions::default()
+                .with_read_write_timeout(Duration::from_secs(3))
+                .with_timeout(Duration::from_secs(30)),
+        )
+        .await
+        .unwrap();
+    let recorded = mock.requests.lock().unwrap()[0].read_write_timeout;
+    assert_eq!(recorded, Some(Duration::from_secs(3)));
+
+    inner
+        .invoke_operation(
+            put_bucket_acl_input(),
+            OperationOptions::default()
+                .with_read_write_timeout(Duration::from_secs(3))
+                .with_timeout(Duration::from_secs(30))
+                .with_timeout_only(true),
+        )
+        .await
+        .unwrap();
+    let sent = mock.requests.lock().unwrap()[1].read_write_timeout;
+    assert_eq!(sent, Some(Duration::MAX));
+    let named = mock.requests.lock().unwrap()[1].timeout;
+    assert_eq!(named, Some(Duration::from_secs(30)));
+
+    // A closed flag with no budget of its own leaves the transport to inherit.
+    inner
+        .invoke_operation(put_bucket_acl_input(), OperationOptions::default())
+        .await
+        .unwrap();
+    let inherited = mock.requests.lock().unwrap()[2].read_write_timeout;
+    assert_eq!(inherited, None);
 }
 
 #[tokio::test]

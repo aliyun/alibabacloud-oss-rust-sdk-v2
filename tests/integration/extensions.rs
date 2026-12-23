@@ -1,10 +1,12 @@
-// Integration tests for the extension methods: is_object_exist, is_bucket_exist.
+// Integration tests for the extension methods: the existence checks and the file-backed
+// upload and download.
 
 use crate::common::*;
 use crate::env_config_or_skip;
 
 use alibabacloud_oss_v2::OperationOptions;
-use alibabacloud_oss_v2::models::{DeleteObjectRequest, PutObjectRequest};
+use alibabacloud_oss_v2::models::{DeleteObjectRequest, GetObjectRequest, PutObjectRequest};
+use alibabacloud_oss_v2::{ClientError, RequestBody};
 
 #[tokio::test]
 #[serial_test::serial]
@@ -301,5 +303,276 @@ async fn test_put_object_from_file_with_a_missing_path() {
         "a body that never arrived leaves no object behind"
     );
 
+    delete_bucket(&client, &bucket).await;
+}
+
+/// The bytes at `path`, read until two reads a millisecond apart agree.
+async fn read_back(path: &std::path::Path) -> Vec<u8> {
+    let mut last: Vec<u8> = Vec::new();
+    for _ in 0..20 {
+        tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        let bytes = tokio::fs::read(path).await.unwrap();
+        if bytes == last {
+            return bytes;
+        }
+        last = bytes;
+    }
+    last
+}
+
+/// A directory of the download cases.
+fn download_dir(case: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir()
+        .join(format!("oss_rust_sdk_get_to_file_{}", std::process::id()))
+        .join(case);
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).expect("the directory is created");
+    dir
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_get_object_to_file() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("to-file");
+
+    create_bucket(&client, &bucket).await;
+
+    // Above the 64 KiB chunk size: the download reads the body in pieces.
+    let content: Vec<u8> = (0..200 * 1024).map(|i| (i % 251) as u8).collect();
+    client
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            body: Some(RequestBody::from_bytes(content.clone())),
+            ..Default::default()
+        })
+        .await
+        .expect("put_object failed");
+
+    let dir = download_dir("whole");
+    let path = dir.join("object.bin");
+    std::fs::write(&path, b"previous").expect("the local file is written");
+
+    let mut request = GetObjectRequest {
+        bucket: Some(bucket.clone()),
+        key: Some(key.clone()),
+        ..Default::default()
+    };
+    match client.get_object_to_file(&mut request, &path).await {
+        Ok(_) => {}
+        Err(err) => panic!("get_object_to_file failed: {err}"),
+    };
+
+    assert_eq!(read_back(&path).await, content, "the file holds the object");
+
+    std::fs::remove_dir_all(&dir).ok();
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_get_object_to_file_of_an_empty_object() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("to-file-empty");
+
+    create_bucket(&client, &bucket).await;
+    client
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            body: Some(RequestBody::from_bytes(Vec::new())),
+            ..Default::default()
+        })
+        .await
+        .expect("put_object failed");
+
+    let dir = download_dir("empty");
+    let path = dir.join("object.bin");
+
+    client
+        .get_object_to_file(
+            &mut GetObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(key.clone()),
+                ..Default::default()
+            },
+            &path,
+        )
+        .await
+        .expect("get_object_to_file failed");
+
+    assert_eq!(
+        read_back(&path).await,
+        b"",
+        "an empty object lands as an empty file"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_get_object_to_file_refuses_a_request_for_part_of_the_object() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("to-file-partial");
+
+    create_bucket(&client, &bucket).await;
+    put_text(&client, &bucket, &key, "the whole object stays whole").await;
+
+    let dir = download_dir("partial");
+    let path = dir.join("object.bin");
+
+    let mut typed_range = GetObjectRequest {
+        bucket: Some(bucket.clone()),
+        key: Some(key.clone()),
+        ..Default::default()
+    };
+    typed_range.range = Some("bytes=0-3".to_string());
+
+    let mut header_range = GetObjectRequest {
+        bucket: Some(bucket.clone()),
+        key: Some(key.clone()),
+        ..Default::default()
+    };
+    header_range.set_header("Range", "bytes=0-3");
+
+    let mut processed = GetObjectRequest {
+        bucket: Some(bucket.clone()),
+        key: Some(key.clone()),
+        ..Default::default()
+    };
+    processed.process = Some("image/resize,w_100".to_string());
+
+    for mut request in [typed_range, header_range, processed] {
+        let err = match client.get_object_to_file(&mut request, &path).await {
+            Ok(_) => panic!("the request states part of the object"),
+            Err(err) => err,
+        };
+        assert_eq!(
+            err.downcast_ref::<ClientError>().unwrap().code(),
+            "InvalidParameter",
+            "{err}"
+        );
+    }
+
+    assert_eq!(
+        std::fs::read_dir(&dir).unwrap().count(),
+        0,
+        "a refused download leaves no file"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_get_object_to_file_reports_a_missing_object() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+
+    create_bucket(&client, &bucket).await;
+
+    let dir = download_dir("absent");
+    let path = dir.join("object.bin");
+    std::fs::write(&path, b"previous").expect("the local file is written");
+
+    let err = match client
+        .get_object_to_file(
+            &mut GetObjectRequest {
+                bucket: Some(bucket.clone()),
+                key: Some(unique_key("never-written")),
+                ..Default::default()
+            },
+            &path,
+        )
+        .await
+    {
+        Ok(_) => panic!("the object was never written"),
+        Err(err) => err,
+    };
+
+    assert_eq!(service_error(err.as_ref()).error_code(), "NoSuchKey");
+    assert_eq!(
+        read_back(&path).await,
+        b"",
+        "the file was opened for the download, and a missing object leaves it emptied"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_get_object_to_file_with_options() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("to-file-options");
+
+    create_bucket(&client, &bucket).await;
+    let content: Vec<u8> = (0..1024).map(|i| (i % 251) as u8).collect();
+    client
+        .put_object(&PutObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            body: Some(RequestBody::from_bytes(content.clone())),
+            ..Default::default()
+        })
+        .await
+        .expect("put_object failed");
+
+    let mut request = GetObjectRequest {
+        bucket: Some(bucket.clone()),
+        key: Some(key.clone()),
+        ..Default::default()
+    };
+
+    let dir = download_dir("options");
+    let path = dir.join("object.bin");
+    let options = OperationOptions::default().with_retry_max_attempts(1);
+    client
+        .get_object_to_file_with_options(&mut request, &path, options)
+        .await
+        .expect("get_object_to_file_with_options failed");
+    assert_eq!(read_back(&path).await, content);
+
+    // A download whose first request never got an answer leaves the path opened and empty.
+    let gone = dir.join("given-up.bin");
+    std::fs::write(&gone, b"previous").expect("the local file is written");
+    let options = OperationOptions::default().with_timeout(std::time::Duration::from_millis(1));
+    let err = match client
+        .get_object_to_file_with_options(&mut request, &gone, options)
+        .await
+    {
+        Ok(_) => panic!("the download was given one millisecond"),
+        Err(err) => err,
+    };
+    assert!(
+        err.to_string().contains("operation timed out"),
+        "the deadline is what ended the download: {err}"
+    );
+    assert_eq!(read_back(&gone).await, b"");
+    assert_eq!(
+        read_back(&path).await,
+        content,
+        "the first download still holds the object"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+    remove_object(&client, &bucket, &key).await;
     delete_bucket(&client, &bucket).await;
 }

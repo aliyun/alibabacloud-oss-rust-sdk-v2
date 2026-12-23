@@ -5,12 +5,16 @@
 //! A result that carries a stream hands it out by reference, and a chunk is
 //! taken with [`futures_util::StreamExt::next`] or
 //! [`futures_util::TryStreamExt::try_next`]. A stream is always present, and one
-//! with nothing to read ends at once.
+//! with nothing to read ends at once. A response body read as bytes instead of
+//! chunks goes through [`BodyStream::into_async_read`].
 
 use bytes::Bytes;
 use futures_util::Stream;
 use futures_util::StreamExt;
+use futures_util::TryStreamExt;
+use futures_util::io::AsyncRead;
 use std::fmt;
+use std::io;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -88,6 +92,31 @@ impl BodyStream {
     /// ```
     pub fn close(&mut self) {
         self.0 = Chunks::default();
+    }
+
+    /// The body as a reader, for a consumer that reads bytes rather than chunks.
+    ///
+    /// The reader holds this stream and nothing else. Dropping it stops the transfer, as
+    /// closing the stream does.
+    ///
+    /// ```
+    /// use alibabacloud_oss_v2::BodyStream;
+    /// use bytes::Bytes;
+    /// use futures_util::io::AsyncReadExt;
+    ///
+    /// # tokio_test::block_on(async {
+    /// type BoxError = Box<dyn std::error::Error + Send + Sync>;
+    /// let body = BodyStream::new(futures_util::stream::iter(vec![
+    ///     Ok::<_, BoxError>(Bytes::from_static(b"pay")),
+    ///     Ok(Bytes::from_static(b"load")),
+    /// ]));
+    /// let mut data = Vec::new();
+    /// body.into_async_read().read_to_end(&mut data).await.unwrap();
+    /// assert_eq!(data, b"payload");
+    /// # });
+    /// ```
+    pub fn into_async_read(self) -> impl AsyncRead + Unpin + Send {
+        self.0.map_err(io::Error::other).into_async_read()
     }
 
     /// Reads the remaining chunks into one buffer.
@@ -503,6 +532,107 @@ mod tests {
         let (mut body, dropped) = notified();
 
         body.close();
+        assert!(dropped.load(Ordering::SeqCst));
+    }
+
+    /// The reader answers a buffer smaller than a chunk and joins what is left over.
+    #[tokio::test]
+    async fn an_async_read_joins_the_chunks() {
+        use futures_util::io::AsyncReadExt;
+
+        let mut reader = streamed(&["pay", "loa", "d"]).into_async_read();
+        let mut buf = [0u8; 2];
+        assert_eq!(reader.read(&mut buf).await.unwrap(), 2);
+        assert_eq!(&buf, b"pa");
+
+        let mut rest = Vec::new();
+        reader.read_to_end(&mut rest).await.unwrap();
+        assert_eq!(rest, b"yload");
+    }
+
+    /// A body with no chunks, taken or left as the result made it, reads as the end.
+    #[tokio::test]
+    async fn an_async_read_of_an_empty_body_ends_at_once() {
+        use futures_util::io::AsyncReadExt;
+
+        let mut reader = streamed(&[]).into_async_read();
+        let mut buf = [0u8; 8];
+        assert_eq!(reader.read(&mut buf).await.unwrap(), 0);
+        assert_eq!(reader.read(&mut buf).await.unwrap(), 0);
+
+        let mut taken = Vec::new();
+        Reader::default()
+            .take_body()
+            .into_async_read()
+            .read_to_end(&mut taken)
+            .await
+            .unwrap();
+        assert!(taken.is_empty());
+    }
+
+    /// A chunk that fails ends the read, and the chunk error stays reachable.
+    #[tokio::test]
+    async fn an_async_read_reports_the_chunk_error() {
+        use futures_util::io::AsyncReadExt;
+
+        let body = BodyStream::new(futures_util::stream::iter(vec![
+            Ok::<_, BoxError>(Bytes::from_static(b"pay")),
+            Err("broken pipe".into()),
+        ]));
+        let mut reader = body.into_async_read();
+        let mut read = Vec::new();
+        let err = reader.read_to_end(&mut read).await.unwrap_err();
+
+        assert_eq!(
+            read, b"pay",
+            "the bytes ahead of the failure are handed over"
+        );
+        assert_eq!(err.kind(), io::ErrorKind::Other);
+        assert_eq!(err.get_ref().unwrap().to_string(), "broken pipe");
+    }
+
+    /// A read cancelled while it waits on the body keeps the chunk released afterwards.
+    #[tokio::test]
+    async fn a_cancelled_read_keeps_the_bytes() {
+        use futures_util::io::AsyncReadExt;
+
+        let gate = Arc::new(std::sync::Mutex::new(Gate {
+            ready: false,
+            waker: None,
+        }));
+        let mut reader = BodyStream::new(Gated {
+            emitted: false,
+            shared: gate.clone(),
+        })
+        .into_async_read();
+
+        let mut buf = [0u8; 8];
+        assert_eq!(reader.read(&mut buf).await.unwrap(), 1);
+        assert_eq!(&buf[..1], b"a");
+
+        // A caller-side deadline drops a read that is still waiting on the body.
+        let _ =
+            tokio::time::timeout(std::time::Duration::from_millis(10), reader.read(&mut buf)).await;
+
+        {
+            let mut held = gate.lock().unwrap_or_else(|err| err.into_inner());
+            held.ready = true;
+            if let Some(waker) = held.waker.take() {
+                waker.wake();
+            }
+        }
+        assert_eq!(reader.read(&mut buf).await.unwrap(), 1);
+        assert_eq!(&buf[..1], b"b", "the released chunk is still in the reader");
+    }
+
+    /// Dropping the reader releases the transport behind the body, as `close` does.
+    #[test]
+    fn dropping_the_reader_releases_the_stream() {
+        let (body, dropped) = notified();
+        let reader = body.into_async_read();
+        assert!(!dropped.load(Ordering::SeqCst));
+
+        drop(reader);
         assert!(dropped.load(Ordering::SeqCst));
     }
 }

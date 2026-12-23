@@ -1,7 +1,7 @@
 //! Filesystem calls the SDK makes on its own account: the probe of a file it is about to
-//! send, and the chunked read of a file body. Both wait on the runtime's blocking pool: a
-//! slow or stalled mount cannot tie up the thread that polls the transfer, and an outer
-//! deadline can still cut the wait.
+//! send, the chunked read of a file body, and the file a download writes into. Reads and
+//! writes wait on the runtime's blocking pool: a slow or stalled mount cannot tie up the thread
+//! that polls the transfer, and an outer deadline can still cut the wait.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,25 @@ use futures_util::{StreamExt, TryStreamExt};
 use tokio_util::codec::{BytesCodec, FramedRead};
 
 use crate::types::{BODY_CHUNK_SIZE, BoxError, ByteStream};
+
+/// What the file at the path is opened for.
+#[derive(Clone, Copy)]
+pub(crate) enum OpenMode {
+    Read,
+    /// Write over the file, emptying what was there and making one where there is none.
+    Write,
+}
+
+/// Opens `path` for the SDK's own use.
+pub(crate) async fn open_file(path: &Path, mode: OpenMode) -> io::Result<tokio::fs::File> {
+    let mut options = tokio::fs::OpenOptions::new();
+    match mode {
+        OpenMode::Read => options.read(true),
+        OpenMode::Write => options.write(true).create(true).truncate(true),
+    }
+    .open(path)
+    .await
+}
 
 /// The metadata of `path`, stating its size and whether it is a regular file.
 pub(crate) async fn file_metadata(path: &Path) -> io::Result<std::fs::Metadata> {
@@ -55,7 +74,7 @@ pub(crate) fn file_chunks(path: PathBuf, offset: u64, length: Option<u64>) -> By
                             // An empty range needs no handle.
                             return None;
                         }
-                        let mut file = match tokio::fs::File::open(&path).await {
+                        let mut file = match open_file(&path, OpenMode::Read).await {
                             Ok(file) => file,
                             Err(e) => return Some((Err(e), State::Done)),
                         };
@@ -121,6 +140,7 @@ pub(crate) fn file_chunks(path: PathBuf, offset: u64, length: Option<u64>) -> By
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::AsyncWriteExt;
 
     async fn drain(mut stream: ByteStream) -> Result<Vec<u8>, BoxError> {
         let mut out = Vec::new();
@@ -131,9 +151,7 @@ mod tests {
     }
 
     fn sample(name: &str, content: &[u8]) -> PathBuf {
-        let dir = std::env::temp_dir().join("oss_fs_utils_test");
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(name);
+        let path = dir().join(name);
         std::fs::write(&path, content).unwrap();
         path
     }
@@ -189,7 +207,52 @@ mod tests {
         );
     }
 
+    /// The scratch directory of this test process.
     fn dir() -> PathBuf {
-        std::env::temp_dir().join("oss_fs_utils_test")
+        let dir = std::env::temp_dir().join(format!("oss_fs_utils_test.{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// The bytes at `path`, read until two reads a millisecond apart agree.
+    async fn read_back(path: &std::path::Path) -> Vec<u8> {
+        let mut last: Vec<u8> = Vec::new();
+        for _ in 0..20 {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+            let bytes = tokio::fs::read(path).await.unwrap();
+            if bytes == last {
+                return bytes;
+            }
+            last = bytes;
+        }
+        last
+    }
+
+    #[tokio::test]
+    async fn opening_for_writing_empties_the_file_at_the_path() {
+        let path = sample("target.bin", b"previous");
+
+        let file = open_file(&path, OpenMode::Write).await.unwrap();
+        assert!(file.metadata().await.unwrap().is_file());
+        assert_eq!(read_back(&path).await, b"");
+
+        let err = match open_file(&dir().join("absent").join("file.bin"), OpenMode::Write).await {
+            Ok(_) => panic!("the directory the file goes in is not there"),
+            Err(err) => err,
+        };
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[tokio::test]
+    async fn writes_land_at_the_position_the_handle_reached() {
+        let path = dir().join("written.bin");
+        let mut file = open_file(&path, OpenMode::Write).await.unwrap();
+        file.write_all(b"abc").await.unwrap();
+
+        // One handle carries both stretches.
+        file.write_all(b"de").await.unwrap();
+        drop(file);
+
+        assert_eq!(read_back(&path).await, b"abcde");
     }
 }

@@ -3,19 +3,66 @@
 //! calls the operation and reads the answer off the result or the error, so anything
 //! the wrapper does not know how to read is returned to the caller unchanged.
 //!
-//! The file-backed wrappers live here too. They take the request mutably, set its body to
-//! the file for the duration of the call and clear it again before returning.
+//! The file-backed wrappers take the request mutably and put it back the way it came.
 
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
+use futures_util::io::AsyncReadExt;
+use tokio::io::AsyncWriteExt;
+
 use crate::ClientError;
 use crate::FileContent;
 use crate::OperationOptions;
 use crate::ServiceError;
-use crate::models::{GetBucketAclRequest, GetObjectMetaRequest, PutObjectRequest, PutObjectResult};
-use crate::utils::file_metadata;
+use crate::models::{
+    GetBucketAclRequest, GetObjectMetaRequest, GetObjectRequest, PutObjectRequest, PutObjectResult,
+};
+use crate::types::BODY_CHUNK_SIZE;
+use crate::utils::{OpenMode, file_metadata, open_file};
+
+/// The range behavior a download asks with: a range past the end of the object is answered with an
+/// error rather than with the whole object.
+const RANGE_BEHAVIOR_STANDARD: &str = "standard";
+
+/// The first byte a `Content-Range` value states, as `bytes 6-9/10` states 6.
+fn content_range_start(value: &str) -> Option<u64> {
+    value
+        .split_whitespace()
+        .nth(1)?
+        .split('-')
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// Refuses a request that asks for part of an object, or for a processed form of one. The typed
+/// fields state it themselves; of the extension bag only a `Range` header and an `x-oss-process`
+/// parameter can, and the behavior a caller set there is overwritten by the download's own.
+fn refuse_a_partial_request(request: &GetObjectRequest) -> Result<(), ClientError> {
+    let stated_range = request.range.is_some()
+        || request.range_behavior.is_some()
+        || request
+            .get_headers()
+            .keys()
+            .any(|name| name.eq_ignore_ascii_case("range"));
+    if stated_range {
+        return Err(ClientError::new(
+            "InvalidParameter",
+            "get_object_to_file downloads a whole object; the request states a range",
+        ));
+    }
+
+    if request.process.is_some() || request.get_parameters().contains_key("x-oss-process") {
+        return Err(ClientError::new(
+            "InvalidParameter",
+            "get_object_to_file downloads the object as stored; the request states processing",
+        ));
+    }
+
+    Ok(())
+}
 
 /// Whether the object is missing, as GetObjectMeta reports it.
 ///
@@ -375,6 +422,183 @@ impl super::Client {
         let guard = FileBodyGuard { request };
         self.put_object_with_options(&*guard.request, options).await
     }
+
+    /// Downloads an object to a local file.
+    ///
+    /// The file is opened before the object is asked for, emptying what was at the path, and the
+    /// body is written into it as it arrives. A download that ends in an error leaves the bytes it
+    /// had written. A body that breaks part way through is asked for again from the offset the file
+    /// reached, until the object arrives or a request fails -- the ETag the answers state is what
+    /// says they describe the same object.
+    ///
+    /// The object is read as stored: a request that states a range, a range behavior or a
+    /// processing parameter -- in its fields or in its custom headers and query parameters -- is
+    /// refused. Every request is sent in the standard range behavior, and what the caller set is
+    /// put back on the request before the call returns.
+    ///
+    /// The call uses the retry and timeout settings from the client configuration. Call
+    /// [`Self::get_object_to_file_with_options`] to override them for a single download.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `GetObjectRequest` naming the bucket and the key.
+    /// * `filepath` - The path the object is written to. Its directory has to exist.
+    ///
+    /// # Returns
+    ///
+    /// Returns a `Result` holding `()` once the whole object is at `filepath`, or an error. The
+    /// bytes are with the operating system then, which is not the same as being on the storage.
+    ///
+    /// # Errors
+    ///
+    /// An error when the request states a range or processing, when the file cannot be opened or
+    /// written, or when the download fails. Each of them leaves a partial file at the path.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::GetObjectRequest;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let mut request = GetObjectRequest {
+    ///     bucket: Some("example-bucket".to_string()),
+    ///     key: Some("example.txt".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// match client.get_object_to_file(&mut request, "path/to/example.txt").await {
+    ///     Ok(_) => println!("downloaded to path/to/example.txt"),
+    ///     Err(err) => eprintln!("Error: {}", err),
+    /// }
+    /// # })
+    /// ```
+    pub async fn get_object_to_file(
+        &self,
+        request: &mut GetObjectRequest,
+        filepath: impl AsRef<Path>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        self.get_object_to_file_with_options(request, filepath, OperationOptions::default())
+            .await
+    }
+
+    /// Downloads an object to a local file, overriding the retry and timeout settings of the
+    /// requests it sends.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `GetObjectRequest` naming the bucket and the key.
+    /// * `filepath` - The path the object is written to. Its directory has to exist.
+    /// * `options` - The per-operation options every request of the download is sent with.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::GetObjectRequest;
+    /// # use alibabacloud_oss_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let mut request = GetObjectRequest {
+    ///     bucket: Some("example-bucket".to_string()),
+    ///     key: Some("data.bin".to_string()),
+    ///     ..Default::default()
+    /// };
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(30))
+    ///     .with_timeout(Duration::from_secs(600));
+    ///
+    /// match client
+    ///     .get_object_to_file_with_options(&mut request, "path/to/data.bin", options)
+    ///     .await
+    /// {
+    ///     Ok(_) => println!("downloaded to path/to/data.bin"),
+    ///     Err(err) => eprintln!("Error: {}", err),
+    /// }
+    /// # })
+    /// ```
+    pub async fn get_object_to_file_with_options(
+        &self,
+        request: &mut GetObjectRequest,
+        filepath: impl AsRef<Path>,
+        options: OperationOptions,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        if let Err(err) = refuse_a_partial_request(&*request) {
+            return Err(Box::new(err));
+        }
+
+        // The file is opened before the object is asked for.
+        let mut file = open_file(filepath.as_ref(), OpenMode::Write).await?;
+        let ask = ResumeGuard::new(request);
+        let mut buf = vec![0u8; BODY_CHUNK_SIZE];
+        let mut written: u64 = 0;
+        let mut stated: Option<String> = None;
+
+        loop {
+            let mut result = self
+                .get_object_with_options(&*ask.request, options.clone())
+                .await?;
+
+            // A resumed stretch answers with the range that was asked for.
+            if written > 0
+                && (result.status() != 206
+                    || content_range_start(result.content_range()) != Some(written))
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "the resumed response states {:?} where the file holds {written} bytes",
+                        result.content_range()
+                    ),
+                )
+                .into());
+            }
+
+            // Of the same object, which the ETag says.
+            let etag = result.etag();
+            if !etag.is_empty() {
+                match &stated {
+                    Some(wanted) if etag != wanted => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            format!(
+                                "the resumed response states {etag} where the download started at {wanted}"
+                            ),
+                        )
+                        .into());
+                    }
+                    Some(_) => {}
+                    None => stated = Some(etag.to_string()),
+                }
+            }
+
+            let mut reader = result.take_body().into_async_read();
+            loop {
+                match reader.read(&mut buf).await {
+                    Ok(0) => {
+                        // The last stretch can still be on its way to the file.
+                        file.flush().await?;
+                        return Ok(());
+                    }
+                    Ok(n) => {
+                        if let Err(err) = file.write_all(&buf[..n]).await {
+                            return Err(err.into());
+                        }
+                        written += n as u64;
+                    }
+                    // What a break cost is with the file, and the next request asks for it back.
+                    Err(_) => break,
+                }
+            }
+            ask.request.range = Some(format!("bytes={}-", written));
+        }
+    }
 }
 
 /// Clears the body a file upload set, once the upload is over.
@@ -388,5 +612,32 @@ struct FileBodyGuard<'a> {
 impl Drop for FileBodyGuard<'_> {
     fn drop(&mut self) {
         self.request.body = None;
+    }
+}
+
+/// The request a download sends, with the range and the range behavior it sets put back once it is
+/// over -- also when the future is dropped mid-download.
+struct ResumeGuard<'a> {
+    request: &'a mut GetObjectRequest,
+    range: Option<String>,
+    range_behavior: Option<String>,
+}
+
+impl<'a> ResumeGuard<'a> {
+    fn new(request: &'a mut GetObjectRequest) -> Self {
+        Self {
+            range: request.range.clone(),
+            range_behavior: request
+                .range_behavior
+                .replace(RANGE_BEHAVIOR_STANDARD.to_string()),
+            request,
+        }
+    }
+}
+
+impl Drop for ResumeGuard<'_> {
+    fn drop(&mut self) {
+        self.request.range = self.range.take();
+        self.request.range_behavior = self.range_behavior.take();
     }
 }

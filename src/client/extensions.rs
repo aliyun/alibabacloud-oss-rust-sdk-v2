@@ -2,10 +2,20 @@
 //! type of their own. Each one is a thin wrapper -- it builds the underlying request,
 //! calls the operation and reads the answer off the result or the error, so anything
 //! the wrapper does not know how to read is returned to the caller unchanged.
+//!
+//! The file-backed wrappers live here too. They take the request mutably, set its body to
+//! the file for the duration of the call and clear it again before returning.
 
+use std::io;
+use std::path::Path;
+use std::sync::Arc;
+
+use crate::ClientError;
+use crate::FileContent;
 use crate::OperationOptions;
 use crate::ServiceError;
-use crate::models::{GetBucketAclRequest, GetObjectMetaRequest};
+use crate::models::{GetBucketAclRequest, GetObjectMetaRequest, PutObjectRequest, PutObjectResult};
+use crate::utils::file_metadata;
 
 /// Whether the object is missing, as GetObjectMeta reports it.
 ///
@@ -226,5 +236,157 @@ impl super::Client {
                 }
             }
         }
+    }
+
+    /// Uploads an object from a local file.
+    ///
+    /// The file is handed to the transport chunk by chunk, which keeps a large upload out
+    /// of memory, and an attempt that is retried re-opens the file and reads it from the
+    /// beginning. The upload reports through `request.progress` and, when the CRC64
+    /// feature of the client is on, is checked against the value the service states, as
+    /// with [`Self::put_object`].
+    ///
+    /// The request is read and written in place: `request.body` is set to the file while
+    /// the upload runs and is cleared again when the call ends, including a call whose
+    /// future was dropped before it returned. A request that already carries a body is
+    /// refused, and that body is kept.
+    ///
+    /// The call uses the retry and timeout settings from the client configuration.
+    /// Call [`Self::put_object_from_file_with_options`] to override them for a single
+    /// upload.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `PutObjectRequest` naming the bucket and the key, whose body
+    ///   field is filled in by this call.
+    /// * `filepath` - The path of the local file to read.
+    ///
+    /// # Returns
+    ///
+    /// Returns a `Result` containing the `PutObjectResult` of the upload, or an error.
+    ///
+    /// # Errors
+    ///
+    /// An error when `request.body` is already set, when the path cannot be probed, or
+    /// when the upload fails. A path that is gone or unreadable by the time the transport
+    /// opens it fails as a short body.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::PutObjectRequest;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let mut request = PutObjectRequest {
+    ///     bucket: Some("example-bucket".to_string()),
+    ///     key: Some("example.txt".to_string()),
+    ///     ..Default::default()
+    /// };
+    ///
+    /// match client
+    ///     .put_object_from_file(&mut request, "path/to/example.txt")
+    ///     .await
+    /// {
+    ///     Ok(result) => println!("uploaded with etag {:?}", result.etag()),
+    ///     Err(err) => eprintln!("Error: {}", err),
+    /// }
+    /// # })
+    /// ```
+    pub async fn put_object_from_file(
+        &self,
+        request: &mut PutObjectRequest,
+        filepath: impl AsRef<Path>,
+    ) -> Result<PutObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+        self.put_object_from_file_with_options(request, filepath, OperationOptions::default())
+            .await
+    }
+
+    /// Uploads an object from a local file, overriding the retry and timeout settings of
+    /// the upload.
+    ///
+    /// # Arguments
+    ///
+    /// * `request` - The `PutObjectRequest` naming the bucket and the key, whose body
+    ///   field is filled in by this call.
+    /// * `filepath` - The path of the local file to read.
+    /// * `options` - The per-operation options the upload is sent with.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::models::PutObjectRequest;
+    /// # use alibabacloud_oss_v2::OperationOptions;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let mut request = PutObjectRequest {
+    ///     bucket: Some("example-bucket".to_string()),
+    ///     key: Some("data.bin".to_string()),
+    ///     ..Default::default()
+    /// };
+    /// let options = OperationOptions::default()
+    ///     .with_retry_max_attempts(5)
+    ///     .with_read_write_timeout(Duration::from_secs(10))
+    ///     .with_timeout(Duration::from_secs(600));
+    ///
+    /// match client
+    ///     .put_object_from_file_with_options(&mut request, "path/to/data.bin", options)
+    ///     .await
+    /// {
+    ///     Ok(result) => println!("uploaded with etag {:?}", result.etag()),
+    ///     Err(err) => eprintln!("Error: {}", err),
+    /// }
+    /// # })
+    /// ```
+    pub async fn put_object_from_file_with_options(
+        &self,
+        request: &mut PutObjectRequest,
+        filepath: impl AsRef<Path>,
+        options: OperationOptions,
+    ) -> Result<PutObjectResult, Box<dyn std::error::Error + Send + Sync>> {
+        if request.body.is_some() {
+            return Err(Box::new(ClientError::new(
+                "InvalidParameter",
+                "request.body is set",
+            )));
+        }
+
+        let path = filepath.as_ref();
+        let meta = file_metadata(path).await?;
+        if !meta.is_file() {
+            let kind = if meta.is_dir() {
+                io::ErrorKind::IsADirectory
+            } else {
+                io::ErrorKind::InvalidInput
+            };
+            return Err(Box::new(io::Error::new(
+                kind,
+                format!("{} is not a regular file", path.display()),
+            )));
+        }
+
+        request.body = Some(Arc::new(FileContent::new(path, 0, Some(meta.len()))));
+        let guard = FileBodyGuard { request };
+        self.put_object_with_options(&*guard.request, options).await
+    }
+}
+
+/// Clears the body a file upload set, once the upload is over.
+///
+/// A future dropped mid-upload -- an outer `select!`, a task abort -- runs this drop, which
+/// leaves the request reusable rather than holding on to a file body nobody set there.
+struct FileBodyGuard<'a> {
+    request: &'a mut PutObjectRequest,
+}
+
+impl Drop for FileBodyGuard<'_> {
+    fn drop(&mut self) {
+        self.request.body = None;
     }
 }

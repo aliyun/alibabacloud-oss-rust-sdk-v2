@@ -1119,6 +1119,37 @@ mod tests {
     }
 
     #[test]
+    fn from_complete_multipart_upload_omits_list_parts_metadata() {
+        let listed = to_list_parts(output_with_body(
+            "<ListPartsResult><Part><PartNumber>1</PartNumber><ETag>etag-value</ETag>\
+             <Size>5</Size><LastModified>2012-02-24T10:19:18Z</LastModified>\
+             <HashCrc64ecma>42</HashCrc64ecma></Part></ListPartsResult>",
+        ))
+        .unwrap();
+        assert_eq!(listed.parts[0].size, Some(5));
+        assert!(listed.parts[0].last_modified.is_some());
+        assert_eq!(listed.parts[0].hash_crc64.as_deref(), Some("42"));
+
+        let request = CompleteMultipartUploadRequest {
+            bucket: Some("bucket".into()),
+            key: Some("key".into()),
+            upload_id: Some("upload-1".into()),
+            complete_multipart_upload: Some(CompleteMultipartUpload {
+                parts: listed.parts,
+            }),
+            ..Default::default()
+        };
+        let input = from_complete_multipart_upload(&request).unwrap();
+        let expected_xml = "<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>etag-value</ETag></Part></CompleteMultipartUpload>";
+        let body = input.body.as_ref().unwrap().as_shared_bytes().unwrap();
+        assert_eq!(body.as_ref(), expected_xml.as_bytes());
+        assert_eq!(
+            input.headers.get("Content-MD5"),
+            Some(calc_content_md5(expected_xml.as_bytes()).as_str())
+        );
+    }
+
+    #[test]
     fn from_complete_multipart_upload_encoding_type_wins_over_the_default() {
         let request = CompleteMultipartUploadRequest {
             bucket: Some("bucket".to_string()),

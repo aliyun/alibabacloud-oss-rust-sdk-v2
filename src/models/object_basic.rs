@@ -70,7 +70,7 @@ pub struct ObjectProperties {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct PutObjectRequest {
     /// The name of the bucket.
     pub bucket: Option<String>,

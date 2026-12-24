@@ -683,7 +683,7 @@ pub struct Part {
         rename = "LastModified",
         with = "option_time_rfc3339_serde",
         default,
-        skip_serializing_if = "Option::is_none"
+        skip_serializing
     )]
     pub last_modified: Option<DateTime<Utc>>,
 
@@ -694,8 +694,12 @@ pub struct Part {
     pub etag: Option<String>,
 
     /// The size of the part. Unit: bytes.
-    #[serde(rename = "Size", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "Size", default, skip_serializing)]
     pub size: Option<i64>,
+
+    /// The part's CRC64-ECMA value from ListParts, if returned by OSS.
+    #[serde(rename = "HashCrc64ecma", skip_serializing)]
+    pub hash_crc64: Option<String>,
 }
 
 // ===== complete_multipart_upload =====

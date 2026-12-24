@@ -107,6 +107,15 @@ pub struct DeleteMarkerEntry {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketVersioningRequest;
+///
+/// let request = PutBucketVersioningRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketVersioningRequest {
     /// The name of the bucket.
@@ -152,6 +161,23 @@ impl PutBucketVersioningRequest {
     }
 }
 
+impl PutBucketVersioningRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_versioning_configuration(
+        mut self,
+        versioning_configuration: VersioningConfiguration,
+    ) -> Self {
+        self.versioning_configuration = Some(versioning_configuration);
+        self
+    }
+}
+
 /// The result for the PutBucketVersioning operation.
 #[derive(Debug, Default)]
 pub struct PutBucketVersioningResult {
@@ -181,6 +207,15 @@ impl PutBucketVersioningResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketVersioningRequest;
+///
+/// let request = GetBucketVersioningRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketVersioningRequest {
     /// The name of the bucket.
@@ -219,6 +254,14 @@ impl GetBucketVersioningRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketVersioningRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }
@@ -273,6 +316,15 @@ impl GetBucketVersioningResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::ListObjectVersionsRequest;
+///
+/// let request = ListObjectVersionsRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct ListObjectVersionsRequest {
     /// The name of the bucket containing the objects.
@@ -337,6 +389,50 @@ impl ListObjectVersionsRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl ListObjectVersionsRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_delimiter(mut self, delimiter: impl Into<String>) -> Self {
+        self.delimiter = Some(delimiter.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key_marker(mut self, key_marker: impl Into<String>) -> Self {
+        self.key_marker = Some(key_marker.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id_marker(mut self, version_id_marker: impl Into<String>) -> Self {
+        self.version_id_marker = Some(version_id_marker.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_max_keys(mut self, max_keys: i32) -> Self {
+        self.max_keys = Some(max_keys);
+        self
+    }
+
+    #[inline]
+    pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = Some(prefix.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_encoding_type(mut self, encoding_type: impl Into<String>) -> Self {
+        self.encoding_type = Some(encoding_type.into());
         self
     }
 }

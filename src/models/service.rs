@@ -14,6 +14,15 @@ use std::collections::HashMap;
 /// Typed property fields are `pub`: construct it literally
 /// (`ListBucketsRequest { prefix, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::ListBucketsRequest;
+///
+/// let request = ListBucketsRequest::default()
+///     .with_max_keys(100);
+/// ```
 #[derive(Default)]
 pub struct ListBucketsRequest {
     /// The ID of the resource group.
@@ -65,6 +74,38 @@ impl ListBucketsRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl ListBucketsRequest {
+    #[inline]
+    pub fn with_resource_group_id(mut self, resource_group_id: impl Into<String>) -> Self {
+        self.resource_group_id = Some(resource_group_id.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_marker(mut self, marker: impl Into<String>) -> Self {
+        self.marker = Some(marker.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_max_keys(mut self, max_keys: i32) -> Self {
+        self.max_keys = Some(max_keys);
+        self
+    }
+
+    #[inline]
+    pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = Some(prefix.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_encoding_type(mut self, encoding_type: impl Into<String>) -> Self {
+        self.encoding_type = Some(encoding_type.into());
         self
     }
 }

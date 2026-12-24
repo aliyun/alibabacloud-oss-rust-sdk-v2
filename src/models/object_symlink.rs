@@ -11,6 +11,16 @@ use std::collections::HashMap;
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutSymlinkRequest;
+///
+/// let request = PutSymlinkRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct PutSymlinkRequest {
     /// The name of the bucket.
@@ -81,6 +91,50 @@ impl PutSymlinkRequest {
     }
 }
 
+impl PutSymlinkRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_symlink_target(mut self, symlink_target: impl Into<String>) -> Self {
+        self.symlink_target = Some(symlink_target.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_forbid_overwrite(mut self, forbid_overwrite: impl Into<String>) -> Self {
+        self.forbid_overwrite = Some(forbid_overwrite.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_object_acl(mut self, object_acl: impl Into<String>) -> Self {
+        self.object_acl = Some(object_acl.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_storage_class(mut self, storage_class: impl Into<String>) -> Self {
+        self.storage_class = Some(storage_class.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_metadata(mut self, metadata: HashMap<String, String>) -> Self {
+        self.metadata = metadata;
+        self
+    }
+}
+
 /// The result for the PutSymlink operation.
 #[derive(Debug, Default)]
 pub struct PutSymlinkResult {
@@ -118,6 +172,16 @@ impl PutSymlinkResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetSymlinkRequest;
+///
+/// let request = GetSymlinkRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct GetSymlinkRequest {
     /// The name of the bucket.
@@ -160,6 +224,26 @@ impl GetSymlinkRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetSymlinkRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id(mut self, version_id: impl Into<String>) -> Self {
+        self.version_id = Some(version_id.into());
         self
     }
 }

@@ -84,6 +84,15 @@ pub struct CORSConfiguration {
 /// (`PutBucketCorsRequest { cors_configuration, ..Default::default() }`) or assign
 /// the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketCorsRequest;
+///
+/// let request = PutBucketCorsRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketCorsRequest {
     /// The name of the bucket.
@@ -128,6 +137,20 @@ impl PutBucketCorsRequest {
     }
 }
 
+impl PutBucketCorsRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_cors_configuration(mut self, cors_configuration: CORSConfiguration) -> Self {
+        self.cors_configuration = Some(cors_configuration);
+        self
+    }
+}
+
 /// The result for the PutBucketCors operation.
 #[derive(Debug, Default)]
 pub struct PutBucketCorsResult {
@@ -158,6 +181,15 @@ impl PutBucketCorsResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketCorsRequest { bucket, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketCorsRequest;
+///
+/// let request = GetBucketCorsRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketCorsRequest {
     /// The name of the bucket.
@@ -200,6 +232,14 @@ impl GetBucketCorsRequest {
     }
 }
 
+impl GetBucketCorsRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 /// The result for the GetBucketCors operation.
 #[derive(Debug, Default)]
 pub struct GetBucketCorsResult {
@@ -234,6 +274,15 @@ impl GetBucketCorsResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`DeleteBucketCorsRequest { bucket, ..Default::default() }`) or assign the
 /// fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::DeleteBucketCorsRequest;
+///
+/// let request = DeleteBucketCorsRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteBucketCorsRequest {
     /// The name of the bucket.
@@ -276,6 +325,14 @@ impl DeleteBucketCorsRequest {
     }
 }
 
+impl DeleteBucketCorsRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 /// The result for the DeleteBucketCors operation.
 #[derive(Debug, Default)]
 pub struct DeleteBucketCorsResult {
@@ -307,6 +364,16 @@ impl DeleteBucketCorsResult {
 /// (`OptionObjectRequest { bucket, key, origin, access_control_request_method, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::OptionObjectRequest;
+///
+/// let request = OptionObjectRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct OptionObjectRequest {
     /// The name of the bucket.
@@ -356,6 +423,44 @@ impl OptionObjectRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl OptionObjectRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_origin(mut self, origin: impl Into<String>) -> Self {
+        self.origin = Some(origin.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_access_control_request_method(
+        mut self,
+        access_control_request_method: impl Into<String>,
+    ) -> Self {
+        self.access_control_request_method = Some(access_control_request_method.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_access_control_request_headers(
+        mut self,
+        access_control_request_headers: impl Into<String>,
+    ) -> Self {
+        self.access_control_request_headers = Some(access_control_request_headers.into());
         self
     }
 }

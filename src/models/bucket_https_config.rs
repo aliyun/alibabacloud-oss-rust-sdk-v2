@@ -71,6 +71,15 @@ pub struct HttpsConfiguration {
 /// Typed property fields are `pub`: construct it literally
 /// (`PutBucketHttpsConfigRequest { https_configuration, ..Default::default() }`) or assign
 /// the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketHttpsConfigRequest;
+///
+/// let request = PutBucketHttpsConfigRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketHttpsConfigRequest {
     /// The name of the bucket.
@@ -117,6 +126,20 @@ impl PutBucketHttpsConfigRequest {
     }
 }
 
+impl PutBucketHttpsConfigRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_https_configuration(mut self, https_configuration: HttpsConfiguration) -> Self {
+        self.https_configuration = Some(https_configuration);
+        self
+    }
+}
+
 /// The result for the PutBucketHttpsConfig operation.
 #[derive(Debug, Default)]
 pub struct PutBucketHttpsConfigResult {
@@ -148,6 +171,15 @@ impl PutBucketHttpsConfigResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketHttpsConfigRequest { bucket, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketHttpsConfigRequest;
+///
+/// let request = GetBucketHttpsConfigRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketHttpsConfigRequest {
     /// The name of the bucket.
@@ -187,6 +219,14 @@ impl GetBucketHttpsConfigRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketHttpsConfigRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

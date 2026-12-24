@@ -43,6 +43,15 @@ pub struct BucketLoggingStatus {
 /// (`PutBucketLoggingRequest { bucket_logging_status, ..Default::default() }`) or
 /// assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketLoggingRequest;
+///
+/// let request = PutBucketLoggingRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketLoggingRequest {
     /// The name of the bucket.
@@ -87,6 +96,23 @@ impl PutBucketLoggingRequest {
     }
 }
 
+impl PutBucketLoggingRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_bucket_logging_status(
+        mut self,
+        bucket_logging_status: BucketLoggingStatus,
+    ) -> Self {
+        self.bucket_logging_status = Some(bucket_logging_status);
+        self
+    }
+}
+
 /// The result for the PutBucketLogging operation.
 #[derive(Debug, Default)]
 pub struct PutBucketLoggingResult {
@@ -117,6 +143,15 @@ impl PutBucketLoggingResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketLoggingRequest { bucket, ..Default::default() }`) or assign the
 /// fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketLoggingRequest;
+///
+/// let request = GetBucketLoggingRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketLoggingRequest {
     /// The name of the bucket.
@@ -159,6 +194,14 @@ impl GetBucketLoggingRequest {
     }
 }
 
+impl GetBucketLoggingRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 /// The result for the GetBucketLogging operation.
 #[derive(Debug, Default)]
 pub struct GetBucketLoggingResult {
@@ -193,6 +236,15 @@ impl GetBucketLoggingResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`DeleteBucketLoggingRequest { bucket, ..Default::default() }`) or assign the
 /// fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::DeleteBucketLoggingRequest;
+///
+/// let request = DeleteBucketLoggingRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteBucketLoggingRequest {
     /// The name of the bucket.
@@ -231,6 +283,14 @@ impl DeleteBucketLoggingRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteBucketLoggingRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }
@@ -299,6 +359,15 @@ pub struct UserDefinedLogFieldsConfiguration {
 /// (`PutUserDefinedLogFieldsConfigRequest { user_defined_log_fields_configuration, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutUserDefinedLogFieldsConfigRequest;
+///
+/// let request = PutUserDefinedLogFieldsConfigRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutUserDefinedLogFieldsConfigRequest {
     /// The name of the bucket.
@@ -343,6 +412,23 @@ impl PutUserDefinedLogFieldsConfigRequest {
     }
 }
 
+impl PutUserDefinedLogFieldsConfigRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_user_defined_log_fields_configuration(
+        mut self,
+        user_defined_log_fields_configuration: UserDefinedLogFieldsConfiguration,
+    ) -> Self {
+        self.user_defined_log_fields_configuration = Some(user_defined_log_fields_configuration);
+        self
+    }
+}
+
 /// The result for the PutUserDefinedLogFieldsConfig operation.
 #[derive(Debug, Default)]
 pub struct PutUserDefinedLogFieldsConfigResult {
@@ -374,6 +460,15 @@ impl PutUserDefinedLogFieldsConfigResult {
 /// (`GetUserDefinedLogFieldsConfigRequest { bucket, ..Default::default() }`) or
 /// assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetUserDefinedLogFieldsConfigRequest;
+///
+/// let request = GetUserDefinedLogFieldsConfigRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetUserDefinedLogFieldsConfigRequest {
     /// The name of the bucket.
@@ -416,6 +511,14 @@ impl GetUserDefinedLogFieldsConfigRequest {
     }
 }
 
+impl GetUserDefinedLogFieldsConfigRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 /// The result for the GetUserDefinedLogFieldsConfig operation.
 #[derive(Debug, Default)]
 pub struct GetUserDefinedLogFieldsConfigResult {
@@ -451,6 +554,15 @@ impl GetUserDefinedLogFieldsConfigResult {
 /// (`DeleteUserDefinedLogFieldsConfigRequest { bucket, ..Default::default() }`) or
 /// assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::DeleteUserDefinedLogFieldsConfigRequest;
+///
+/// let request = DeleteUserDefinedLogFieldsConfigRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteUserDefinedLogFieldsConfigRequest {
     /// The name of the bucket.
@@ -489,6 +601,14 @@ impl DeleteUserDefinedLogFieldsConfigRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteUserDefinedLogFieldsConfigRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

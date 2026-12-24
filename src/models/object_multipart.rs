@@ -16,6 +16,16 @@ use std::sync::Arc;
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::InitiateMultipartUploadRequest;
+///
+/// let request = InitiateMultipartUploadRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct InitiateMultipartUploadRequest {
     /// The name of the bucket.
@@ -93,6 +103,107 @@ impl InitiateMultipartUploadRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl InitiateMultipartUploadRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_cache_control(mut self, cache_control: impl Into<String>) -> Self {
+        self.cache_control = Some(cache_control.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_content_disposition(mut self, content_disposition: impl Into<String>) -> Self {
+        self.content_disposition = Some(content_disposition.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_content_encoding(mut self, content_encoding: impl Into<String>) -> Self {
+        self.content_encoding = Some(content_encoding.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_expires(mut self, expires: impl Into<String>) -> Self {
+        self.expires = Some(expires.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_forbid_overwrite(mut self, forbid_overwrite: impl Into<String>) -> Self {
+        self.forbid_overwrite = Some(forbid_overwrite.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_encryption(
+        mut self,
+        server_side_encryption: impl Into<String>,
+    ) -> Self {
+        self.server_side_encryption = Some(server_side_encryption.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_data_encryption(
+        mut self,
+        server_side_data_encryption: impl Into<String>,
+    ) -> Self {
+        self.server_side_data_encryption = Some(server_side_data_encryption.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_encryption_key_id(
+        mut self,
+        server_side_encryption_key_id: impl Into<String>,
+    ) -> Self {
+        self.server_side_encryption_key_id = Some(server_side_encryption_key_id.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_tagging(mut self, tagging: impl Into<String>) -> Self {
+        self.tagging = Some(tagging.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_object_acl(mut self, object_acl: impl Into<String>) -> Self {
+        self.object_acl = Some(object_acl.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_storage_class(mut self, storage_class: impl Into<String>) -> Self {
+        self.storage_class = Some(storage_class.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_encoding_type(mut self, encoding_type: impl Into<String>) -> Self {
+        self.encoding_type = Some(encoding_type.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_metadata(mut self, metadata: HashMap<String, String>) -> Self {
+        self.metadata = metadata;
         self
     }
 }
@@ -192,6 +303,16 @@ impl InitiateMultipartUploadResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::UploadPartRequest;
+///
+/// let request = UploadPartRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct UploadPartRequest {
     /// The name of the bucket.
@@ -244,6 +365,44 @@ impl UploadPartRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl UploadPartRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_body(mut self, body: Arc<dyn ByteContent>) -> Self {
+        self.body = Some(body);
+        self
+    }
+
+    #[inline]
+    pub fn with_progress(mut self, progress: ProgressCallback) -> Self {
+        self.progress = Some(progress);
+        self
+    }
+
+    #[inline]
+    pub fn with_part_number(mut self, part_number: i32) -> Self {
+        self.part_number = Some(part_number);
+        self
+    }
+
+    #[inline]
+    pub fn with_upload_id(mut self, upload_id: impl Into<String>) -> Self {
+        self.upload_id = Some(upload_id.into());
         self
     }
 }
@@ -301,6 +460,16 @@ impl UploadPartResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::UploadPartCopyRequest;
+///
+/// let request = UploadPartCopyRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct UploadPartCopyRequest {
     /// The name of the destination bucket.
@@ -373,6 +542,89 @@ impl UploadPartCopyRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl UploadPartCopyRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_copy_source_range(mut self, copy_source_range: impl Into<String>) -> Self {
+        self.copy_source_range = Some(copy_source_range.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_copy_source_if_match(mut self, copy_source_if_match: impl Into<String>) -> Self {
+        self.copy_source_if_match = Some(copy_source_if_match.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_copy_source_if_none_match(
+        mut self,
+        copy_source_if_none_match: impl Into<String>,
+    ) -> Self {
+        self.copy_source_if_none_match = Some(copy_source_if_none_match.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_copy_source_if_unmodified_since(
+        mut self,
+        copy_source_if_unmodified_since: impl Into<String>,
+    ) -> Self {
+        self.copy_source_if_unmodified_since = Some(copy_source_if_unmodified_since.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_copy_source_if_modified_since(
+        mut self,
+        copy_source_if_modified_since: impl Into<String>,
+    ) -> Self {
+        self.copy_source_if_modified_since = Some(copy_source_if_modified_since.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_source_bucket(mut self, source_bucket: impl Into<String>) -> Self {
+        self.source_bucket = Some(source_bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_source_key(mut self, source_key: impl Into<String>) -> Self {
+        self.source_key = Some(source_key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_source_version_id(mut self, source_version_id: impl Into<String>) -> Self {
+        self.source_version_id = Some(source_version_id.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_part_number(mut self, part_number: i32) -> Self {
+        self.part_number = Some(part_number);
+        self
+    }
+
+    #[inline]
+    pub fn with_upload_id(mut self, upload_id: impl Into<String>) -> Self {
+        self.upload_id = Some(upload_id.into());
         self
     }
 }
@@ -461,6 +713,16 @@ impl UploadPartCopyResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::ListPartsRequest;
+///
+/// let request = ListPartsRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct ListPartsRequest {
     /// The name of the bucket.
@@ -511,6 +773,44 @@ impl ListPartsRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl ListPartsRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_max_parts(mut self, max_parts: i32) -> Self {
+        self.max_parts = Some(max_parts);
+        self
+    }
+
+    #[inline]
+    pub fn with_part_number_marker(mut self, part_number_marker: i32) -> Self {
+        self.part_number_marker = Some(part_number_marker);
+        self
+    }
+
+    #[inline]
+    pub fn with_encoding_type(mut self, encoding_type: impl Into<String>) -> Self {
+        self.encoding_type = Some(encoding_type.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_upload_id(mut self, upload_id: impl Into<String>) -> Self {
+        self.upload_id = Some(upload_id.into());
         self
     }
 }
@@ -717,6 +1017,16 @@ pub struct CompleteMultipartUpload {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::CompleteMultipartUploadRequest;
+///
+/// let request = CompleteMultipartUploadRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct CompleteMultipartUploadRequest {
     /// The name of the bucket.
@@ -778,6 +1088,71 @@ impl CompleteMultipartUploadRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl CompleteMultipartUploadRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_complete_multipart_upload(
+        mut self,
+        complete_multipart_upload: CompleteMultipartUpload,
+    ) -> Self {
+        self.complete_multipart_upload = Some(complete_multipart_upload);
+        self
+    }
+
+    #[inline]
+    pub fn with_forbid_overwrite(mut self, forbid_overwrite: impl Into<String>) -> Self {
+        self.forbid_overwrite = Some(forbid_overwrite.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_complete_all(mut self, complete_all: impl Into<String>) -> Self {
+        self.complete_all = Some(complete_all.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_object_acl(mut self, object_acl: impl Into<String>) -> Self {
+        self.object_acl = Some(object_acl.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_callback(mut self, callback: impl Into<String>) -> Self {
+        self.callback = Some(callback.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_callback_var(mut self, callback_var: impl Into<String>) -> Self {
+        self.callback_var = Some(callback_var.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_encoding_type(mut self, encoding_type: impl Into<String>) -> Self {
+        self.encoding_type = Some(encoding_type.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_upload_id(mut self, upload_id: impl Into<String>) -> Self {
+        self.upload_id = Some(upload_id.into());
         self
     }
 }
@@ -919,6 +1294,16 @@ impl CompleteMultipartUploadResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::AbortMultipartUploadRequest;
+///
+/// let request = AbortMultipartUploadRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct AbortMultipartUploadRequest {
     /// The name of the bucket.
@@ -965,6 +1350,26 @@ impl AbortMultipartUploadRequest {
     }
 }
 
+impl AbortMultipartUploadRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_upload_id(mut self, upload_id: impl Into<String>) -> Self {
+        self.upload_id = Some(upload_id.into());
+        self
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct AbortMultipartUploadResult {
     pub(crate) status: i32,
@@ -993,6 +1398,15 @@ impl AbortMultipartUploadResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::ListMultipartUploadsRequest;
+///
+/// let request = ListMultipartUploadsRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct ListMultipartUploadsRequest {
     /// The name of the bucket.
@@ -1044,6 +1458,50 @@ impl ListMultipartUploadsRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl ListMultipartUploadsRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_delimiter(mut self, delimiter: impl Into<String>) -> Self {
+        self.delimiter = Some(delimiter.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_max_uploads(mut self, max_uploads: i32) -> Self {
+        self.max_uploads = Some(max_uploads);
+        self
+    }
+
+    #[inline]
+    pub fn with_key_marker(mut self, key_marker: impl Into<String>) -> Self {
+        self.key_marker = Some(key_marker.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = Some(prefix.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_upload_id_marker(mut self, upload_id_marker: impl Into<String>) -> Self {
+        self.upload_id_marker = Some(upload_id_marker.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_encoding_type(mut self, encoding_type: impl Into<String>) -> Self {
+        self.encoding_type = Some(encoding_type.into());
         self
     }
 }

@@ -16,6 +16,15 @@ use std::collections::HashMap;
 /// Typed property fields are `pub`: construct it literally
 /// (`PutBucketTagsRequest { tagging, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketTagsRequest;
+///
+/// let request = PutBucketTagsRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketTagsRequest {
     /// The name of the bucket.
@@ -63,6 +72,20 @@ impl PutBucketTagsRequest {
     }
 }
 
+impl PutBucketTagsRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_tagging(mut self, tagging: Tagging) -> Self {
+        self.tagging = Some(tagging);
+        self
+    }
+}
+
 /// The result for the PutBucketTags operation.
 #[derive(Debug, Default)]
 pub struct PutBucketTagsResult {
@@ -94,6 +117,15 @@ impl PutBucketTagsResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketTagsRequest { bucket, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketTagsRequest;
+///
+/// let request = GetBucketTagsRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketTagsRequest {
     /// The name of the bucket.
@@ -133,6 +165,14 @@ impl GetBucketTagsRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketTagsRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }
@@ -188,6 +228,15 @@ impl GetBucketTagsResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`DeleteBucketTagsRequest { bucket, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::DeleteBucketTagsRequest;
+///
+/// let request = DeleteBucketTagsRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteBucketTagsRequest {
     /// The name of the bucket.
@@ -227,6 +276,14 @@ impl DeleteBucketTagsRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteBucketTagsRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

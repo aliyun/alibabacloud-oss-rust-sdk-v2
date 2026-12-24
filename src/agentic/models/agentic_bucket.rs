@@ -29,6 +29,15 @@ pub struct CreateAgenticBucketConfiguration {
 /// Typed property fields are `pub`: construct it literally
 /// (`CreateAgenticBucketRequest { create_agentic_bucket_configuration, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::CreateAgenticBucketRequest;
+///
+/// let request = CreateAgenticBucketRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct CreateAgenticBucketRequest {
     /// The short name of the agentic bucket, which the client expands to
@@ -74,6 +83,23 @@ impl CreateAgenticBucketRequest {
     }
 }
 
+impl CreateAgenticBucketRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_create_agentic_bucket_configuration(
+        mut self,
+        create_agentic_bucket_configuration: CreateAgenticBucketConfiguration,
+    ) -> Self {
+        self.create_agentic_bucket_configuration = Some(create_agentic_bucket_configuration);
+        self
+    }
+}
+
 /// The result for the CreateAgenticBucket operation. OSS answers with an empty
 /// body.
 #[derive(Debug, Default)]
@@ -105,6 +131,15 @@ impl CreateAgenticBucketResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`DeleteAgenticBucketRequest { bucket, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::DeleteAgenticBucketRequest;
+///
+/// let request = DeleteAgenticBucketRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteAgenticBucketRequest {
     /// The short name of the agentic bucket.
@@ -143,6 +178,14 @@ impl DeleteAgenticBucketRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteAgenticBucketRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }
@@ -236,6 +279,15 @@ pub struct AgenticBucketInfo {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetAgenticBucketRequest { bucket, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::GetAgenticBucketRequest;
+///
+/// let request = GetAgenticBucketRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetAgenticBucketRequest {
     /// The short name of the agentic bucket.
@@ -274,6 +326,14 @@ impl GetAgenticBucketRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetAgenticBucketRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }
@@ -323,6 +383,15 @@ pub struct AgenticBucketStatus {
 /// Typed property fields are `pub`: construct it literally
 /// (`PutAgenticBucketStatusRequest { agentic_bucket_status, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::PutAgenticBucketStatusRequest;
+///
+/// let request = PutAgenticBucketStatusRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutAgenticBucketStatusRequest {
     /// The short name of the agentic bucket.
@@ -363,6 +432,23 @@ impl PutAgenticBucketStatusRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl PutAgenticBucketStatusRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_agentic_bucket_status(
+        mut self,
+        agentic_bucket_status: AgenticBucketStatus,
+    ) -> Self {
+        self.agentic_bucket_status = Some(agentic_bucket_status);
         self
     }
 }
@@ -444,6 +530,15 @@ mod agentic_buckets_de {
 /// Typed property fields are `pub`: construct it literally
 /// (`ListAgenticBucketsRequest { max_keys, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::ListAgenticBucketsRequest;
+///
+/// let request = ListAgenticBucketsRequest::default()
+///     .with_max_keys(100);
+/// ```
 #[derive(Default)]
 pub struct ListAgenticBucketsRequest {
     /// The token from which the list operation starts. Use the
@@ -485,6 +580,20 @@ impl ListAgenticBucketsRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl ListAgenticBucketsRequest {
+    #[inline]
+    pub fn with_continuation_token(mut self, continuation_token: impl Into<String>) -> Self {
+        self.continuation_token = Some(continuation_token.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_max_keys(mut self, max_keys: i32) -> Self {
+        self.max_keys = Some(max_keys);
         self
     }
 }

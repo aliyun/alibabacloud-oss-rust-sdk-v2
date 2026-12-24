@@ -12,6 +12,15 @@ use std::collections::HashMap;
 /// Typed property fields are `pub`: construct it literally
 /// (`PutAgenticBucketPolicyRequest { body, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::PutAgenticBucketPolicyRequest;
+///
+/// let request = PutAgenticBucketPolicyRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutAgenticBucketPolicyRequest {
     /// The short name of the agentic bucket.
@@ -58,6 +67,20 @@ impl PutAgenticBucketPolicyRequest {
     }
 }
 
+impl PutAgenticBucketPolicyRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_body(mut self, body: impl Into<String>) -> Self {
+        self.body = Some(body.into());
+        self
+    }
+}
+
 /// The result for the PutAgenticBucketPolicy operation. OSS answers with an empty
 /// body.
 #[derive(Debug, Default)]
@@ -89,6 +112,15 @@ impl PutAgenticBucketPolicyResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetAgenticBucketPolicyRequest { bucket, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::GetAgenticBucketPolicyRequest;
+///
+/// let request = GetAgenticBucketPolicyRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetAgenticBucketPolicyRequest {
     /// The short name of the agentic bucket.
@@ -131,6 +163,14 @@ impl GetAgenticBucketPolicyRequest {
     }
 }
 
+impl GetAgenticBucketPolicyRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 /// The result for the GetAgenticBucketPolicy operation.
 #[derive(Debug, Default)]
 pub struct GetAgenticBucketPolicyResult {
@@ -165,6 +205,15 @@ impl GetAgenticBucketPolicyResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`DeleteAgenticBucketPolicyRequest { bucket, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::DeleteAgenticBucketPolicyRequest;
+///
+/// let request = DeleteAgenticBucketPolicyRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteAgenticBucketPolicyRequest {
     /// The short name of the agentic bucket.
@@ -203,6 +252,14 @@ impl DeleteAgenticBucketPolicyRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteAgenticBucketPolicyRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

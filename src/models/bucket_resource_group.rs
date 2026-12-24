@@ -26,6 +26,15 @@ pub struct BucketResourceGroupConfiguration {
 /// (`PutBucketResourceGroupRequest { bucket_resource_group_configuration, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketResourceGroupRequest;
+///
+/// let request = PutBucketResourceGroupRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketResourceGroupRequest {
     /// The name of the bucket.
@@ -72,6 +81,23 @@ impl PutBucketResourceGroupRequest {
     }
 }
 
+impl PutBucketResourceGroupRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_bucket_resource_group_configuration(
+        mut self,
+        bucket_resource_group_configuration: BucketResourceGroupConfiguration,
+    ) -> Self {
+        self.bucket_resource_group_configuration = Some(bucket_resource_group_configuration);
+        self
+    }
+}
+
 /// The result for the PutBucketResourceGroup operation.
 #[derive(Debug, Default)]
 pub struct PutBucketResourceGroupResult {
@@ -103,6 +129,15 @@ impl PutBucketResourceGroupResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketResourceGroupRequest { bucket, ..Default::default() }`) or assign the
 /// fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketResourceGroupRequest;
+///
+/// let request = GetBucketResourceGroupRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketResourceGroupRequest {
     /// The name of the bucket.
@@ -142,6 +177,14 @@ impl GetBucketResourceGroupRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketResourceGroupRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

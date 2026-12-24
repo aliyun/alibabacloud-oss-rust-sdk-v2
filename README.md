@@ -95,7 +95,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let client = Client::new(&config)?;
     let bucket = "your-bucket-name";
 
-    // Upload an object
+    // Upload an object, as a struct literal; the chained setters build the same request
     let request = PutObjectRequest {
         bucket: Some(bucket.to_string()),
         key: Some("hello.txt".to_string()),
@@ -105,12 +105,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let result = client.put_object(&request).await?;
     println!("ETag: {}", result.etag());
 
-    // Download the object
-    let request = GetObjectRequest {
-        bucket: Some(bucket.to_string()),
-        key: Some("hello.txt".to_string()),
-        ..Default::default()
-    };
+    // Download the object, with the chained setters
+    let request = GetObjectRequest::default()
+        .with_bucket(bucket)
+        .with_key("hello.txt");
     let mut result = client.get_object(&request).await?;
     // The body is a stream; every chunk is taken from the stream the result keeps.
     let mut data: Vec<u8> = Vec::new();

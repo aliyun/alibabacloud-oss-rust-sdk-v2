@@ -73,6 +73,15 @@ pub struct RefererConfiguration {
 /// (`PutBucketRefererRequest { referer_configuration, ..Default::default() }`) or
 /// assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketRefererRequest;
+///
+/// let request = PutBucketRefererRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketRefererRequest {
     /// The name of the bucket.
@@ -117,6 +126,23 @@ impl PutBucketRefererRequest {
     }
 }
 
+impl PutBucketRefererRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_referer_configuration(
+        mut self,
+        referer_configuration: RefererConfiguration,
+    ) -> Self {
+        self.referer_configuration = Some(referer_configuration);
+        self
+    }
+}
+
 /// The result for the PutBucketReferer operation.
 #[derive(Debug, Default)]
 pub struct PutBucketRefererResult {
@@ -147,6 +173,15 @@ impl PutBucketRefererResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketRefererRequest { bucket, ..Default::default() }`) or assign the
 /// fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketRefererRequest;
+///
+/// let request = GetBucketRefererRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketRefererRequest {
     /// The name of the bucket.
@@ -185,6 +220,14 @@ impl GetBucketRefererRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketRefererRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

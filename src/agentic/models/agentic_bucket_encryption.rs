@@ -13,6 +13,15 @@ use std::collections::HashMap;
 /// Typed property fields are `pub`: construct it literally
 /// (`PutAgenticBucketEncryptionRequest { server_side_encryption_rule, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::PutAgenticBucketEncryptionRequest;
+///
+/// let request = PutAgenticBucketEncryptionRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutAgenticBucketEncryptionRequest {
     /// The short name of the agentic bucket.
@@ -57,6 +66,23 @@ impl PutAgenticBucketEncryptionRequest {
     }
 }
 
+impl PutAgenticBucketEncryptionRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_encryption_rule(
+        mut self,
+        server_side_encryption_rule: ServerSideEncryptionRule,
+    ) -> Self {
+        self.server_side_encryption_rule = Some(server_side_encryption_rule);
+        self
+    }
+}
+
 /// The result for the PutAgenticBucketEncryption operation. OSS answers with an empty
 /// body.
 #[derive(Debug, Default)]
@@ -88,6 +114,15 @@ impl PutAgenticBucketEncryptionResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetAgenticBucketEncryptionRequest { bucket, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::GetAgenticBucketEncryptionRequest;
+///
+/// let request = GetAgenticBucketEncryptionRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetAgenticBucketEncryptionRequest {
     /// The short name of the agentic bucket.
@@ -130,6 +165,14 @@ impl GetAgenticBucketEncryptionRequest {
     }
 }
 
+impl GetAgenticBucketEncryptionRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 /// The result for the GetAgenticBucketEncryption operation.
 #[derive(Debug, Default)]
 pub struct GetAgenticBucketEncryptionResult {
@@ -163,6 +206,15 @@ impl GetAgenticBucketEncryptionResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`DeleteAgenticBucketEncryptionRequest { bucket, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::DeleteAgenticBucketEncryptionRequest;
+///
+/// let request = DeleteAgenticBucketEncryptionRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteAgenticBucketEncryptionRequest {
     /// The short name of the agentic bucket.
@@ -201,6 +253,14 @@ impl DeleteAgenticBucketEncryptionRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteAgenticBucketEncryptionRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

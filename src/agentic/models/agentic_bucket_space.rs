@@ -57,6 +57,15 @@ mod bucket_spaces_de {
 /// Typed property fields are `pub`: construct it literally
 /// (`ListBucketSpacesRequest { prefix, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::ListBucketSpacesRequest;
+///
+/// let request = ListBucketSpacesRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct ListBucketSpacesRequest {
     /// The short name of the agentic bucket whose bucket spaces are listed.
@@ -105,6 +114,38 @@ impl ListBucketSpacesRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl ListBucketSpacesRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = Some(prefix.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_continuation_token(mut self, continuation_token: impl Into<String>) -> Self {
+        self.continuation_token = Some(continuation_token.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_start_after(mut self, start_after: impl Into<String>) -> Self {
+        self.start_after = Some(start_after.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_max_keys(mut self, max_keys: i32) -> Self {
+        self.max_keys = Some(max_keys);
         self
     }
 }

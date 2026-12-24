@@ -12,6 +12,15 @@ use std::collections::HashMap;
 /// Typed property fields are `pub`: construct it literally
 /// (`PutAgenticBucketAclRequest { acl, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::PutAgenticBucketAclRequest;
+///
+/// let request = PutAgenticBucketAclRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutAgenticBucketAclRequest {
     /// The short name of the agentic bucket.
@@ -58,6 +67,20 @@ impl PutAgenticBucketAclRequest {
     }
 }
 
+impl PutAgenticBucketAclRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_acl(mut self, acl: impl Into<String>) -> Self {
+        self.acl = Some(acl.into());
+        self
+    }
+}
+
 /// The result for the PutAgenticBucketAcl operation. OSS answers with an empty
 /// body.
 #[derive(Debug, Default)]
@@ -89,6 +112,15 @@ impl PutAgenticBucketAclResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetAgenticBucketAclRequest { bucket, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::GetAgenticBucketAclRequest;
+///
+/// let request = GetAgenticBucketAclRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetAgenticBucketAclRequest {
     /// The short name of the agentic bucket.
@@ -127,6 +159,14 @@ impl GetAgenticBucketAclRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetAgenticBucketAclRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

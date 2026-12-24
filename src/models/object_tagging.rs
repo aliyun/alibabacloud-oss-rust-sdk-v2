@@ -50,6 +50,16 @@ pub struct Tag {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutObjectTaggingRequest;
+///
+/// let request = PutObjectTaggingRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct PutObjectTaggingRequest {
     /// The name of the bucket.
@@ -99,6 +109,32 @@ impl PutObjectTaggingRequest {
     }
 }
 
+impl PutObjectTaggingRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id(mut self, version_id: impl Into<String>) -> Self {
+        self.version_id = Some(version_id.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_tagging(mut self, tagging: Tagging) -> Self {
+        self.tagging = Some(tagging);
+        self
+    }
+}
+
 /// The result for the PutObjectTagging operation.
 #[derive(Debug, Default)]
 pub struct PutObjectTaggingResult {
@@ -136,6 +172,16 @@ impl PutObjectTaggingResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetObjectTaggingRequest;
+///
+/// let request = GetObjectTaggingRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct GetObjectTaggingRequest {
     /// The name of the bucket.
@@ -178,6 +224,26 @@ impl GetObjectTaggingRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetObjectTaggingRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id(mut self, version_id: impl Into<String>) -> Self {
+        self.version_id = Some(version_id.into());
         self
     }
 }
@@ -240,6 +306,16 @@ impl GetObjectTaggingResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::DeleteObjectTaggingRequest;
+///
+/// let request = DeleteObjectTaggingRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct DeleteObjectTaggingRequest {
     /// The name of the bucket.
@@ -282,6 +358,26 @@ impl DeleteObjectTaggingRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteObjectTaggingRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id(mut self, version_id: impl Into<String>) -> Self {
+        self.version_id = Some(version_id.into());
         self
     }
 }

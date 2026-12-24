@@ -13,6 +13,15 @@ use std::collections::HashMap;
 /// Typed property fields are `pub`: construct it literally
 /// (`PutAgenticBucketVersioningRequest { versioning_configuration, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::PutAgenticBucketVersioningRequest;
+///
+/// let request = PutAgenticBucketVersioningRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutAgenticBucketVersioningRequest {
     /// The short name of the agentic bucket.
@@ -57,6 +66,23 @@ impl PutAgenticBucketVersioningRequest {
     }
 }
 
+impl PutAgenticBucketVersioningRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_versioning_configuration(
+        mut self,
+        versioning_configuration: VersioningConfiguration,
+    ) -> Self {
+        self.versioning_configuration = Some(versioning_configuration);
+        self
+    }
+}
+
 /// The result for the PutAgenticBucketVersioning operation. OSS answers with an empty
 /// body.
 #[derive(Debug, Default)]
@@ -88,6 +114,15 @@ impl PutAgenticBucketVersioningResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetAgenticBucketVersioningRequest { bucket, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::GetAgenticBucketVersioningRequest;
+///
+/// let request = GetAgenticBucketVersioningRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetAgenticBucketVersioningRequest {
     /// The short name of the agentic bucket.
@@ -126,6 +161,14 @@ impl GetAgenticBucketVersioningRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetAgenticBucketVersioningRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

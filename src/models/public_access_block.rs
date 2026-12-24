@@ -32,6 +32,16 @@ pub struct PublicAccessBlockConfiguration {
 /// Typed property fields are `pub`: construct it literally
 /// (`PutPublicAccessBlockRequest { public_access_block_configuration, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutPublicAccessBlockRequest;
+/// use alibabacloud_oss_v2::models::PublicAccessBlockConfiguration;
+///
+/// let request = PutPublicAccessBlockRequest::default()
+///     .with_public_access_block_configuration(PublicAccessBlockConfiguration::default());
+/// ```
 #[derive(Default)]
 pub struct PutPublicAccessBlockRequest {
     /// The request body schema, which the operation requires.
@@ -71,6 +81,17 @@ impl PutPublicAccessBlockRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl PutPublicAccessBlockRequest {
+    #[inline]
+    pub fn with_public_access_block_configuration(
+        mut self,
+        public_access_block_configuration: PublicAccessBlockConfiguration,
+    ) -> Self {
+        self.public_access_block_configuration = Some(public_access_block_configuration);
         self
     }
 }
@@ -255,6 +276,15 @@ impl DeletePublicAccessBlockResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`PutBucketPublicAccessBlockRequest { bucket, public_access_block_configuration, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketPublicAccessBlockRequest;
+///
+/// let request = PutBucketPublicAccessBlockRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketPublicAccessBlockRequest {
     /// The name of the bucket.
@@ -301,6 +331,23 @@ impl PutBucketPublicAccessBlockRequest {
     }
 }
 
+impl PutBucketPublicAccessBlockRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_public_access_block_configuration(
+        mut self,
+        public_access_block_configuration: PublicAccessBlockConfiguration,
+    ) -> Self {
+        self.public_access_block_configuration = Some(public_access_block_configuration);
+        self
+    }
+}
+
 /// The result for the PutBucketPublicAccessBlock operation.
 #[derive(Debug, Default)]
 pub struct PutBucketPublicAccessBlockResult {
@@ -332,6 +379,15 @@ impl PutBucketPublicAccessBlockResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketPublicAccessBlockRequest { bucket, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketPublicAccessBlockRequest;
+///
+/// let request = GetBucketPublicAccessBlockRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketPublicAccessBlockRequest {
     /// The name of the bucket.
@@ -375,6 +431,14 @@ impl GetBucketPublicAccessBlockRequest {
     }
 }
 
+impl GetBucketPublicAccessBlockRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 /// The result for the GetBucketPublicAccessBlock operation.
 #[derive(Debug, Default)]
 pub struct GetBucketPublicAccessBlockResult {
@@ -410,6 +474,15 @@ impl GetBucketPublicAccessBlockResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`DeleteBucketPublicAccessBlockRequest { bucket, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::DeleteBucketPublicAccessBlockRequest;
+///
+/// let request = DeleteBucketPublicAccessBlockRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteBucketPublicAccessBlockRequest {
     /// The name of the bucket.
@@ -449,6 +522,14 @@ impl DeleteBucketPublicAccessBlockRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteBucketPublicAccessBlockRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

@@ -94,7 +94,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let client = Client::new(&config)?;
     let bucket = "your-bucket-name";
 
-    // 上传对象
+    // 上传对象，用结构体字面量；链式写法也能构造同样的请求
     let request = PutObjectRequest {
         bucket: Some(bucket.to_string()),
         key: Some("hello.txt".to_string()),
@@ -104,12 +104,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let result = client.put_object(&request).await?;
     println!("ETag: {}", result.etag());
 
-    // 下载对象
-    let request = GetObjectRequest {
-        bucket: Some(bucket.to_string()),
-        key: Some("hello.txt".to_string()),
-        ..Default::default()
-    };
+    // 下载对象，采用链式写法
+    let request = GetObjectRequest::default()
+        .with_bucket(bucket)
+        .with_key("hello.txt");
     let mut result = client.get_object(&request).await?;
     // 响应体是流；逐个数据块都从结果自持的流中读取。
     let mut data: Vec<u8> = Vec::new();

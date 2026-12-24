@@ -13,6 +13,15 @@ use std::collections::HashMap;
 /// Typed property fields are `pub`: construct it literally
 /// (`PutAgenticBucketPublicAccessBlockRequest { public_access_block_configuration, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::PutAgenticBucketPublicAccessBlockRequest;
+///
+/// let request = PutAgenticBucketPublicAccessBlockRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutAgenticBucketPublicAccessBlockRequest {
     /// The short name of the agentic bucket.
@@ -57,6 +66,23 @@ impl PutAgenticBucketPublicAccessBlockRequest {
     }
 }
 
+impl PutAgenticBucketPublicAccessBlockRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_public_access_block_configuration(
+        mut self,
+        public_access_block_configuration: PublicAccessBlockConfiguration,
+    ) -> Self {
+        self.public_access_block_configuration = Some(public_access_block_configuration);
+        self
+    }
+}
+
 /// The result for the PutAgenticBucketPublicAccessBlock operation. OSS answers with an empty
 /// body.
 #[derive(Debug, Default)]
@@ -88,6 +114,15 @@ impl PutAgenticBucketPublicAccessBlockResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetAgenticBucketPublicAccessBlockRequest { bucket, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::GetAgenticBucketPublicAccessBlockRequest;
+///
+/// let request = GetAgenticBucketPublicAccessBlockRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetAgenticBucketPublicAccessBlockRequest {
     /// The short name of the agentic bucket.
@@ -130,6 +165,14 @@ impl GetAgenticBucketPublicAccessBlockRequest {
     }
 }
 
+impl GetAgenticBucketPublicAccessBlockRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 /// The result for the GetAgenticBucketPublicAccessBlock operation.
 #[derive(Debug, Default)]
 pub struct GetAgenticBucketPublicAccessBlockResult {
@@ -163,6 +206,15 @@ impl GetAgenticBucketPublicAccessBlockResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`DeleteAgenticBucketPublicAccessBlockRequest { bucket, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::DeleteAgenticBucketPublicAccessBlockRequest;
+///
+/// let request = DeleteAgenticBucketPublicAccessBlockRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteAgenticBucketPublicAccessBlockRequest {
     /// The short name of the agentic bucket.
@@ -201,6 +253,14 @@ impl DeleteAgenticBucketPublicAccessBlockRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteAgenticBucketPublicAccessBlockRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

@@ -33,6 +33,15 @@ pub struct QuotaConfiguration {
 /// Typed property fields are `pub`: construct it literally
 /// (`PutAgenticBucketStorageQuotaRequest { quota_configuration, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::PutAgenticBucketStorageQuotaRequest;
+///
+/// let request = PutAgenticBucketStorageQuotaRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutAgenticBucketStorageQuotaRequest {
     /// The short name of the agentic bucket.
@@ -77,6 +86,20 @@ impl PutAgenticBucketStorageQuotaRequest {
     }
 }
 
+impl PutAgenticBucketStorageQuotaRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_quota_configuration(mut self, quota_configuration: QuotaConfiguration) -> Self {
+        self.quota_configuration = Some(quota_configuration);
+        self
+    }
+}
+
 /// The result for the PutAgenticBucketStorageQuota operation. OSS answers with an empty
 /// body.
 #[derive(Debug, Default)]
@@ -108,6 +131,15 @@ impl PutAgenticBucketStorageQuotaResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetAgenticBucketStorageQuotaRequest { bucket, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::GetAgenticBucketStorageQuotaRequest;
+///
+/// let request = GetAgenticBucketStorageQuotaRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetAgenticBucketStorageQuotaRequest {
     /// The short name of the agentic bucket.
@@ -150,6 +182,14 @@ impl GetAgenticBucketStorageQuotaRequest {
     }
 }
 
+impl GetAgenticBucketStorageQuotaRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 /// The result for the GetAgenticBucketStorageQuota operation.
 #[derive(Debug, Default)]
 pub struct GetAgenticBucketStorageQuotaResult {
@@ -183,6 +223,15 @@ impl GetAgenticBucketStorageQuotaResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`DeleteAgenticBucketStorageQuotaRequest { bucket, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::agentic::DeleteAgenticBucketStorageQuotaRequest;
+///
+/// let request = DeleteAgenticBucketStorageQuotaRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteAgenticBucketStorageQuotaRequest {
     /// The short name of the agentic bucket.
@@ -221,6 +270,14 @@ impl DeleteAgenticBucketStorageQuotaRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteAgenticBucketStorageQuotaRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

@@ -13,6 +13,16 @@ use std::collections::HashMap;
 /// literally (`GetObjectAclRequest { bucket, key, ..Default::default() }`) or
 /// assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetObjectAclRequest;
+///
+/// let request = GetObjectAclRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct GetObjectAclRequest {
     /// The name of the bucket.
@@ -55,6 +65,26 @@ impl GetObjectAclRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetObjectAclRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id(mut self, version_id: impl Into<String>) -> Self {
+        self.version_id = Some(version_id.into());
         self
     }
 }
@@ -116,6 +146,16 @@ impl GetObjectAclResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutObjectAclRequest;
+///
+/// let request = PutObjectAclRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct PutObjectAclRequest {
     /// The name of the bucket containing the objects.
@@ -161,6 +201,32 @@ impl PutObjectAclRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl PutObjectAclRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_object_acl(mut self, object_acl: impl Into<String>) -> Self {
+        self.object_acl = Some(object_acl.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id(mut self, version_id: impl Into<String>) -> Self {
+        self.version_id = Some(version_id.into());
         self
     }
 }

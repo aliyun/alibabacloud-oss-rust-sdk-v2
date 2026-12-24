@@ -12,6 +12,15 @@ use std::collections::HashMap;
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketLocationRequest;
+///
+/// let request = GetBucketLocationRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketLocationRequest {
     /// The name of the bucket.
@@ -50,6 +59,14 @@ impl GetBucketLocationRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketLocationRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }
@@ -108,6 +125,15 @@ impl GetBucketLocationResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketStatRequest;
+///
+/// let request = GetBucketStatRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketStatRequest {
     /// The name of the bucket.
@@ -146,6 +172,14 @@ impl GetBucketStatRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketStatRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }
@@ -333,6 +367,15 @@ impl GetBucketStatResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::DescribeRegionsRequest;
+///
+/// let request = DescribeRegionsRequest::default()
+///     .with_regions("oss-cn-hangzhou");
+/// ```
 #[derive(Default)]
 pub struct DescribeRegionsRequest {
     /// The region ID that the query is limited to, e.g. `oss-cn-hangzhou`.
@@ -371,6 +414,14 @@ impl DescribeRegionsRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DescribeRegionsRequest {
+    #[inline]
+    pub fn with_regions(mut self, regions: impl Into<String>) -> Self {
+        self.regions = Some(regions.into());
         self
     }
 }

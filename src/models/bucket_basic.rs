@@ -246,6 +246,15 @@ pub struct CreateBucketConfiguration {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally (`PutBucketRequest { bucket, ..Default::default() }`) or assign
 /// the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketRequest;
+///
+/// let request = PutBucketRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketRequest {
     /// The name of the bucket to create.
@@ -306,6 +315,41 @@ impl PutBucketRequest {
     }
 }
 
+impl PutBucketRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_acl(mut self, acl: impl Into<String>) -> Self {
+        self.acl = Some(acl.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_resource_group_id(mut self, resource_group_id: impl Into<String>) -> Self {
+        self.resource_group_id = Some(resource_group_id.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_agentic_bucket(mut self, agentic_bucket: impl Into<String>) -> Self {
+        self.agentic_bucket = Some(agentic_bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_create_bucket_configuration(
+        mut self,
+        create_bucket_configuration: CreateBucketConfiguration,
+    ) -> Self {
+        self.create_bucket_configuration = Some(create_bucket_configuration);
+        self
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct PutBucketResult {
     pub(crate) status: i32,
@@ -334,6 +378,15 @@ impl PutBucketResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::DeleteBucketRequest;
+///
+/// let request = DeleteBucketRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteBucketRequest {
     /// The name of the bucket to delete.
@@ -376,6 +429,14 @@ impl DeleteBucketRequest {
     }
 }
 
+impl DeleteBucketRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct DeleteBucketResult {
     pub(crate) status: i32,
@@ -404,6 +465,15 @@ impl DeleteBucketResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketInfoRequest;
+///
+/// let request = GetBucketInfoRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketInfoRequest {
     /// The name of the bucket containing the objects.
@@ -442,6 +512,14 @@ impl GetBucketInfoRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketInfoRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }
@@ -493,6 +571,15 @@ impl GetBucketInfoResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::ListObjectsV2Request;
+///
+/// let request = ListObjectsV2Request::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct ListObjectsV2Request {
     /// The name of the bucket containing the objects.
@@ -563,6 +650,56 @@ impl ListObjectsV2Request {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl ListObjectsV2Request {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_delimiter(mut self, delimiter: impl Into<String>) -> Self {
+        self.delimiter = Some(delimiter.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_start_after(mut self, start_after: impl Into<String>) -> Self {
+        self.start_after = Some(start_after.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_continuation_token(mut self, continuation_token: impl Into<String>) -> Self {
+        self.continuation_token = Some(continuation_token.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_max_keys(mut self, max_keys: i32) -> Self {
+        self.max_keys = Some(max_keys);
+        self
+    }
+
+    #[inline]
+    pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = Some(prefix.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_encoding_type(mut self, encoding_type: impl Into<String>) -> Self {
+        self.encoding_type = Some(encoding_type.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_fetch_owner(mut self, fetch_owner: bool) -> Self {
+        self.fetch_owner = Some(fetch_owner);
         self
     }
 }
@@ -771,6 +908,15 @@ impl ListObjectsV2Result {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::ListObjectsRequest;
+///
+/// let request = ListObjectsRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct ListObjectsRequest {
     /// The name of the bucket.
@@ -839,6 +985,44 @@ impl ListObjectsRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl ListObjectsRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_delimiter(mut self, delimiter: impl Into<String>) -> Self {
+        self.delimiter = Some(delimiter.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_marker(mut self, marker: impl Into<String>) -> Self {
+        self.marker = Some(marker.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_max_keys(mut self, max_keys: i32) -> Self {
+        self.max_keys = Some(max_keys);
+        self
+    }
+
+    #[inline]
+    pub fn with_prefix(mut self, prefix: impl Into<String>) -> Self {
+        self.prefix = Some(prefix.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_encoding_type(mut self, encoding_type: impl Into<String>) -> Self {
+        self.encoding_type = Some(encoding_type.into());
         self
     }
 }

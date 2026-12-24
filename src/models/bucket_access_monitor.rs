@@ -26,6 +26,15 @@ pub struct AccessMonitorConfiguration {
 /// (`PutBucketAccessMonitorRequest { access_monitor_configuration, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketAccessMonitorRequest;
+///
+/// let request = PutBucketAccessMonitorRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketAccessMonitorRequest {
     /// The name of the bucket.
@@ -72,6 +81,23 @@ impl PutBucketAccessMonitorRequest {
     }
 }
 
+impl PutBucketAccessMonitorRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_access_monitor_configuration(
+        mut self,
+        access_monitor_configuration: AccessMonitorConfiguration,
+    ) -> Self {
+        self.access_monitor_configuration = Some(access_monitor_configuration);
+        self
+    }
+}
+
 /// The result for the PutBucketAccessMonitor operation.
 #[derive(Debug, Default)]
 pub struct PutBucketAccessMonitorResult {
@@ -103,6 +129,15 @@ impl PutBucketAccessMonitorResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketAccessMonitorRequest { bucket, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketAccessMonitorRequest;
+///
+/// let request = GetBucketAccessMonitorRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketAccessMonitorRequest {
     /// The name of the bucket.
@@ -142,6 +177,14 @@ impl GetBucketAccessMonitorRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketAccessMonitorRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

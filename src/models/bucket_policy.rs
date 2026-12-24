@@ -24,6 +24,15 @@ pub struct PolicyStatus {
 /// Typed property fields are `pub`: construct it literally
 /// (`PutBucketPolicyRequest { body, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketPolicyRequest;
+///
+/// let request = PutBucketPolicyRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketPolicyRequest {
     /// The name of the bucket.
@@ -72,6 +81,20 @@ impl PutBucketPolicyRequest {
     }
 }
 
+impl PutBucketPolicyRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_body(mut self, body: impl Into<String>) -> Self {
+        self.body = Some(body.into());
+        self
+    }
+}
+
 /// The result for the PutBucketPolicy operation.
 #[derive(Debug, Default)]
 pub struct PutBucketPolicyResult {
@@ -102,6 +125,15 @@ impl PutBucketPolicyResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketPolicyRequest { bucket, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketPolicyRequest;
+///
+/// let request = GetBucketPolicyRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketPolicyRequest {
     /// The name of the bucket.
@@ -145,6 +177,14 @@ impl GetBucketPolicyRequest {
     }
 }
 
+impl GetBucketPolicyRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 /// The result for the GetBucketPolicy operation.
 #[derive(Debug, Default)]
 pub struct GetBucketPolicyResult {
@@ -179,6 +219,15 @@ impl GetBucketPolicyResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`DeleteBucketPolicyRequest { bucket, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::DeleteBucketPolicyRequest;
+///
+/// let request = DeleteBucketPolicyRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteBucketPolicyRequest {
     /// The name of the bucket.
@@ -222,6 +271,14 @@ impl DeleteBucketPolicyRequest {
     }
 }
 
+impl DeleteBucketPolicyRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 /// The result for the DeleteBucketPolicy operation.
 #[derive(Debug, Default)]
 pub struct DeleteBucketPolicyResult {
@@ -253,6 +310,15 @@ impl DeleteBucketPolicyResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketPolicyStatusRequest { bucket, ..Default::default() }`) or assign the
 /// fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketPolicyStatusRequest;
+///
+/// let request = GetBucketPolicyStatusRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketPolicyStatusRequest {
     /// The name of the bucket.
@@ -292,6 +358,14 @@ impl GetBucketPolicyStatusRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketPolicyStatusRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

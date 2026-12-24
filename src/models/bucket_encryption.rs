@@ -49,6 +49,15 @@ pub struct ServerSideEncryptionRule {
 /// (`PutBucketEncryptionRequest { server_side_encryption_rule, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketEncryptionRequest;
+///
+/// let request = PutBucketEncryptionRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketEncryptionRequest {
     /// The name of the bucket.
@@ -93,6 +102,23 @@ impl PutBucketEncryptionRequest {
     }
 }
 
+impl PutBucketEncryptionRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_encryption_rule(
+        mut self,
+        server_side_encryption_rule: ServerSideEncryptionRule,
+    ) -> Self {
+        self.server_side_encryption_rule = Some(server_side_encryption_rule);
+        self
+    }
+}
+
 /// The result for the PutBucketEncryption operation.
 #[derive(Debug, Default)]
 pub struct PutBucketEncryptionResult {
@@ -123,6 +149,15 @@ impl PutBucketEncryptionResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketEncryptionRequest { bucket, ..Default::default() }`) or assign the
 /// fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketEncryptionRequest;
+///
+/// let request = GetBucketEncryptionRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketEncryptionRequest {
     /// The name of the bucket.
@@ -165,6 +200,14 @@ impl GetBucketEncryptionRequest {
     }
 }
 
+impl GetBucketEncryptionRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+}
+
 /// The result for the GetBucketEncryption operation.
 #[derive(Debug, Default)]
 pub struct GetBucketEncryptionResult {
@@ -199,6 +242,15 @@ impl GetBucketEncryptionResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`DeleteBucketEncryptionRequest { bucket, ..Default::default() }`) or assign the
 /// fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::DeleteBucketEncryptionRequest;
+///
+/// let request = DeleteBucketEncryptionRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteBucketEncryptionRequest {
     /// The name of the bucket.
@@ -237,6 +289,14 @@ impl DeleteBucketEncryptionRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteBucketEncryptionRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

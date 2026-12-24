@@ -25,6 +25,15 @@ pub struct ArchiveDirectReadConfiguration {
 /// Typed property fields are `pub`: construct it literally
 /// (`PutBucketArchiveDirectReadRequest { archive_direct_read_configuration, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketArchiveDirectReadRequest;
+///
+/// let request = PutBucketArchiveDirectReadRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketArchiveDirectReadRequest {
     /// The name of the bucket.
@@ -71,6 +80,23 @@ impl PutBucketArchiveDirectReadRequest {
     }
 }
 
+impl PutBucketArchiveDirectReadRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_archive_direct_read_configuration(
+        mut self,
+        archive_direct_read_configuration: ArchiveDirectReadConfiguration,
+    ) -> Self {
+        self.archive_direct_read_configuration = Some(archive_direct_read_configuration);
+        self
+    }
+}
+
 /// The result for the PutBucketArchiveDirectRead operation.
 #[derive(Debug, Default)]
 pub struct PutBucketArchiveDirectReadResult {
@@ -102,6 +128,15 @@ impl PutBucketArchiveDirectReadResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketArchiveDirectReadRequest { bucket, ..Default::default() }`) or assign the fields
 /// directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketArchiveDirectReadRequest;
+///
+/// let request = GetBucketArchiveDirectReadRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketArchiveDirectReadRequest {
     /// The name of the bucket.
@@ -141,6 +176,14 @@ impl GetBucketArchiveDirectReadRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketArchiveDirectReadRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

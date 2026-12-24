@@ -70,6 +70,16 @@ pub struct ObjectProperties {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutObjectRequest;
+///
+/// let request = PutObjectRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Clone, Default)]
 pub struct PutObjectRequest {
     /// The name of the bucket.
@@ -166,6 +176,149 @@ impl PutObjectRequest {
     }
 }
 
+impl PutObjectRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_body(mut self, body: Arc<dyn ByteContent>) -> Self {
+        self.body = Some(body);
+        self
+    }
+
+    #[inline]
+    pub fn with_progress(mut self, progress: ProgressCallback) -> Self {
+        self.progress = Some(progress);
+        self
+    }
+
+    #[inline]
+    pub fn with_cache_control(mut self, cache_control: impl Into<String>) -> Self {
+        self.cache_control = Some(cache_control.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_content_disposition(mut self, content_disposition: impl Into<String>) -> Self {
+        self.content_disposition = Some(content_disposition.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_content_encoding(mut self, content_encoding: impl Into<String>) -> Self {
+        self.content_encoding = Some(content_encoding.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_content_length(mut self, content_length: u64) -> Self {
+        self.content_length = Some(content_length);
+        self
+    }
+
+    #[inline]
+    pub fn with_content_md5(mut self, content_md5: impl Into<String>) -> Self {
+        self.content_md5 = Some(content_md5.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_content_type(mut self, content_type: impl Into<String>) -> Self {
+        self.content_type = Some(content_type.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_expires(mut self, expires: impl Into<String>) -> Self {
+        self.expires = Some(expires.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_forbid_overwrite(mut self, forbid_overwrite: impl Into<String>) -> Self {
+        self.forbid_overwrite = Some(forbid_overwrite.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_encryption(
+        mut self,
+        server_side_encryption: impl Into<String>,
+    ) -> Self {
+        self.server_side_encryption = Some(server_side_encryption.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_data_encryption(
+        mut self,
+        server_side_data_encryption: impl Into<String>,
+    ) -> Self {
+        self.server_side_data_encryption = Some(server_side_data_encryption.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_encryption_key_id(
+        mut self,
+        server_side_encryption_key_id: impl Into<String>,
+    ) -> Self {
+        self.server_side_encryption_key_id = Some(server_side_encryption_key_id.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_tagging(mut self, tagging: impl Into<String>) -> Self {
+        self.tagging = Some(tagging.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_callback(mut self, callback: impl Into<String>) -> Self {
+        self.callback = Some(callback.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_callback_var(mut self, callback_var: impl Into<String>) -> Self {
+        self.callback_var = Some(callback_var.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_traffic_limit(mut self, traffic_limit: u64) -> Self {
+        self.traffic_limit = Some(traffic_limit);
+        self
+    }
+
+    #[inline]
+    pub fn with_object_acl(mut self, object_acl: impl Into<String>) -> Self {
+        self.object_acl = Some(object_acl.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_storage_class(mut self, storage_class: impl Into<String>) -> Self {
+        self.storage_class = Some(storage_class.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_metadata(mut self, metadata: HashMap<String, String>) -> Self {
+        self.metadata = metadata;
+        self
+    }
+}
+
 #[derive(Default)]
 pub struct PutObjectResult {
     pub(crate) callback_result: Option<String>,
@@ -235,6 +388,16 @@ impl PutObjectResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetObjectRequest;
+///
+/// let request = GetObjectRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Clone, Default)]
 pub struct GetObjectRequest {
     /// The name of the bucket.
@@ -333,6 +496,122 @@ impl GetObjectRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetObjectRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_if_match(mut self, if_match: impl Into<String>) -> Self {
+        self.if_match = Some(if_match.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_if_none_match(mut self, if_none_match: impl Into<String>) -> Self {
+        self.if_none_match = Some(if_none_match.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_if_modified_since(mut self, if_modified_since: impl Into<String>) -> Self {
+        self.if_modified_since = Some(if_modified_since.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_if_unmodified_since(mut self, if_unmodified_since: impl Into<String>) -> Self {
+        self.if_unmodified_since = Some(if_unmodified_since.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_range(mut self, range: impl Into<String>) -> Self {
+        self.range = Some(range.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_range_behavior(mut self, range_behavior: impl Into<String>) -> Self {
+        self.range_behavior = Some(range_behavior.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_traffic_limit(mut self, traffic_limit: u64) -> Self {
+        self.traffic_limit = Some(traffic_limit);
+        self
+    }
+
+    #[inline]
+    pub fn with_response_cache_control(
+        mut self,
+        response_cache_control: impl Into<String>,
+    ) -> Self {
+        self.response_cache_control = Some(response_cache_control.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_response_content_disposition(
+        mut self,
+        response_content_disposition: impl Into<String>,
+    ) -> Self {
+        self.response_content_disposition = Some(response_content_disposition.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_response_content_encoding(
+        mut self,
+        response_content_encoding: impl Into<String>,
+    ) -> Self {
+        self.response_content_encoding = Some(response_content_encoding.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_response_content_language(
+        mut self,
+        response_content_language: impl Into<String>,
+    ) -> Self {
+        self.response_content_language = Some(response_content_language.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_response_content_type(mut self, response_content_type: impl Into<String>) -> Self {
+        self.response_content_type = Some(response_content_type.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_response_expires(mut self, response_expires: impl Into<String>) -> Self {
+        self.response_expires = Some(response_expires.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id(mut self, version_id: impl Into<String>) -> Self {
+        self.version_id = Some(version_id.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_process(mut self, process: impl Into<String>) -> Self {
+        self.process = Some(process.into());
         self
     }
 }
@@ -602,6 +881,16 @@ impl std::fmt::Debug for GetObjectResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::HeadObjectRequest;
+///
+/// let request = HeadObjectRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct HeadObjectRequest {
     /// The name of the bucket.
@@ -662,6 +951,50 @@ impl HeadObjectRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl HeadObjectRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_if_match(mut self, if_match: impl Into<String>) -> Self {
+        self.if_match = Some(if_match.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_if_none_match(mut self, if_none_match: impl Into<String>) -> Self {
+        self.if_none_match = Some(if_none_match.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_if_modified_since(mut self, if_modified_since: impl Into<String>) -> Self {
+        self.if_modified_since = Some(if_modified_since.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_if_unmodified_since(mut self, if_unmodified_since: impl Into<String>) -> Self {
+        self.if_unmodified_since = Some(if_unmodified_since.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id(mut self, version_id: impl Into<String>) -> Self {
+        self.version_id = Some(version_id.into());
         self
     }
 }
@@ -904,6 +1237,16 @@ impl HeadObjectResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::DeleteObjectRequest;
+///
+/// let request = DeleteObjectRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct DeleteObjectRequest {
     /// The name of the bucket.
@@ -947,6 +1290,26 @@ impl DeleteObjectRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteObjectRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id(mut self, version_id: impl Into<String>) -> Self {
+        self.version_id = Some(version_id.into());
         self
     }
 }
@@ -997,6 +1360,16 @@ impl DeleteObjectResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::CopyObjectRequest;
+///
+/// let request = CopyObjectRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct CopyObjectRequest {
     /// The name of the bucket.
@@ -1083,6 +1456,131 @@ impl CopyObjectRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl CopyObjectRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_forbid_overwrite(mut self, forbid_overwrite: impl Into<String>) -> Self {
+        self.forbid_overwrite = Some(forbid_overwrite.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_copy_source_if_match(mut self, copy_source_if_match: impl Into<String>) -> Self {
+        self.copy_source_if_match = Some(copy_source_if_match.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_copy_source_if_none_match(
+        mut self,
+        copy_source_if_none_match: impl Into<String>,
+    ) -> Self {
+        self.copy_source_if_none_match = Some(copy_source_if_none_match.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_copy_source_if_unmodified_since(
+        mut self,
+        copy_source_if_unmodified_since: impl Into<String>,
+    ) -> Self {
+        self.copy_source_if_unmodified_since = Some(copy_source_if_unmodified_since.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_copy_source_if_modified_since(
+        mut self,
+        copy_source_if_modified_since: impl Into<String>,
+    ) -> Self {
+        self.copy_source_if_modified_since = Some(copy_source_if_modified_since.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_metadata_directive(mut self, metadata_directive: impl Into<String>) -> Self {
+        self.metadata_directive = Some(metadata_directive.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_encryption(
+        mut self,
+        server_side_encryption: impl Into<String>,
+    ) -> Self {
+        self.server_side_encryption = Some(server_side_encryption.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_encryption_key_id(
+        mut self,
+        server_side_encryption_key_id: impl Into<String>,
+    ) -> Self {
+        self.server_side_encryption_key_id = Some(server_side_encryption_key_id.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_object_acl(mut self, object_acl: impl Into<String>) -> Self {
+        self.object_acl = Some(object_acl.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_storage_class(mut self, storage_class: impl Into<String>) -> Self {
+        self.storage_class = Some(storage_class.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_tagging(mut self, tagging: impl Into<String>) -> Self {
+        self.tagging = Some(tagging.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_tagging_directive(mut self, tagging_directive: impl Into<String>) -> Self {
+        self.tagging_directive = Some(tagging_directive.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_source_bucket(mut self, source_bucket: impl Into<String>) -> Self {
+        self.source_bucket = Some(source_bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_source_key(mut self, source_key: impl Into<String>) -> Self {
+        self.source_key = Some(source_key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_source_version_id(mut self, source_version_id: impl Into<String>) -> Self {
+        self.source_version_id = Some(source_version_id.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_metadata(mut self, metadata: HashMap<String, String>) -> Self {
+        self.metadata = metadata;
         self
     }
 }
@@ -1197,6 +1695,15 @@ pub struct CopyObjectResultXml {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::DeleteMultipleObjectsRequest;
+///
+/// let request = DeleteMultipleObjectsRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct DeleteMultipleObjectsRequest {
     /// The name of the bucket.
@@ -1240,6 +1747,26 @@ impl DeleteMultipleObjectsRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl DeleteMultipleObjectsRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_delete(mut self, delete: Delete) -> Self {
+        self.delete = Some(delete);
+        self
+    }
+
+    #[inline]
+    pub fn with_encoding_type(mut self, encoding_type: impl Into<String>) -> Self {
+        self.encoding_type = Some(encoding_type.into());
         self
     }
 }
@@ -1358,6 +1885,16 @@ pub struct DeleteInfo {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetObjectMetaRequest;
+///
+/// let request = GetObjectMetaRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct GetObjectMetaRequest {
     /// The name of the bucket.
@@ -1400,6 +1937,26 @@ impl GetObjectMetaRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetObjectMetaRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id(mut self, version_id: impl Into<String>) -> Self {
+        self.version_id = Some(version_id.into());
         self
     }
 }
@@ -1503,6 +2060,16 @@ impl GetObjectMetaResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::AppendObjectRequest;
+///
+/// let request = AppendObjectRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct AppendObjectRequest {
     /// The name of the bucket.
@@ -1605,6 +2172,149 @@ impl AppendObjectRequest {
     }
 }
 
+impl AppendObjectRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_position(mut self, position: i64) -> Self {
+        self.position = Some(position);
+        self
+    }
+
+    #[inline]
+    pub fn with_body(mut self, body: Arc<dyn ByteContent>) -> Self {
+        self.body = Some(body);
+        self
+    }
+
+    #[inline]
+    pub fn with_progress(mut self, progress: ProgressCallback) -> Self {
+        self.progress = Some(progress);
+        self
+    }
+
+    #[inline]
+    pub fn with_init_hash_crc64(mut self, init_hash_crc64: u64) -> Self {
+        self.init_hash_crc64 = Some(init_hash_crc64);
+        self
+    }
+
+    #[inline]
+    pub fn with_cache_control(mut self, cache_control: impl Into<String>) -> Self {
+        self.cache_control = Some(cache_control.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_content_disposition(mut self, content_disposition: impl Into<String>) -> Self {
+        self.content_disposition = Some(content_disposition.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_content_encoding(mut self, content_encoding: impl Into<String>) -> Self {
+        self.content_encoding = Some(content_encoding.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_content_length(mut self, content_length: u64) -> Self {
+        self.content_length = Some(content_length);
+        self
+    }
+
+    #[inline]
+    pub fn with_content_md5(mut self, content_md5: impl Into<String>) -> Self {
+        self.content_md5 = Some(content_md5.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_content_type(mut self, content_type: impl Into<String>) -> Self {
+        self.content_type = Some(content_type.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_expires(mut self, expires: impl Into<String>) -> Self {
+        self.expires = Some(expires.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_forbid_overwrite(mut self, forbid_overwrite: impl Into<String>) -> Self {
+        self.forbid_overwrite = Some(forbid_overwrite.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_encryption(
+        mut self,
+        server_side_encryption: impl Into<String>,
+    ) -> Self {
+        self.server_side_encryption = Some(server_side_encryption.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_data_encryption(
+        mut self,
+        server_side_data_encryption: impl Into<String>,
+    ) -> Self {
+        self.server_side_data_encryption = Some(server_side_data_encryption.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_server_side_encryption_key_id(
+        mut self,
+        server_side_encryption_key_id: impl Into<String>,
+    ) -> Self {
+        self.server_side_encryption_key_id = Some(server_side_encryption_key_id.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_object_acl(mut self, object_acl: impl Into<String>) -> Self {
+        self.object_acl = Some(object_acl.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_storage_class(mut self, storage_class: impl Into<String>) -> Self {
+        self.storage_class = Some(storage_class.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_tagging(mut self, tagging: impl Into<String>) -> Self {
+        self.tagging = Some(tagging.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_traffic_limit(mut self, traffic_limit: u64) -> Self {
+        self.traffic_limit = Some(traffic_limit);
+        self
+    }
+
+    #[inline]
+    pub fn with_metadata(mut self, metadata: HashMap<String, String>) -> Self {
+        self.metadata = metadata;
+        self
+    }
+}
+
 /// The result for the AppendObject operation.
 #[derive(Debug, Default)]
 pub struct AppendObjectResult {
@@ -1700,6 +2410,16 @@ impl AppendObjectResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::SealAppendObjectRequest;
+///
+/// let request = SealAppendObjectRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct SealAppendObjectRequest {
     /// The name of the bucket.
@@ -1747,6 +2467,26 @@ impl SealAppendObjectRequest {
     }
 }
 
+impl SealAppendObjectRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_position(mut self, position: i64) -> Self {
+        self.position = Some(position);
+        self
+    }
+}
+
 /// The result for the SealAppendObject operation.
 #[derive(Debug, Default)]
 pub struct SealAppendObjectResult {
@@ -1786,6 +2526,16 @@ impl SealAppendObjectResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::RestoreObjectRequest;
+///
+/// let request = RestoreObjectRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct RestoreObjectRequest {
     /// The name of the bucket.
@@ -1832,6 +2582,32 @@ impl RestoreObjectRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl RestoreObjectRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id(mut self, version_id: impl Into<String>) -> Self {
+        self.version_id = Some(version_id.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_restore_request(mut self, restore_request: RestoreRequest) -> Self {
+        self.restore_request = Some(restore_request);
         self
     }
 }
@@ -1913,6 +2689,16 @@ impl RestoreObjectResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::CleanRestoredObjectRequest;
+///
+/// let request = CleanRestoredObjectRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct CleanRestoredObjectRequest {
     /// The name of the bucket.
@@ -1959,6 +2745,26 @@ impl CleanRestoredObjectRequest {
     }
 }
 
+impl CleanRestoredObjectRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_version_id(mut self, version_id: impl Into<String>) -> Self {
+        self.version_id = Some(version_id.into());
+        self
+    }
+}
+
 /// The result for the CleanRestoredObject operation.
 #[derive(Debug, Default)]
 pub struct CleanRestoredObjectResult {
@@ -1988,6 +2794,16 @@ impl CleanRestoredObjectResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::ProcessObjectRequest;
+///
+/// let request = ProcessObjectRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct ProcessObjectRequest {
     /// The name of the bucket.
@@ -2035,6 +2851,26 @@ impl ProcessObjectRequest {
     }
 }
 
+impl ProcessObjectRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_process(mut self, process: impl Into<String>) -> Self {
+        self.process = Some(process.into());
+        self
+    }
+}
+
 /// The result for the ProcessObject operation.
 #[derive(Debug, Default)]
 pub struct ProcessObjectResult {
@@ -2071,6 +2907,16 @@ impl ProcessObjectResult {
 /// Typed property fields plus a [`RequestCommon`] extension bag. Construct it
 /// literally or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::AsyncProcessObjectRequest;
+///
+/// let request = AsyncProcessObjectRequest::default()
+///     .with_bucket("example-bucket")
+///     .with_key("example-object");
+/// ```
 #[derive(Default)]
 pub struct AsyncProcessObjectRequest {
     /// The name of the bucket.
@@ -2114,6 +2960,26 @@ impl AsyncProcessObjectRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl AsyncProcessObjectRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_key(mut self, key: impl Into<String>) -> Self {
+        self.key = Some(key.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_process(mut self, process: impl Into<String>) -> Self {
+        self.process = Some(process.into());
         self
     }
 }

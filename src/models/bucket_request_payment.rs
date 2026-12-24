@@ -27,6 +27,15 @@ pub struct RequestPaymentConfiguration {
 /// (`PutBucketRequestPaymentRequest { request_payment_configuration, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketRequestPaymentRequest;
+///
+/// let request = PutBucketRequestPaymentRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketRequestPaymentRequest {
     /// The name of the bucket.
@@ -73,6 +82,23 @@ impl PutBucketRequestPaymentRequest {
     }
 }
 
+impl PutBucketRequestPaymentRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_request_payment_configuration(
+        mut self,
+        request_payment_configuration: RequestPaymentConfiguration,
+    ) -> Self {
+        self.request_payment_configuration = Some(request_payment_configuration);
+        self
+    }
+}
+
 /// The result for the PutBucketRequestPayment operation.
 #[derive(Debug, Default)]
 pub struct PutBucketRequestPaymentResult {
@@ -104,6 +130,15 @@ impl PutBucketRequestPaymentResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketRequestPaymentRequest { bucket, ..Default::default() }`) or assign the
 /// fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketRequestPaymentRequest;
+///
+/// let request = GetBucketRequestPaymentRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketRequestPaymentRequest {
     /// The name of the bucket.
@@ -143,6 +178,14 @@ impl GetBucketRequestPaymentRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketRequestPaymentRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

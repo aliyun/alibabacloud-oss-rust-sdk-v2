@@ -26,6 +26,15 @@ pub struct TransferAccelerationConfiguration {
 /// (`PutBucketTransferAccelerationRequest { transfer_acceleration_configuration, ..Default::default() }`)
 /// or assign the fields directly; reach new OSS features through
 /// `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::PutBucketTransferAccelerationRequest;
+///
+/// let request = PutBucketTransferAccelerationRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct PutBucketTransferAccelerationRequest {
     /// The name of the bucket.
@@ -72,6 +81,23 @@ impl PutBucketTransferAccelerationRequest {
     }
 }
 
+impl PutBucketTransferAccelerationRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    #[inline]
+    pub fn with_transfer_acceleration_configuration(
+        mut self,
+        transfer_acceleration_configuration: TransferAccelerationConfiguration,
+    ) -> Self {
+        self.transfer_acceleration_configuration = Some(transfer_acceleration_configuration);
+        self
+    }
+}
+
 /// The result for the PutBucketTransferAcceleration operation.
 #[derive(Debug, Default)]
 pub struct PutBucketTransferAccelerationResult {
@@ -103,6 +129,15 @@ impl PutBucketTransferAccelerationResult {
 /// Typed property fields are `pub`: construct it literally
 /// (`GetBucketTransferAccelerationRequest { bucket, ..Default::default() }`) or assign the
 /// fields directly; reach new OSS features through `set_header`/`set_parameter`.
+///
+/// Chain the setters to build a request:
+///
+/// ```
+/// use alibabacloud_oss_v2::models::GetBucketTransferAccelerationRequest;
+///
+/// let request = GetBucketTransferAccelerationRequest::default()
+///     .with_bucket("example-bucket");
+/// ```
 #[derive(Default)]
 pub struct GetBucketTransferAccelerationRequest {
     /// The name of the bucket.
@@ -142,6 +177,14 @@ impl GetBucketTransferAccelerationRequest {
         value: impl Into<String>,
     ) -> &mut Self {
         self.common.parameters.insert(name.into(), value.into());
+        self
+    }
+}
+
+impl GetBucketTransferAccelerationRequest {
+    #[inline]
+    pub fn with_bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
         self
     }
 }

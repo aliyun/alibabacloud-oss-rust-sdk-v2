@@ -4,6 +4,9 @@ mod range;
 mod reader;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod write_tests;
+mod writer;
 
 use std::borrow::Cow;
 use std::io::{self, SeekFrom};
@@ -13,12 +16,14 @@ use std::task::{Context, Poll, ready};
 use tokio::io::ReadBuf;
 
 use crate::client::Client;
-use crate::models::{GetObjectRequest, HeadObjectRequest};
+use crate::models::{GetObjectRequest, HeadObjectRequest, PutObjectRequest};
 use crate::types::BoxError;
-use crate::{Headers, OperationOptions};
+use crate::utils::{is_valid_bucket_name, is_valid_object_name};
+use crate::{ClientError, Headers, OperationOptions};
 
 use self::range::{Source, content_length, invalid_response};
 use self::reader::Reader;
+use self::writer::{MAX_PART_SIZE, MIN_PART_SIZE, Writer, invalid_checkpoint};
 
 const DEFAULT_PREFETCH_CHUNK_SIZE: usize = 6 * 1024 * 1024;
 const DEFAULT_PREFETCH_NUM: usize = 3;
@@ -272,5 +277,253 @@ impl futures_util::io::AsyncSeek for ReadOnlyFile {
         pos: SeekFrom,
     ) -> Poll<io::Result<u64>> {
         Poll::Ready(self.get_mut().reader.seek(pos))
+    }
+}
+
+const DEFAULT_PART_SIZE: usize = 6 * 1024 * 1024;
+const DEFAULT_PARALLEL_NUM: usize = 3;
+
+/// Settings for a sequential [`WriteOnlyFile`].
+#[derive(Clone)]
+pub struct CreateOptions {
+    part_size: usize,
+    parallel_num: usize,
+    background_io: bool,
+    create_parameter: PutObjectRequest,
+    operation_options: OperationOptions,
+}
+
+impl std::fmt::Debug for CreateOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateOptions")
+            .field("part_size", &self.part_size)
+            .field("parallel_num", &self.parallel_num)
+            .field("background_io", &self.background_io)
+            .field("operation_options", &self.operation_options)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for CreateOptions {
+    fn default() -> Self {
+        Self {
+            part_size: DEFAULT_PART_SIZE,
+            parallel_num: DEFAULT_PARALLEL_NUM,
+            background_io: true,
+            create_parameter: PutObjectRequest::default(),
+            operation_options: OperationOptions::default(),
+        }
+    }
+}
+
+impl CreateOptions {
+    /// Sets the size of each full part; zero uses the default of 6 MiB.
+    pub fn part_size(mut self, bytes: usize) -> Self {
+        self.part_size = if bytes == 0 { DEFAULT_PART_SIZE } else { bytes };
+        self
+    }
+
+    /// Sets the maximum number of concurrent part uploads; zero uses the default of three.
+    pub fn parallel_num(mut self, count: usize) -> Self {
+        self.parallel_num = if count == 0 {
+            DEFAULT_PARALLEL_NUM
+        } else {
+            count
+        };
+        self
+    }
+
+    /// Uses the Tokio runtime active when creating or resuming the writer by default; `false` drives uploads only while the caller polls.
+    pub fn background_io(mut self, enabled: bool) -> Self {
+        self.background_io = enabled;
+        self
+    }
+
+    /// Keeps supported object attributes and `x-oss-request-payer`; ignores other request settings.
+    pub fn create_parameter(mut self, request: PutObjectRequest) -> Self {
+        let mut template = PutObjectRequest {
+            cache_control: request.cache_control,
+            content_disposition: request.content_disposition,
+            content_encoding: request.content_encoding,
+            content_type: request.content_type,
+            expires: request.expires,
+            forbid_overwrite: request.forbid_overwrite,
+            server_side_encryption: request.server_side_encryption,
+            server_side_data_encryption: request.server_side_data_encryption,
+            server_side_encryption_key_id: request.server_side_encryption_key_id,
+            tagging: request.tagging,
+            object_acl: request.object_acl,
+            storage_class: request.storage_class,
+            metadata: request.metadata,
+            ..Default::default()
+        };
+        if let Some((_, payer)) = request
+            .common
+            .headers
+            .into_iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("x-oss-request-payer"))
+        {
+            template.set_header("x-oss-request-payer", payer);
+        }
+        self.create_parameter = template;
+        self
+    }
+
+    /// Overrides the operation options for every request issued by the writer.
+    pub fn operation_options(mut self, options: OperationOptions) -> Self {
+        self.operation_options = options;
+        self
+    }
+
+    fn validate(&self) -> io::Result<()> {
+        if self.part_size < MIN_PART_SIZE || self.part_size as u64 > MAX_PART_SIZE {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "part size must be between 100 KiB and 5 GiB",
+            ));
+        }
+        if self
+            .parallel_num
+            .checked_add(1)
+            .and_then(|count| count.checked_mul(self.part_size))
+            .is_none_or(|size| size > isize::MAX as usize)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the multipart buffer size is out of range",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// A snapshot of the complete, contiguous parts confirmed by OSS.
+#[derive(Clone, Debug)]
+pub struct WriteCheckpoint {
+    /// The multipart upload ID.
+    pub upload_id: String,
+    /// The size of a full part in bytes.
+    pub part_size: u64,
+    /// The byte offset from which the caller must replay data.
+    pub offset: u64,
+    /// The checksum of the confirmed prefix, if available.
+    pub crc64: Option<u64>,
+}
+
+impl WriteCheckpoint {
+    fn validate(&self) -> io::Result<usize> {
+        let part_size = self.checked_part_size()?;
+        if self.upload_id.trim().is_empty() || !self.offset.is_multiple_of(self.part_size) {
+            return Err(invalid_checkpoint("invalid upload ID or confirmed offset"));
+        }
+        Ok(part_size)
+    }
+
+    fn checked_part_size(&self) -> io::Result<usize> {
+        if !(MIN_PART_SIZE as u64..=MAX_PART_SIZE).contains(&self.part_size) {
+            return Err(invalid_checkpoint("part size is out of range"));
+        }
+        usize::try_from(self.part_size).map_err(|_| invalid_checkpoint("part size is out of range"))
+    }
+}
+
+/// A sequential OSS object writer; closing publishes the object, while flushing only uploads buffered data.
+/// By default, queued parts keep uploading on the Tokio runtime active when the writer was created or resumed.
+#[must_use = "the object is not published until the writer is closed"]
+pub struct WriteOnlyFile {
+    writer: Writer<'static>,
+}
+
+impl WriteOnlyFile {
+    pub(crate) fn create(
+        client: Client,
+        bucket: &str,
+        key: &str,
+        options: &CreateOptions,
+    ) -> Result<Self, BoxError> {
+        if !is_valid_bucket_name(bucket) {
+            return Err(ClientError::new("InvalidParameter", "input.bucket is invalid").into());
+        }
+        if !is_valid_object_name(key) {
+            return Err(ClientError::new("InvalidParameter", "input.key is invalid").into());
+        }
+        options.validate()?;
+        Ok(Self {
+            writer: Writer::new(Cow::Owned(client), bucket, key, options)?,
+        })
+    }
+
+    pub(crate) async fn resume(
+        client: Client,
+        bucket: &str,
+        key: &str,
+        checkpoint: &WriteCheckpoint,
+        options: &CreateOptions,
+    ) -> Result<Self, BoxError> {
+        let part_size = checkpoint.validate()?;
+        let options = options.clone().part_size(part_size);
+        let mut file = Self::create(client, bucket, key, &options)?;
+        file.writer.restore(checkpoint).await?;
+        Ok(file)
+    }
+
+    /// Returns the absolute write cursor, including buffered and in-flight data.
+    pub fn position(&self) -> u64 {
+        self.writer.position()
+    }
+
+    /// Snapshots contiguous confirmed full parts without polling uploads. Returns `None` until an upload ID is known; the snapshot remains available after commit or abort, but cannot then be used to resume.
+    pub fn checkpoint(&self) -> Option<WriteCheckpoint> {
+        self.writer.checkpoint()
+    }
+
+    /// Discards the upload without publishing the object; dropping the writer does not send an abort request.
+    pub async fn abort(&mut self) -> io::Result<()> {
+        std::future::poll_fn(|cx| self.writer.poll_abort(cx)).await
+    }
+}
+
+impl std::fmt::Debug for WriteOnlyFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WriteOnlyFile")
+            .field("position", &self.writer.position())
+            .field("checkpoint", &self.writer.checkpoint())
+            .finish()
+    }
+}
+
+impl tokio::io::AsyncWrite for WriteOnlyFile {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        self.get_mut().writer.poll_write(cx, buf)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().writer.poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().writer.poll_shutdown(cx)
+    }
+}
+
+impl futures_util::io::AsyncWrite for WriteOnlyFile {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        self.get_mut().writer.poll_write(cx, buf)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().writer.poll_flush(cx)
+    }
+
+    fn poll_close(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().writer.poll_shutdown(cx)
     }
 }

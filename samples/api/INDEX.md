@@ -119,6 +119,9 @@ my-bucket --key my-object`.
 | [is_bucket_exist.rs](src/bin/is_bucket_exist.rs) | IsBucketExist (built on GetBucketAcl) |
 | [open_object.rs](src/bin/open_object.rs) | ReadOnlyFile through `open_object` (metadata, read, seek) |
 | [open_object_with_options.rs](src/bin/open_object_with_options.rs) | ReadOnlyFile through `open_object_with_options` (prefetch window, version, request options) |
+| [create_writable_object.rs](src/bin/create_writable_object.rs) | WriteOnlyFile through `create_writable_object` (sequential write, published on close) |
+| [create_writable_object_with_options.rs](src/bin/create_writable_object_with_options.rs) | WriteOnlyFile through `create_writable_object_with_options` (part size, concurrency, object attributes, checkpoint) |
+| [open_writable_object.rs](src/bin/open_writable_object.rs) | WriteOnlyFile through `open_writable_object_with_options` (resume from a WriteCheckpoint) |
 
 ## Generic
 

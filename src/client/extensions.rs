@@ -16,7 +16,7 @@ use crate::ClientError;
 use crate::FileContent;
 use crate::OperationOptions;
 use crate::ServiceError;
-use crate::fs::{OpenOptions, ReadOnlyFile};
+use crate::fs::{CreateOptions, OpenOptions, ReadOnlyFile, WriteCheckpoint, WriteOnlyFile};
 use crate::models::{
     GetBucketAclRequest, GetObjectMetaRequest, GetObjectRequest, PutObjectRequest, PutObjectResult,
 };
@@ -696,6 +696,226 @@ impl super::Client {
         options: &OpenOptions,
     ) -> Result<ReadOnlyFile, Box<dyn std::error::Error + Send + Sync>> {
         ReadOnlyFile::open(self.clone(), bucket, key, options).await
+    }
+
+    /// Creates a handle that writes a Normal object through sequential multipart uploads.
+    ///
+    /// No request is sent here. The upload is initiated when the first part needs a target, and a
+    /// handle that never fills one part publishes the object with a single PutObject when it is
+    /// closed. Queued parts keep uploading on the Tokio runtime that is active at creation.
+    ///
+    /// # Arguments
+    ///
+    /// * `bucket` - The name of the bucket.
+    /// * `key` - The name of the object the handle produces.
+    ///
+    /// # Returns
+    ///
+    /// Returns a [`WriteOnlyFile`] ready for the [`tokio::io::AsyncWrite`] methods.
+    ///
+    /// # Errors
+    ///
+    /// An error if the bucket or key is invalid, if the part size or the buffer size derived from
+    /// the options is out of range, or if background I/O is on and no Tokio runtime is active. No
+    /// request is sent in any of these cases.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use tokio::io::AsyncWriteExt;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let mut file = client.create_writable_object("example-bucket", "data.bin").unwrap();
+    /// file.write_all(b"first bytes").await.unwrap();
+    /// // Closing uploads what is left and publishes the object.
+    /// file.shutdown().await.unwrap();
+    /// # })
+    /// ```
+    pub fn create_writable_object(
+        &self,
+        bucket: &str,
+        key: &str,
+    ) -> Result<WriteOnlyFile, Box<dyn std::error::Error + Send + Sync>> {
+        self.create_writable_object_with_options(bucket, key, &CreateOptions::default())
+    }
+
+    /// Creates a sequential writer with a chosen part size, concurrency, request settings and
+    /// object attributes.
+    ///
+    /// As with [`Self::create_writable_object`], nothing is sent before the first write needs it.
+    /// `options.create_parameter` carries the object attributes onto InitiateMultipartUpload, onto
+    /// the small-object PutObject and, for the ACL, onto CompleteMultipartUpload. With
+    /// `background_io(false)`, the parts move only while the caller polls the writer, which lets a
+    /// writer exist outside a Tokio runtime.
+    ///
+    /// # Arguments
+    ///
+    /// * `bucket` - The name of the bucket.
+    /// * `key` - The name of the object the handle produces.
+    /// * `options` - The [`CreateOptions`] selecting the part size, concurrency, attributes and
+    ///   per-request settings.
+    ///
+    /// # Errors
+    ///
+    /// The same errors as [`Self::create_writable_object`].
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::fs::CreateOptions;
+    /// # use alibabacloud_oss_v2::models::PutObjectRequest;
+    /// # use std::time::Duration;
+    /// # use tokio::io::AsyncWriteExt;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let options = CreateOptions::default()
+    ///     .part_size(8 * 1024 * 1024)
+    ///     .parallel_num(4)
+    ///     .create_parameter(PutObjectRequest::default().with_content_type("application/octet-stream"))
+    ///     .operation_options(
+    ///         alibabacloud_oss_v2::OperationOptions::default()
+    ///             .with_read_write_timeout(Duration::from_secs(30)),
+    ///     );
+    /// let mut file = client
+    ///     .create_writable_object_with_options("example-bucket", "data.bin", &options)
+    ///     .unwrap();
+    /// file.write_all(&[0u8; 4096]).await.unwrap();
+    /// file.shutdown().await.unwrap();
+    /// # })
+    /// ```
+    pub fn create_writable_object_with_options(
+        &self,
+        bucket: &str,
+        key: &str,
+        options: &CreateOptions,
+    ) -> Result<WriteOnlyFile, Box<dyn std::error::Error + Send + Sync>> {
+        WriteOnlyFile::create(self.clone(), bucket, key, options)
+    }
+
+    /// Resumes a write session from a [`WriteCheckpoint`] taken with
+    /// [`WriteOnlyFile::checkpoint`].
+    ///
+    /// The confirmed prefix is read back with ListParts, and the handle starts at
+    /// `checkpoint.offset`: the caller replays whatever it had written past that offset. The part
+    /// size comes from the checkpoint, the concurrency and attributes from the default options,
+    /// and the part number of the first new part follows the confirmed prefix. Call
+    /// [`Self::open_writable_object_with_options`] to change the settings the checkpoint does not
+    /// carry.
+    ///
+    /// # Arguments
+    ///
+    /// * `bucket` - The name of the bucket.
+    /// * `key` - The name of the object the session writes.
+    /// * `checkpoint` - The snapshot naming the upload to continue.
+    ///
+    /// # Errors
+    ///
+    /// An `io::Error` of kind `InvalidData` when the snapshot names an upload ID, offset, part
+    /// size or prefix checksum that the service no longer agrees with, and the service error
+    /// itself when the upload is gone -- a `NoSuchUpload` failure says the session was already
+    /// completed or aborted, and a new handle has to be created instead. Creation errors of
+    /// [`Self::create_writable_object`] apply as well.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use tokio::io::AsyncWriteExt;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let checkpoint = match std::fs::read_to_string("upload.state") {
+    ///     Ok(state) => {
+    ///         // A snapshot is four fields; a caller persists them in any form it likes.
+    ///         let mut fields = state.split(',');
+    ///         alibabacloud_oss_v2::fs::WriteCheckpoint {
+    ///             upload_id: fields.next().unwrap_or_default().to_string(),
+    ///             part_size: fields.next().unwrap_or_default().parse().unwrap(),
+    ///             offset: fields.next().unwrap_or_default().parse().unwrap(),
+    ///             crc64: None,
+    ///         }
+    ///     }
+    ///     Err(_) => return,
+    /// };
+    /// let mut file = client
+    ///     .open_writable_object("example-bucket", "data.bin", &checkpoint)
+    ///     .await
+    ///     .unwrap();
+    /// assert_eq!(file.position(), checkpoint.offset);
+    /// // Replay the input that follows the confirmed prefix, then close as usual.
+    /// file.write_all(b"rest of the data").await.unwrap();
+    /// file.shutdown().await.unwrap();
+    /// # })
+    /// ```
+    pub async fn open_writable_object(
+        &self,
+        bucket: &str,
+        key: &str,
+        checkpoint: &WriteCheckpoint,
+    ) -> Result<WriteOnlyFile, Box<dyn std::error::Error + Send + Sync>> {
+        self.open_writable_object_with_options(bucket, key, checkpoint, &CreateOptions::default())
+            .await
+    }
+
+    /// Resumes a write session with the caller's concurrency, request options and completion
+    /// settings.
+    ///
+    /// The part size is the one the checkpoint names, whatever `options` asks for, and the
+    /// attributes of `options.create_parameter` apply to the rest of the upload.
+    ///
+    /// # Arguments
+    ///
+    /// * `bucket` - The name of the bucket.
+    /// * `key` - The name of the object the session writes.
+    /// * `checkpoint` - The snapshot naming the upload to continue.
+    /// * `options` - The [`CreateOptions`] for the resumed handle.
+    ///
+    /// # Errors
+    ///
+    /// The same errors as [`Self::open_writable_object`].
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::fs::{CreateOptions, WriteCheckpoint};
+    /// # use tokio::io::AsyncWriteExt;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let checkpoint = WriteCheckpoint {
+    ///     upload_id: "example-upload-id".to_string(),
+    ///     part_size: 6 * 1024 * 1024,
+    ///     offset: 12 * 1024 * 1024,
+    ///     crc64: None,
+    /// };
+    /// let options = CreateOptions::default()
+    ///     .parallel_num(8)
+    ///     .background_io(false);
+    /// let mut file = client
+    ///     .open_writable_object_with_options("example-bucket", "data.bin", &checkpoint, &options)
+    ///     .await
+    ///     .unwrap();
+    /// file.write_all(&[7u8; 1024]).await.unwrap();
+    /// file.shutdown().await.unwrap();
+    /// # })
+    /// ```
+    pub async fn open_writable_object_with_options(
+        &self,
+        bucket: &str,
+        key: &str,
+        checkpoint: &WriteCheckpoint,
+        options: &CreateOptions,
+    ) -> Result<WriteOnlyFile, Box<dyn std::error::Error + Send + Sync>> {
+        WriteOnlyFile::resume(self.clone(), bucket, key, checkpoint, options).await
     }
 }
 

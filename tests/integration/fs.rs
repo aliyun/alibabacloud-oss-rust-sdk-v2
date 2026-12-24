@@ -1,6 +1,8 @@
 // Integration tests for the seekable object reader: opening an object, moving
-// the cursor, prefetched reads, and the version an open selects.
+// the cursor, prefetched reads, and the version an open selects. Also for the
+// sequential writer: publishing, part uploads, checkpoints, and resuming.
 
+use std::error::Error as _;
 use std::io::{ErrorKind, SeekFrom};
 use std::time::Duration;
 
@@ -9,12 +11,12 @@ use crate::env_config_or_skip;
 
 use alibabacloud_oss_v2::RequestBody;
 use alibabacloud_oss_v2::client::Client;
-use alibabacloud_oss_v2::fs::OpenOptions;
+use alibabacloud_oss_v2::fs::{CreateOptions, OpenOptions, WriteCheckpoint};
 use alibabacloud_oss_v2::models::{
-    GetBucketVersioningRequest, PutBucketVersioningRequest, PutObjectRequest,
-    VersioningConfiguration,
+    GetBucketVersioningRequest, GetObjectTaggingRequest, HeadObjectRequest,
+    PutBucketVersioningRequest, PutObjectRequest, VersioningConfiguration,
 };
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 /// Deterministic bytes of a `len`-long object.
 fn content_of(len: usize) -> Vec<u8> {
@@ -331,4 +333,511 @@ async fn test_open_object_of_an_other_version() {
     assert_eq!(bytes, second);
 
     delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_create_writable_object_publishes_a_small_object() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("write-small");
+
+    create_bucket(&client, &bucket).await;
+
+    let content = content_of(2048);
+    let mut file = client
+        .create_writable_object(&bucket, &key)
+        .expect("create_writable_object failed");
+    for chunk in content.chunks(512) {
+        file.write_all(chunk).await.expect("write_all failed");
+    }
+    assert_eq!(file.position(), content.len() as u64);
+    assert!(
+        file.checkpoint().is_none(),
+        "no part was filled, and the writer has taken no upload ID"
+    );
+    file.shutdown().await.expect("shutdown failed");
+    file.shutdown().await.expect("shutdown is idempotent");
+
+    let err = file
+        .write_all(b"more")
+        .await
+        .expect_err("writing to a closed writer fails");
+    assert_eq!(err.kind(), ErrorKind::BrokenPipe);
+
+    let head = client
+        .head_object(
+            &HeadObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect("head_object failed");
+    assert_eq!(head.content_length(), content.len() as i64);
+
+    let mut file = client
+        .open_object(&bucket, &key)
+        .await
+        .expect("open_object failed");
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .await
+        .expect("read_to_end failed");
+    assert_eq!(
+        bytes, content,
+        "the closed writer published the whole input"
+    );
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_create_writable_object_uploads_parts_and_records_a_checkpoint() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("write-parts");
+    let part_size = 100 * 1024;
+
+    create_bucket(&client, &bucket).await;
+
+    let content = content_of(2 * part_size + part_size / 2);
+    let options = CreateOptions::default()
+        .part_size(part_size)
+        .parallel_num(2);
+    let mut file = client
+        .create_writable_object_with_options(&bucket, &key, &options)
+        .expect("create_writable_object_with_options failed");
+    file.write_all(&content).await.expect("write_all failed");
+    file.flush().await.expect("flush failed");
+
+    let checkpoint = file
+        .checkpoint()
+        .expect("flushing leaves the confirmed prefix as a checkpoint");
+    assert!(!checkpoint.upload_id.is_empty());
+    assert_eq!(checkpoint.part_size, part_size as u64);
+    assert_eq!(
+        checkpoint.offset,
+        (2 * part_size) as u64,
+        "the tail part stays out of the confirmed prefix"
+    );
+    assert!(
+        checkpoint.crc64.is_some(),
+        "the service answers every part with a CRC64"
+    );
+    assert_eq!(file.position(), content.len() as u64);
+
+    file.shutdown().await.expect("shutdown failed");
+    let head = client
+        .head_object(
+            &HeadObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect("head_object failed");
+    assert_eq!(head.content_length(), content.len() as i64);
+
+    let mut file = client
+        .open_object(&bucket, &key)
+        .await
+        .expect("open_object failed");
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .await
+        .expect("read_to_end failed");
+    assert_eq!(bytes, content, "the parts are joined in order");
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_create_writable_object_applies_the_create_parameter() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("write-parameter");
+    let part_size = 100 * 1024;
+
+    create_bucket(&client, &bucket).await;
+
+    let mut metadata = std::collections::HashMap::new();
+    metadata.insert("source".to_string(), "integration".to_string());
+    let options = CreateOptions::default()
+        .part_size(part_size)
+        .create_parameter(
+            PutObjectRequest::default()
+                .with_content_type("text/plain")
+                .with_metadata(metadata)
+                .with_tagging("level=1"),
+        );
+    let mut file = client
+        .create_writable_object_with_options(&bucket, &key, &options)
+        .expect("create_writable_object_with_options failed");
+    file.write_all(&content_of(2 * part_size))
+        .await
+        .expect("write_all failed");
+    file.shutdown().await.expect("shutdown failed");
+
+    let head = client
+        .head_object(
+            &HeadObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect("head_object failed");
+    assert_eq!(head.content_type(), "text/plain");
+    assert_eq!(
+        head.headers().get("x-oss-meta-source"),
+        Some("integration"),
+        "the user metadata travels with InitiateMultipartUpload"
+    );
+
+    let tags = client
+        .get_object_tagging(
+            &GetObjectTaggingRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect("get_object_tagging failed");
+    let pairs: Vec<String> = tags
+        .tags()
+        .iter()
+        .map(|tag| {
+            format!(
+                "{}={}",
+                tag.key.as_deref().unwrap_or(""),
+                tag.value.as_deref().unwrap_or("")
+            )
+        })
+        .collect();
+    assert_eq!(pairs, ["level=1".to_string()]);
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_open_writable_object_resumes_from_a_checkpoint() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("write-resume");
+    let part_size = 100 * 1024;
+
+    create_bucket(&client, &bucket).await;
+
+    let content = content_of(3 * part_size);
+    let options = CreateOptions::default().part_size(part_size);
+    let mut file = client
+        .create_writable_object_with_options(&bucket, &key, &options)
+        .expect("create_writable_object_with_options failed");
+    file.write_all(&content[..2 * part_size])
+        .await
+        .expect("write_all failed");
+    file.flush().await.expect("flush failed");
+    let checkpoint = file
+        .checkpoint()
+        .expect("two full parts stand confirmed after a flush");
+    assert_eq!(checkpoint.offset, (2 * part_size) as u64);
+    drop(file);
+
+    let mut file = client
+        .open_writable_object(&bucket, &key, &checkpoint)
+        .await
+        .expect("open_writable_object failed");
+    assert_eq!(
+        file.position(),
+        checkpoint.offset,
+        "the resumed handle starts at the confirmed prefix"
+    );
+    file.write_all(&content[2 * part_size..])
+        .await
+        .expect("write_all failed");
+    file.shutdown().await.expect("shutdown failed");
+
+    let mut file = client
+        .open_object(&bucket, &key)
+        .await
+        .expect("open_object failed");
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .await
+        .expect("read_to_end failed");
+    assert_eq!(bytes, content, "the replayed tail completes the object");
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_open_writable_object_rejects_a_spent_checkpoint() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("write-spent");
+    let part_size = 100 * 1024;
+
+    create_bucket(&client, &bucket).await;
+
+    let options = CreateOptions::default().part_size(part_size);
+    let mut file = client
+        .create_writable_object_with_options(&bucket, &key, &options)
+        .expect("create_writable_object_with_options failed");
+    file.write_all(&content_of(2 * part_size))
+        .await
+        .expect("write_all failed");
+    file.flush().await.expect("flush failed");
+    let checkpoint = file
+        .checkpoint()
+        .expect("two full parts stand confirmed after a flush");
+    file.abort().await.expect("abort failed");
+
+    let err = client
+        .open_writable_object(&bucket, &key, &checkpoint)
+        .await
+        .expect_err("resuming an aborted upload fails");
+    assert_eq!(service_error(err.as_ref()).status_code(), 404);
+    assert!(
+        err.downcast_ref::<std::io::Error>().is_none(),
+        "the dead upload comes back as the service error, not as an I/O error"
+    );
+
+    let err = client
+        .head_object(
+            &HeadObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect_err("an aborted upload publishes no object");
+    assert_eq!(service_error(err.as_ref()).status_code(), 404);
+
+    // A spent checkpoint is dropped and the key is written from scratch.
+    let content = content_of(4096);
+    let mut file = client
+        .create_writable_object(&bucket, &key)
+        .expect("create_writable_object failed");
+    file.write_all(&content).await.expect("write_all failed");
+    file.shutdown().await.expect("shutdown failed");
+
+    let mut file = client
+        .open_object(&bucket, &key)
+        .await
+        .expect("open_object failed");
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .await
+        .expect("read_to_end failed");
+    assert_eq!(bytes, content, "a fresh session takes over the key");
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_create_writable_object_publishes_an_empty_object() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("write-empty");
+
+    create_bucket(&client, &bucket).await;
+
+    let mut file = client
+        .create_writable_object(&bucket, &key)
+        .expect("create_writable_object failed");
+    file.shutdown().await.expect("shutdown failed");
+    assert_eq!(file.position(), 0);
+
+    let head = client
+        .head_object(
+            &HeadObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect("head_object failed");
+    assert_eq!(head.content_length(), 0);
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_create_writable_object_with_foreground_io() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("write-foreground");
+    let part_size = 100 * 1024;
+
+    create_bucket(&client, &bucket).await;
+
+    let content = content_of(3 * part_size);
+    let options = CreateOptions::default()
+        .part_size(part_size)
+        .parallel_num(2)
+        .background_io(false);
+    let mut file = client
+        .create_writable_object_with_options(&bucket, &key, &options)
+        .expect("create_writable_object_with_options failed");
+    for chunk in content.chunks(8 * 1024) {
+        file.write_all(chunk).await.expect("write_all failed");
+    }
+    file.flush().await.expect("flush failed");
+    let checkpoint = file
+        .checkpoint()
+        .expect("a foreground flush confirms every dispatched part");
+    assert_eq!(checkpoint.offset, (3 * part_size) as u64);
+    file.shutdown().await.expect("shutdown failed");
+
+    let mut file = client
+        .open_object(&bucket, &key)
+        .await
+        .expect("open_object failed");
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)
+        .await
+        .expect("read_to_end failed");
+    assert_eq!(bytes, content);
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_open_writable_object_rejects_a_checkpoint_ahead_of_the_service() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("write-mismatch");
+    let part_size = 100 * 1024;
+
+    create_bucket(&client, &bucket).await;
+
+    let options = CreateOptions::default()
+        .part_size(part_size)
+        .parallel_num(1);
+    let mut file = client
+        .create_writable_object_with_options(&bucket, &key, &options)
+        .expect("create_writable_object_with_options failed");
+    file.write_all(&content_of(2 * part_size))
+        .await
+        .expect("write_all failed");
+    file.flush().await.expect("flush failed");
+    let checkpoint = file
+        .checkpoint()
+        .expect("two full parts stand confirmed after a flush");
+    drop(file);
+
+    let ahead = WriteCheckpoint {
+        offset: checkpoint.offset + part_size as u64,
+        ..checkpoint.clone()
+    };
+    let err = client
+        .open_writable_object(&bucket, &key, &ahead)
+        .await
+        .expect_err("a checkpoint ahead of the service is refused");
+    let err = err.downcast_ref::<std::io::Error>().unwrap();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+    assert!(
+        err.to_string().contains("confirmed parts are missing"),
+        "{err}"
+    );
+
+    let short = WriteCheckpoint {
+        offset: checkpoint.offset - part_size as u64,
+        ..checkpoint.clone()
+    };
+    let err = client
+        .open_writable_object(&bucket, &key, &short)
+        .await
+        .expect_err("a checkpoint whose checksum no longer matches is refused");
+    let err = err.downcast_ref::<std::io::Error>().unwrap();
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+    assert!(err.to_string().contains("CRC64"), "{err}");
+
+    let mut file = client
+        .open_writable_object(&bucket, &key, &checkpoint)
+        .await
+        .expect("open_writable_object failed");
+    assert_eq!(
+        file.position(),
+        checkpoint.offset,
+        "the true snapshot resumes"
+    );
+    file.abort().await.expect("abort failed");
+
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_create_writable_object_reports_invalid_credentials() {
+    let cfg = env_config_or_skip!();
+    let client = make_client(&cfg, "ak", "sk");
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("write-no-permission");
+    let part_size = 100 * 1024;
+
+    create_bucket(&default_client(&cfg), &bucket).await;
+
+    let options = CreateOptions::default()
+        .part_size(part_size)
+        .background_io(false);
+    let mut file = client
+        .create_writable_object_with_options(&bucket, &key, &options)
+        .expect("create_writable_object_with_options failed");
+    file.write_all(&content_of(part_size))
+        .await
+        .expect("write_all failed");
+    let err = file
+        .flush()
+        .await
+        .expect_err("flush reports the part upload that was refused");
+    assert_eq!(err.kind(), ErrorKind::Other);
+    assert!(err.to_string().contains("InvalidAccessKeyId"), "{err}");
+    assert!(
+        err.source().is_none(),
+        "the writer hands out an I/O error, and the service details live in its text"
+    );
+    assert!(
+        file.checkpoint().is_none(),
+        "a refused upload confirms no part"
+    );
+
+    let mut file = client
+        .create_writable_object(&bucket, &key)
+        .expect("create_writable_object failed");
+    file.write_all(b"small").await.expect("write_all failed");
+    let err = file
+        .shutdown()
+        .await
+        .expect_err("shutdown reports the put_object that was refused");
+    assert!(err.to_string().contains("InvalidAccessKeyId"), "{err}");
+
+    let err = default_client(&cfg)
+        .head_object(
+            &HeadObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect_err("a writer that failed publishes no object");
+    assert_eq!(service_error(err.as_ref()).status_code(), 404);
+
+    delete_bucket(&default_client(&cfg), &bucket).await;
 }

@@ -31,7 +31,7 @@ alibabacloud-oss-rust-sdk-v2 是 OSS 在 Rust 编程语言下的第二版 SDK（
 - **灵活的请求体** -- 支持文本、字节、异步流构造
 - **分页器** -- `paginator()` 遍历列举接口的每一页，支持 `has_next()`/`next_page()` 与 `Stream` 两种方式
 - **存在性检查** -- `is_object_exist()` 与 `is_bucket_exist()` 把一次元数据请求的结果读成 `bool`
-- **类文件接口** -- 支持 OSS 对象的异步读取、定位和可选的并发预取
+- **类文件接口** -- 以异步文件句柄读写对象
 - **Agentic Bucket 接口** -- `AgenticBucketClient` 与 `new_bucket_space_client()` 覆盖 Agentic Bucket 及其 Bucket Space，把短名展开为请求实际签名的 `{bucket}-{account-id}-{region}-ab-apsr` / `-bs-apsr` 物理名
 - **可配置的传输与 Endpoint** -- 超时、代理、path-style/CNAME、内网/双栈/传输加速 Endpoint
 - **日志** -- 可配置的日志级别与自定义日志输出

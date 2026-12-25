@@ -56,10 +56,8 @@ pub struct RequestOptions {
     /// It runs to the last byte of the body, whether the body is read here or handed
     /// over as a stream, and caps the budget of a send that streams neither way.
     pub timeout: Option<Duration>,
-    /// Hand the body to the caller as a stream instead of reading it here. A
-    /// success whose body states a length of 64 KiB or less is read here under
-    /// one read/write budget whatever this flag says. Off by default: a response
-    /// then leaves the transport with a buffered body.
+    /// Hand eligible responses to the caller as streams. Off by default; a
+    /// read/write budget of `Duration::MAX` also forces a buffered response.
     pub stream_response: bool,
     /// The request body is a transfer, taken a chunk at a time. Such a send runs
     /// under the absolute span, and the chunks that stop moving end it.
@@ -77,14 +75,13 @@ pub trait HttpTransport: Send + Sync {
     /// failures are reported as errors so the retryer can act.
     ///
     /// The body is a [`ResponseBody::Stream`] only when
-    /// [`RequestOptions::stream_response`] is set, the response is a success
-    /// other than 203, and the response states a length above 64 KiB or states
-    /// no length; every other body is buffered. An error response body is always
-    /// buffered.
+    /// [`RequestOptions::stream_response`] is set, the read/write budget is enabled,
+    /// the response is a success other than 203, and the response states a length
+    /// above 64 KiB or no length. Every other body is buffered.
     ///
     /// A [`RequestOptions::read_write_timeout`] of `Some(Duration::MAX)` is a disabled
-    /// budget: the attempt keeps its `timeout` as the only deadline, and no head, upload
-    /// or body-chunk clock is started.
+    /// budget: the attempt keeps its `timeout` as the only deadline and reads the
+    /// full response before returning.
     async fn send(
         &self,
         request: &mut RequestMessage,

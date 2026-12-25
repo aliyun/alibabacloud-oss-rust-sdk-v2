@@ -186,11 +186,11 @@ impl super::Client {
     ///
     /// * `request` - The `GetObjectRequest` specifying the bucket and key of
     ///   the object to retrieve.
+    ///
     /// # Returns
     ///
-    /// A `Result` containing the `GetObjectResult` if the object was retrieved
-    /// successfully, or an error implementing the `std::error::Error` trait
-    /// if an error occurred.
+    /// For a streamed response, `Ok` means the response headers have arrived.
+    /// Reading the body can still fail.
     ///
     /// # Examples
     ///
@@ -209,8 +209,7 @@ impl super::Client {
     ///
     /// match client.get_object(&request).await {
     ///     Ok(_result) => {
-    ///         // Object retrieved successfully
-    ///         println!("Object retrieved successfully");
+    ///         println!("Response headers received");
     ///     }
     ///     Err(err) => {
     ///         // Error occurred while retrieving the object
@@ -231,9 +230,13 @@ impl super::Client {
     /// Retrieves an object from the OSS bucket, overriding the per-operation
     /// options.
     ///
-    /// Behaves exactly like [`Self::get_object`], except that the fields set in
-    /// `options` take precedence over the client configuration for this single
-    /// request. Unset fields fall back to the client configuration.
+    /// Unset options fall back to the client configuration, as in
+    /// [`Self::get_object`].
+    ///
+    /// With [`OperationOptions::with_timeout_only`] enabled, the default
+    /// transport buffers the entire response before returning `Ok` and uses one
+    /// `timeout` per attempt through the last byte. The result exposes the
+    /// buffered bytes through the body stream API.
     ///
     /// # Arguments
     ///
@@ -269,8 +272,7 @@ impl super::Client {
     ///
     /// match client.get_object_with_options(&request, options).await {
     ///     Ok(_result) => {
-    ///         // Object retrieved successfully
-    ///         println!("Object retrieved successfully");
+    ///         println!("Response headers received");
     ///     }
     ///     Err(err) => {
     ///         // Error occurred while retrieving the object
@@ -280,8 +282,7 @@ impl super::Client {
     /// # })
     /// ```
     ///
-    /// A small payload read on the span alone lands in memory: `timeout_only` leaves the
-    /// stall clocks out, and the span runs to the last byte of the body.
+    /// Use buffered mode for objects known to fit in memory.
     ///
     /// ```no_run
     /// # use alibabacloud_oss_v2::models::GetObjectRequest;
@@ -305,11 +306,10 @@ impl super::Client {
     ///
     /// match client.get_object_with_options(&request, options).await {
     ///     Ok(mut result) => {
-    ///         let data = ResponseBody::Stream(result.take_body())
-    ///             .into_bytes()
-    ///             .await
-    ///             .expect("the body arrives inside the span");
-    ///         println!("{} bytes read into memory", data.len());
+    ///         match ResponseBody::Stream(result.take_body()).into_bytes().await {
+    ///             Ok(data) => println!("{} buffered bytes", data.len()),
+    ///             Err(err) => eprintln!("Error reading the body: {err}"),
+    ///         }
     ///     }
     ///     Err(err) => {
     ///         eprintln!("Error: {}", err);

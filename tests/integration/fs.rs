@@ -12,11 +12,11 @@ use crate::env_config_or_skip;
 use alibabacloud_oss_v2::client::Client;
 use alibabacloud_oss_v2::fs::{AppendOptions, CreateOptions, OpenOptions, WriteCheckpoint};
 use alibabacloud_oss_v2::models::{
-    GetBucketVersioningRequest, GetObjectTaggingRequest, HeadObjectRequest,
-    PutBucketVersioningRequest, PutObjectRequest, VersioningConfiguration,
+    AppendObjectRequest, GetBucketVersioningRequest, GetObjectTaggingRequest, HeadObjectRequest,
+    PutBucketVersioningRequest, PutObjectRequest, SealAppendObjectRequest, VersioningConfiguration,
 };
 use alibabacloud_oss_v2::utils::calc_crc64;
-use alibabacloud_oss_v2::{ByteStream, RequestBody};
+use alibabacloud_oss_v2::{ByteStream, RequestBody, ServiceError};
 use bytes::Bytes;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
@@ -170,6 +170,262 @@ async fn test_appendable_object_direct_write_stream() {
     assert_eq!(head.content_length(), expected.len() as i64);
     assert_eq!(head.hash_crc64(), calc_crc64(0, expected).to_string());
     assert_eq!(get_data(&client, &bucket, &key).await, expected);
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_appendable_object_direct_stream_without_length() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("append-lengthless");
+    create_bucket(&client, &bucket).await;
+
+    let options = AppendOptions::default().direct(true);
+    let mut file = client
+        .open_appendable_object_with_options(&bucket, &key, &options)
+        .await
+        .expect("open_appendable_object failed");
+
+    let chunks: Vec<Result<Bytes, Box<dyn std::error::Error + Send + Sync>>> = vec![
+        Ok(Bytes::from_static(b"hello ")),
+        Ok(Bytes::from_static(b"world")),
+    ];
+    let stream = ByteStream::new(futures_util::stream::iter(chunks));
+    let body = RequestBody::from_stream(stream, None);
+    assert_eq!(file.write_stream(body).await.unwrap(), 11);
+    assert_eq!(file.position(), 11);
+
+    let head = client
+        .head_object(
+            &HeadObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect("head_object failed");
+    assert_eq!(head.content_length(), 11);
+    assert_eq!(head.next_append_position(), Some(11));
+    assert_eq!(head.hash_crc64(), calc_crc64(0, b"hello world").to_string());
+    assert_eq!(get_data(&client, &bucket, &key).await, b"hello world");
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_open_appendable_object_applies_create_parameter_once() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("append-attrs");
+    create_bucket(&client, &bucket).await;
+
+    let mut metadata = std::collections::HashMap::new();
+    metadata.insert("source".to_string(), "fs-test".to_string());
+    let options = AppendOptions::default().direct(true).create_parameter(
+        AppendObjectRequest::default()
+            .with_content_type("text/plain")
+            .with_cache_control("no-cache")
+            .with_tagging("team=storage")
+            .with_metadata(metadata),
+    );
+    let mut file = client
+        .open_appendable_object_with_options(&bucket, &key, &options)
+        .await
+        .expect("open_appendable_object failed");
+    assert_eq!(file.metadata().content_length(), None);
+    assert_eq!(file.write_bytes(b"hello ").await.unwrap(), 6);
+
+    let head = client
+        .head_object(
+            &HeadObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect("head_object failed");
+    assert_eq!(head.object_type(), "Appendable");
+    assert_eq!(head.content_type(), "text/plain");
+    assert_eq!(head.headers().get("Cache-Control"), Some("no-cache"));
+    assert_eq!(head.headers().get("x-oss-meta-source"), Some("fs-test"));
+    assert_eq!(head.tagging_count(), 1);
+
+    // The attributes belong to the append that created the object, and a later session leaves them
+    // alone.
+    let mut reopened = client
+        .open_appendable_object(&bucket, &key)
+        .await
+        .expect("reopening failed");
+    assert_eq!(reopened.position(), 6);
+    reopened.write_bytes(b"world").await.unwrap();
+    reopened.shutdown().await.unwrap();
+    assert_eq!(reopened.position(), 11);
+
+    let head = client
+        .head_object(
+            &HeadObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect("head_object failed");
+    assert_eq!(head.content_type(), "text/plain");
+    assert_eq!(head.headers().get("x-oss-meta-source"), Some("fs-test"));
+    assert_eq!(head.next_append_position(), Some(11));
+    assert_eq!(head.hash_crc64(), calc_crc64(0, b"hello world").to_string());
+    assert_eq!(get_data(&client, &bucket, &key).await, b"hello world");
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_open_appendable_object_rejects_a_normal_object() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("append-normal");
+    create_bucket(&client, &bucket).await;
+
+    put_bytes(&client, &bucket, &key, b"normal object").await;
+
+    let err = client
+        .open_appendable_object(&bucket, &key)
+        .await
+        .expect_err("a Normal object is not an append target");
+    assert_eq!(
+        err.downcast::<std::io::Error>().unwrap().kind(),
+        ErrorKind::Unsupported
+    );
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_open_appendable_object_continues_an_object_from_the_append_api() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("append-api");
+    create_bucket(&client, &bucket).await;
+
+    let first = client
+        .append_object(&AppendObjectRequest {
+            bucket: Some(bucket.clone()),
+            key: Some(key.clone()),
+            position: Some(0),
+            body: Some(RequestBody::from_string("hello ")),
+            init_hash_crc64: Some(0),
+            ..Default::default()
+        })
+        .await
+        .expect("append_object failed");
+    assert_eq!(first.next_position(), 6);
+
+    // Opening takes both the position and the CRC64 from HEAD, so the handle continues the object
+    // the raw operation started.
+    let mut file = client
+        .open_appendable_object(&bucket, &key)
+        .await
+        .expect("open_appendable_object failed");
+    assert_eq!(file.position(), 6);
+    assert_eq!(file.metadata().content_length(), Some(6));
+    file.write_bytes(b"world").await.unwrap();
+    file.shutdown().await.unwrap();
+    assert_eq!(file.position(), 11);
+
+    let head = client
+        .head_object(
+            &HeadObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect("head_object failed");
+    assert_eq!(head.content_length(), 11);
+    assert_eq!(head.hash_crc64(), calc_crc64(0, b"hello world").to_string());
+    assert_eq!(get_data(&client, &bucket, &key).await, b"hello world");
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_open_appendable_object_rejects_a_sealed_object_write() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("append-sealed");
+    create_bucket(&client, &bucket).await;
+
+    let options = AppendOptions::default().direct(true);
+    let mut file = client
+        .open_appendable_object_with_options(&bucket, &key, &options)
+        .await
+        .expect("open_appendable_object failed");
+    file.write_bytes(b"hello").await.unwrap();
+    assert_eq!(file.position(), 5);
+
+    let sealed = client
+        .seal_append_object(
+            &SealAppendObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key)
+                .with_position(5),
+        )
+        .await;
+    if let Err(err) = &sealed {
+        // SealAppendObject is switched off for some accounts and regions.
+        if err
+            .downcast_ref::<ServiceError>()
+            .is_some_and(|err| err.error_code() == "OperationNotSupported")
+        {
+            eprintln!("skipping: seal is not supported here");
+            remove_object(&client, &bucket, &key).await;
+            delete_bucket(&client, &bucket).await;
+            return;
+        }
+    }
+    sealed.expect("seal_append_object failed");
+
+    // HEAD still reports an Appendable object, and the sealed length is what the handle starts at.
+    let mut reopened = client
+        .open_appendable_object(&bucket, &key)
+        .await
+        .expect("reopening a sealed object failed");
+    assert_eq!(reopened.position(), 5);
+    let err = reopened
+        .write_bytes(b"more")
+        .await
+        .expect_err("a sealed object rejects appends");
+    let service = err
+        .get_ref()
+        .and_then(|source| source.downcast_ref::<ServiceError>());
+    assert!(
+        service.is_some_and(|service| service.status_code() == 409),
+        "expected a 409 append rejection, got {err:?}"
+    );
+    assert_eq!(reopened.position(), 5);
+
+    let head = client
+        .head_object(
+            &HeadObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect("head_object failed");
+    assert_eq!(head.content_length(), 5);
+    assert_eq!(get_data(&client, &bucket, &key).await, b"hello");
 
     remove_object(&client, &bucket, &key).await;
     delete_bucket(&client, &bucket).await;

@@ -1,5 +1,8 @@
 //! Asynchronous file handles for OSS objects.
 
+#[cfg(test)]
+mod append_tests;
+mod appender;
 mod range;
 mod reader;
 #[cfg(test)]
@@ -11,16 +14,18 @@ mod writer;
 use std::borrow::Cow;
 use std::io::{self, SeekFrom};
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll, ready};
 
 use tokio::io::ReadBuf;
 
 use crate::client::Client;
-use crate::models::{GetObjectRequest, HeadObjectRequest, PutObjectRequest};
+use crate::models::{AppendObjectRequest, GetObjectRequest, HeadObjectRequest, PutObjectRequest};
 use crate::types::BoxError;
 use crate::utils::{is_valid_bucket_name, is_valid_object_name};
-use crate::{ClientError, Headers, OperationOptions};
+use crate::{ByteContent, ClientError, Headers, OperationOptions};
 
+use self::appender::Appender;
 use self::range::{Source, content_length, invalid_response};
 use self::reader::Reader;
 use self::writer::{MAX_PART_SIZE, MIN_PART_SIZE, Writer, invalid_checkpoint};
@@ -136,8 +141,8 @@ impl OpenOptions {
     }
 }
 
-/// Metadata from the successful HEAD that opened the file.
-#[derive(Clone, Debug)]
+/// A snapshot of object metadata taken when a file is opened.
+#[derive(Clone, Debug, Default)]
 pub struct ObjectMetadata {
     headers: Headers,
     len: Option<u64>,
@@ -525,5 +530,138 @@ impl futures_util::io::AsyncWrite for WriteOnlyFile {
 
     fn poll_close(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         self.get_mut().writer.poll_shutdown(cx)
+    }
+}
+
+/// Options for opening an [`AppendOnlyFile`].
+#[derive(Clone, Default)]
+pub struct AppendOptions {
+    create_parameter: Option<AppendObjectRequest>,
+    operation_options: OperationOptions,
+    direct: bool,
+}
+
+impl std::fmt::Debug for AppendOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppendOptions")
+            .field("operation_options", &self.operation_options)
+            .field("direct", &self.direct)
+            .finish_non_exhaustive()
+    }
+}
+
+impl AppendOptions {
+    /// Enables confirmed `write_bytes` and `write_stream` calls and disables `AsyncWrite`; defaults to `false`.
+    pub fn direct(mut self, enabled: bool) -> Self {
+        self.direct = enabled;
+        self
+    }
+
+    /// Sets the creation request template; its `x-oss-request-payer` header applies to all requests.
+    pub fn create_parameter(mut self, request: AppendObjectRequest) -> Self {
+        let mut template = AppendObjectRequest {
+            bucket: None,
+            key: None,
+            position: None,
+            body: None,
+            content_length: None,
+            content_md5: None,
+            init_hash_crc64: None,
+            ..request
+        };
+        template.common.headers.retain(|name, _| {
+            !name.eq_ignore_ascii_case("content-length")
+                && !name.eq_ignore_ascii_case("content-md5")
+        });
+        self.create_parameter = Some(template);
+        self
+    }
+
+    /// Sets operation options for HEAD and append requests; one-shot bodies are not retried.
+    pub fn operation_options(mut self, options: OperationOptions) -> Self {
+        self.operation_options = options;
+        self
+    }
+}
+
+/// An append writer; Tokio and futures `AsyncWrite` return `Unsupported` in direct mode.
+pub struct AppendOnlyFile {
+    metadata: ObjectMetadata,
+    appender: Appender<'static>,
+}
+
+impl AppendOnlyFile {
+    /// Returns the opening HEAD snapshot (empty headers and no length if the object was missing); appends never refresh it.
+    pub fn metadata(&self) -> &ObjectMetadata {
+        &self.metadata
+    }
+
+    pub(crate) async fn open(
+        client: Client,
+        bucket: &str,
+        key: &str,
+        options: &AppendOptions,
+    ) -> io::Result<Self> {
+        let (metadata, appender) = Appender::open(Cow::Owned(client), bucket, key, options).await?;
+        Ok(Self { metadata, appender })
+    }
+
+    /// Returns the last absolute offset confirmed by OSS.
+    pub fn position(&self) -> u64 {
+        self.appender.position()
+    }
+
+    /// Writes bytes; direct mode waits for OSS confirmation, otherwise call `flush` before dropping the file.
+    pub async fn write_bytes(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.appender.write_bytes(data).await
+    }
+
+    /// Appends a stream in direct mode without requiring its length; if the confirmed count exceeds `usize::MAX`, the cursor advances but this returns an error.
+    pub async fn write_stream(&mut self, content: Arc<dyn ByteContent>) -> io::Result<usize> {
+        self.appender.write_stream(content).await
+    }
+}
+
+impl std::fmt::Debug for AppendOnlyFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppendOnlyFile")
+            .field("position", &self.position())
+            .finish_non_exhaustive()
+    }
+}
+
+impl tokio::io::AsyncWrite for AppendOnlyFile {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        self.get_mut().appender.poll_write(cx, buf)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().appender.poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().appender.poll_shutdown(cx)
+    }
+}
+
+impl futures_util::io::AsyncWrite for AppendOnlyFile {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        self.get_mut().appender.poll_write(cx, buf)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().appender.poll_flush(cx)
+    }
+
+    fn poll_close(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().appender.poll_shutdown(cx)
     }
 }

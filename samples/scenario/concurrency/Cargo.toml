@@ -1,0 +1,11 @@
+[package]
+name = "oss-sample-concurrency"
+description = "Concurrent requests with the Alibaba Cloud OSS Rust SDK v2"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.87"
+publish = false
+
+[dependencies]
+alibabacloud-oss-v2 = { path = "../../.." }
+tokio = { version = "1.38.0", features = ["rt-multi-thread", "macros"] }

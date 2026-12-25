@@ -146,9 +146,6 @@ match client.get_object(&request).await {
 }
 ```
 
-See the [error_handling](samples/scenario/error_handling/src/main.rs) sample for
-classification and handling of common errors (404, access denied, invalid input).
-
 ## Thread Safety
 
 The client is `Send + Sync`: a single `Client` can be shared across threads
@@ -160,8 +157,7 @@ owned by a single consumer and are therefore not `Sync`.
 
 More samples can be found in the [`samples`](samples/INDEX.md) directory:
 one sample per implemented API under `api/`, one per agentic API and bucket space
-under `agentic-api/`, and scenario samples (quickstart,
-file upload, bucket management, error handling) under `scenario/`.
+under `agentic-api/`, and topic-oriented scenario samples under `scenario/`.
 
 Samples are standalone crates, so run them from their own directory:
 

@@ -1,0 +1,13 @@
+[package]
+name = "oss-sample-encryption"
+description = "Object encryption samples for the Alibaba Cloud OSS Rust SDK v2"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.87"
+publish = false
+
+[dependencies]
+alibabacloud-oss-v2 = { path = "../../.." }
+futures-util = "0.3"
+rand = "0.9"
+tokio = { version = "1.38.0", features = ["rt-multi-thread", "macros"] }

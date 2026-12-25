@@ -383,25 +383,17 @@ impl HttpTransport for ReqwestHttpTransport {
         let headers = response.headers().clone();
         let request_target = request.request_target();
 
-        // A HEAD response carries no content. A success keeps the body open past
-        // this call only when it states a length above the small-body threshold.
         let streamed = options.stream_response
             && status.is_success()
             && status != StatusCode::NON_AUTHORITATIVE_INFORMATION;
         let body = if request.method == http::Method::HEAD {
             ResponseBody::Buffered(bytes::Bytes::new())
-        } else if streamed && !is_small_body(&headers) {
-            // A body that leaves with the response is read by the caller: the span runs
-            // to its last byte, and the budget here restarts at every chunk that lands.
-            let chunks = response.bytes_stream().map_err(boxed_transport_error);
-            ResponseBody::Stream(if timeout_only {
-                crate::BodyStream::new(chunks)
-            } else {
-                crate::BodyStream::new(ReadBudget::new(chunks, budget))
-            })
         } else if one_deadline || timeout_only {
-            // The deadline this send carries runs to its last byte: no clock here.
+            // A timeout-only attempt cannot return until the response body has been read.
             ResponseBody::Buffered(response.bytes().await.map_err(boxed_transport_error)?)
+        } else if streamed && !is_small_body(&headers) {
+            let chunks = response.bytes_stream().map_err(boxed_transport_error);
+            ResponseBody::Stream(crate::BodyStream::new(ReadBudget::new(chunks, budget)))
         } else {
             // The span of a send that streams bounds the whole of it: a body read here
             // is judged by one budget.
@@ -3128,19 +3120,17 @@ mod tests {
         server.join().expect("the peer served every request");
     }
 
-    /// A body handed out as a stream is read past one budget when the span alone bounds
-    /// the send.
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_streamed_body_paced_past_its_budget_runs_on_the_span_alone() {
+    async fn timeout_only_buffers_large_responses_within_the_attempt_timeout() {
         use futures_util::StreamExt;
         use std::io::{Read, Write};
         use std::net::TcpListener;
-        use std::time::{Duration, Instant};
+        use std::time::Duration;
 
         let listener = TcpListener::bind("127.0.0.1:0").expect("loopback listener");
         let addr = listener.local_addr().expect("listener address");
         let server = std::thread::spawn(move || {
-            for _ in 0..2 {
+            for _ in 0..3 {
                 let (mut socket, _) = listener.accept().expect("accepted connection");
                 let mut head = Vec::new();
                 let mut byte = [0u8; 1];
@@ -3202,22 +3192,22 @@ mod tests {
         let response = transport
             .send(&mut request, &streamed(Some(Duration::MAX)))
             .await
-            .expect("the head arrives");
-        let ResponseBody::Stream(mut body) = response.body else {
-            panic!("the body was not streamed");
+            .expect("the full body arrives inside the span");
+        let ResponseBody::Buffered(bytes) = response.body else {
+            panic!("timeout_only returned a stream");
         };
-        let started = Instant::now();
-        let mut read = 0usize;
-        while let Some(item) = body.next().await {
-            read += item.expect("the chunks outlive one budget").len();
-        }
-        let elapsed = started.elapsed();
-        assert_eq!(read, 4 * 64 * 1024, "the body stopped short");
-        assert!(
-            elapsed > Duration::from_millis(900),
-            "the gaps between chunks went unwaited: {elapsed:?}"
-        );
-        server.join().expect("the peer sent both bodies");
+        assert_eq!(bytes, vec![b'a'; 4 * 64 * 1024]);
+
+        let mut request = RequestMessage::new(http::Method::GET, format!("http://{addr}/key"));
+        let mut options = streamed(Some(Duration::MAX));
+        options.timeout = Some(Duration::from_millis(700));
+        let err = transport
+            .send(&mut request, &options)
+            .await
+            .expect_err("the attempt must time out before the full body arrives");
+        let (code, text) = transport_error(err);
+        assert_eq!(code, TransportErrorCode::Timeout, "reported as: {text}");
+        server.join().expect("the peer handled all three requests");
     }
 
     /// The span alone still ends a send the peer never answers: a budget at the top of the

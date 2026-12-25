@@ -89,7 +89,7 @@ fn agentic_config(args: &Args) -> Config {
 
 /// The client of the agentic bucket itself, which carries the agentic operations.
 pub fn create_agentic_client(args: &Args) -> AgenticBucketClient {
-    AgenticBucketClient::new(&agentic_config(args)).expect("failed to create agentic client")
+    AgenticBucketClient::from_config(&agentic_config(args))
 }
 
 /// An ordinary client whose bucket names are bucket spaces; the bucket and object
@@ -106,7 +106,7 @@ pub fn create_bucket_space_helper(args: &Args) -> BucketSpaceHelper {
 /// A client that knows nothing about agentic names; a space is addressed by the full name
 /// the helper builds.
 pub fn create_plain_client(args: &Args) -> Client {
-    Client::new(&agentic_config(args)).expect("failed to create plain client")
+    Client::from_config(&agentic_config(args))
 }
 
 /// The full physical name of an agentic bucket, for the requests that carry a

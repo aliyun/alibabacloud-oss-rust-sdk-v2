@@ -56,6 +56,17 @@ impl AgenticBucketClient {
         })
     }
 
+    /// Creates an agentic bucket client from the configuration without returning an error.
+    pub fn from_config(config: &Config) -> Self {
+        let config = with_agentic_user_agent(config);
+        Self {
+            client: Client::from_config_with_fns(
+                &config,
+                &[agentic_options_fn(&config, AGENTIC_BUCKET_SUFFIX)],
+            ),
+        }
+    }
+
     /// Runs an operation the SDK does not model, signed and retried like any other.
     ///
     /// The input carries the sub-resources of the operation, `agenticBucket` among them, in
@@ -87,7 +98,7 @@ impl AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let mut parameters = HashMap::new();
     /// parameters.insert("agenticBucket".to_string(), String::new());
@@ -275,6 +286,51 @@ mod tests {
 
         assert_eq!(output.status, 200);
         assert_eq!(recorder.uris().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn from_config_preserves_agentic_addressing_and_user_agent() {
+        let recorder = Recorder::new();
+        let config = config(&recorder).with_user_agent("MyApp/1.0");
+        let client = AgenticBucketClient::from_config(&config);
+
+        client
+            .invoke_operation(
+                &input("GetAgenticBucket", Some("my-agentic"), None),
+                OperationOptions::default(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(
+            recorder.uris(),
+            [
+                "https://my-agentic-1234567890123456-cn-hangzhou-ab-apsr.oss-cn-hangzhou.aliyuncs.com/"
+            ]
+        );
+        assert!(recorder.user_agents()[0].ends_with("/agentic-client/MyApp/1.0"));
+    }
+
+    #[tokio::test]
+    async fn from_config_defers_transport_initialization_error() {
+        let config = Config::new()
+            .with_region("cn-hangzhou")
+            .with_account_id("1234567890123456")
+            .with_proxy_host("mailto:invalid");
+        let init_error = AgenticBucketClient::new(&config).err().unwrap();
+        assert!(init_error.to_string().contains("invalid proxy URL"));
+
+        let client = AgenticBucketClient::from_config(&config);
+        let error = client
+            .invoke_operation(
+                &input("GetAgenticBucket", Some("my-agentic"), None),
+                OperationOptions::default(),
+            )
+            .await
+            .unwrap_err();
+        let client_error = error.downcast_ref::<ClientError>().unwrap();
+        assert_eq!(client_error.code(), "InvalidConfiguration");
+        assert_eq!(error.source().unwrap().to_string(), init_error.to_string());
     }
 
     #[tokio::test]

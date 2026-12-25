@@ -76,7 +76,7 @@ async fn main() -> Result<(), SampleError> {
         _ => return Err(format!("Unknown strategy: {strategy}\n{USAGE}").into()),
     };
 
-    let client = Client::new(&config)?;
+    let client = Client::from_config(&config);
     let request = ListObjectsV2Request::default()
         .with_bucket(&bucket)
         .with_max_keys(5);

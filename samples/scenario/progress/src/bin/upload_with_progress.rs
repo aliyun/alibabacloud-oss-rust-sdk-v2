@@ -39,7 +39,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     if !endpoint.is_empty() {
         config = config.with_endpoint(&endpoint);
     }
-    let client = Client::new(&config)?;
+    let client = Client::from_config(&config);
     let key = format!(
         "samples/progress/{:032x}/upload.bin",
         rand::random::<u128>()

@@ -49,7 +49,7 @@ async fn refused_call(
     let client = client_with(
         config,
         Arc::new(ProcessCredentialsProvider::new(command, None)),
-    )?;
+    );
     match client
         .head_object(
             &HeadObjectRequest::default()
@@ -107,7 +107,7 @@ async fn main() -> Result<(), SampleError> {
     client_with(
         &config,
         Arc::new(EnvironmentVariableCredentialsProvider::new()),
-    )?
+    )
     .put_object(
         &PutObjectRequest::default()
             .with_bucket(&bucket)
@@ -121,7 +121,7 @@ async fn main() -> Result<(), SampleError> {
     let client = client_with(
         &config,
         Arc::new(ProcessCredentialsProvider::new(&command, None)),
-    )?;
+    );
     for _ in 0..ROUNDS {
         read_once(&client, &bucket).await?;
     }
@@ -160,7 +160,7 @@ async fn main() -> Result<(), SampleError> {
         Some(Duration::from_secs(120)),
         None,
     );
-    let client = client_with(&config, Arc::new(provider))?;
+    let client = client_with(&config, Arc::new(provider));
     for _ in 0..ROUNDS {
         read_once(&client, &bucket).await?;
     }
@@ -204,9 +204,6 @@ fn parse_args() -> (String, String, String) {
     (region, bucket, endpoint)
 }
 
-fn client_with(
-    config: &Config,
-    provider: Arc<dyn CredentialsProvider>,
-) -> Result<Client, SampleError> {
-    Client::new(&config.clone().with_credentials_provider(provider))
+fn client_with(config: &Config, provider: Arc<dyn CredentialsProvider>) -> Client {
+    Client::from_config(&config.clone().with_credentials_provider(provider))
 }

@@ -15,7 +15,7 @@ let config = Config::default()
     .with_region("cn-hangzhou")
     .with_endpoint("oss-cn-hangzhou.aliyuncs.com")
     .with_credentials_provider(Arc::new(EnvironmentVariableCredentialsProvider::new()));
-let client = Client::new(&config)?;
+let client = Client::from_config(&config);
 ```
 
 - The endpoint is used as it is set. The host of a request is `{bucket}.{endpoint}`, and the key

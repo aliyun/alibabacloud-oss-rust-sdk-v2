@@ -52,7 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if !endpoint.is_empty() {
         config = config.with_endpoint(&endpoint);
     }
-    let client = Client::new(&config)?;
+    let client = Client::from_config(&config);
 
     // Example 1: Upload object
     println!("Example 1: Upload Object");

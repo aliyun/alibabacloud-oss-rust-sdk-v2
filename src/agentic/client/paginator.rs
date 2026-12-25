@@ -92,7 +92,7 @@ impl AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let mut paginator = client.paginator(ListAgenticBucketsRequest {
     ///     max_keys: Some(50),
@@ -127,7 +127,7 @@ impl AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let mut paginator = client.paginator(ListBucketSpacesRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -175,7 +175,7 @@ impl AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let mut paginator = client.paginator_with_options(
     ///     ListBucketSpacesRequest {

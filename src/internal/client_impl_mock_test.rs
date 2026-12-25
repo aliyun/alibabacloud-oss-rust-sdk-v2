@@ -142,6 +142,21 @@ fn mock_client(config: Config, mock: Arc<MockTransport>) -> ClientImpl {
     ClientImpl::new(&config.with_http_transport(mock), &[]).unwrap()
 }
 
+#[tokio::test]
+async fn from_config_uses_the_configured_transport() {
+    let mock = Arc::new(MockTransport::new());
+    mock.push_response(StatusCode::OK, "mock-request-id", "object body");
+    let config = base_config()
+        .with_proxy_host("mailto:invalid")
+        .with_http_transport(mock.clone());
+    let client = crate::client::Client::from_config(&config);
+    let request = crate::models::GetObjectRequest::default()
+        .with_bucket("bucket")
+        .with_key("key");
+    assert!(client.get_object(&request).await.is_ok());
+    assert_eq!(mock.request_count(), 1);
+}
+
 fn put_bucket_acl_input() -> OperationInput {
     let mut input = OperationInput {
         op_name: "PutBucketAcl".to_string(),

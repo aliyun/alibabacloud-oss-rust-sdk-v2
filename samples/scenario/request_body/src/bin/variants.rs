@@ -41,7 +41,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     if !endpoint.is_empty() {
         config = config.with_endpoint(&endpoint);
     }
-    let client = Client::new(&config)?;
+    let client = Client::from_config(&config);
     let prefix = format!("samples/request-body/{:032x}", rand::random::<u128>());
 
     const TEXT: &str = "Hello from a string!\n";

@@ -65,7 +65,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         _ => return Err(format!("unknown endpoint mode: {mode}").into()),
     };
 
-    let client = Client::new(&config)?;
+    let client = Client::from_config(&config);
     let request = ListObjectsV2Request::default()
         .with_bucket(bucket)
         .with_max_keys(5);

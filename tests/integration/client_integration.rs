@@ -3,9 +3,14 @@
 // Configuration comes from the OSS_TEST_* environment variables (see
 // common/mod.rs). When the variables are absent the tests skip.
 
+use std::sync::Arc;
+
 use crate::common::*;
 use crate::env_config_or_skip;
 
+use alibabacloud_oss_v2::client::Client;
+use alibabacloud_oss_v2::config::Config;
+use alibabacloud_oss_v2::credential::StaticCredentialsProvider;
 use alibabacloud_oss_v2::models::ListObjectsV2Request;
 use alibabacloud_oss_v2::models::{
     DeleteObjectRequest, GetObjectRequest, HeadObjectRequest, PutObjectRequest,
@@ -20,7 +25,15 @@ use alibabacloud_oss_v2::{
 #[serial_test::serial]
 async fn test_object_lifecycle_normal() {
     let cfg = env_config_or_skip!();
-    let client = default_client(&cfg);
+    let config = Config::default()
+        .with_endpoint(&cfg.endpoint)
+        .with_region(&cfg.region)
+        .with_credentials_provider(Arc::new(StaticCredentialsProvider::new(
+            &cfg.access_key_id,
+            &cfg.access_key_secret,
+            &[],
+        )));
+    let client = Client::from_config(&config);
     let bucket = unique_bucket_name(&cfg.bucket_prefix);
     let key = unique_key("lifecycle");
     let content = "hello executor stack integration test";

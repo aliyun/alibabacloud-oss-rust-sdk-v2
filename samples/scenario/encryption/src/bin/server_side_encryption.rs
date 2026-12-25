@@ -85,7 +85,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     if !endpoint.is_empty() {
         config = config.with_endpoint(&endpoint);
     }
-    let client = Client::new(&config)?;
+    let client = Client::from_config(&config);
     let bucket = bucket.as_str();
     let versioning = client
         .get_bucket_versioning(&GetBucketVersioningRequest::default().with_bucket(bucket))

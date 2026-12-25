@@ -24,7 +24,7 @@ async fn main() -> Result<(), SampleError> {
         config = config.with_endpoint(&endpoint);
     }
     let client_with = |provider: Arc<dyn CredentialsProvider>| {
-        Client::new(&config.clone().with_credentials_provider(provider))
+        Client::from_config(&config.clone().with_credentials_provider(provider))
     };
 
     // The application keeps the keys somewhere of its own: a config object, a
@@ -42,7 +42,7 @@ async fn main() -> Result<(), SampleError> {
             })
         }),
     };
-    let client = client_with(Arc::new(provider))?;
+    let client = client_with(Arc::new(provider));
     client
         .put_object(
             &PutObjectRequest::default()
@@ -77,7 +77,7 @@ async fn main() -> Result<(), SampleError> {
             Err("the vault is sealed".into())
         }),
     };
-    let client = client_with(Arc::new(sealed))?;
+    let client = client_with(Arc::new(sealed));
     match client
         .head_object(
             &HeadObjectRequest::default()

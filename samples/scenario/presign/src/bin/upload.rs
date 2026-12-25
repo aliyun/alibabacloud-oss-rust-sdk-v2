@@ -45,7 +45,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if !endpoint.is_empty() {
         config = config.with_endpoint(&endpoint);
     }
-    let server = Client::new(&config)?;
+    let server = Client::from_config(&config);
     let http = reqwest::Client::new();
 
     // Only the server side reads credentials, and signing sends no request.

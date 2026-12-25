@@ -10,13 +10,14 @@ the SDK itself builds.
 |-----------|-------|-------------|
 | [api/](api/INDEX.md) | `oss-samples-api` | One sample per implemented API, each under `src/bin/`; the library part exposes the shared helpers in `src/common/` |
 | [agentic-api/](agentic-api/INDEX.md) | `oss-samples-agentic-api` | One sample per agentic API, plus the bucket space samples that drive a space through its own client and through a plain client |
-| [scenario/](scenario/INDEX.md) | `oss-sample-<name>` | Scenario samples: quickstart, file upload, bucket management, error handling, one crate each |
+| [scenario/](scenario/INDEX.md) | `oss-sample-<name>` | Scenario samples: one crate per topic, one standalone Rust source file per case |
 
 The Rust SDK is async-only, so there is no sync/async split.
 
 ## Configuration
 
-Samples take command-line arguments:
+Per-API and scenario samples send requests to OSS. They use the following command-line
+arguments; see the [scenario index](scenario/INDEX.md) for each case's prerequisites.
 
 - `--region <region>` (required)
 - `--bucket <bucket>` / `--key <key>` (required by most samples)
@@ -67,10 +68,11 @@ Run a scenario sample from its own crate directory:
 ```bash
 cd samples/scenario/quickstart
 cargo run -- --region cn-hangzhou --bucket my-bucket
-
-cd ../error_handling
-cargo run -- --region cn-hangzhou --bucket my-bucket
 ```
+
+A topic crate that carries several cases names the case with `--bin`, from its
+own directory: `cargo run --bin <case>`. The [scenario index](scenario/INDEX.md)
+lists the arguments for each case.
 
 Every command can also be issued from `samples/` with `-p <crate>`, for example
 `cargo run -p oss-samples-api --bin put_object -- --region cn-hangzhou --bucket my-bucket --key my-object`,
@@ -83,4 +85,4 @@ cd samples
 cargo check --workspace --all-targets
 ```
 
-On failure every sample prints the OSS error code, message, EC and request id.
+The shared sample error helper prints the OSS error code, message, EC, and request ID for service errors.

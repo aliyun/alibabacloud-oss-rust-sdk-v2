@@ -1,0 +1,13 @@
+[package]
+name = "oss-sample-download"
+description = "Object download samples for the Alibaba Cloud OSS Rust SDK v2"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.87"
+publish = false
+
+[dependencies]
+alibabacloud-oss-v2 = { path = "../../.." }
+futures-util = { version = "0.3", features = ["io"] }
+tempfile = "3"
+tokio = { version = "1.38.0", features = ["rt-multi-thread", "macros", "fs", "io-util"] }

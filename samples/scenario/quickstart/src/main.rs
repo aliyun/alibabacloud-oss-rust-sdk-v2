@@ -7,22 +7,38 @@
 //! cargo run -- --region <region> --bucket <bucket>
 //! ```
 
-use oss_samples_api::common;
+use std::sync::Arc;
 
 use alibabacloud_oss_v2::{
     RequestBody,
+    client::Client,
+    config::Config,
+    credential::EnvironmentVariableCredentialsProvider,
     models::{GetBucketInfoRequest, GetObjectRequest, PutObjectRequest},
 };
 use futures_util::TryStreamExt;
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args = common::parse_args();
-    if args.region.is_empty() || args.bucket.is_empty() {
-        common::print_usage_and_exit(" --bucket <bucket>");
+async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let mut region = String::new();
+    let mut bucket = String::new();
+    let mut endpoint = String::new();
+    let mut args = std::env::args().skip(1);
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "--region" => region = args.next().unwrap_or_default(),
+            "--bucket" => bucket = args.next().unwrap_or_default(),
+            "--endpoint" => endpoint = args.next().unwrap_or_default(),
+            "--key" => {
+                args.next(); // Accept but ignore the key, as this example uses a fixed one.
+            }
+            _ => {}
+        }
     }
-    let region = args.region.clone();
-    let bucket = args.bucket.clone();
+    if region.is_empty() || bucket.is_empty() {
+        eprintln!("Usage: <sample> --region <region> --bucket <bucket> [--endpoint <endpoint>]");
+        std::process::exit(1);
+    }
 
     println!("OSS SDK Rust Quickstart Example");
     println!("===========================================");
@@ -30,7 +46,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("Bucket: {}", bucket);
     println!();
 
-    let client = common::create_client(&args);
+    let mut config = Config::default()
+        .with_region(&region)
+        .with_credentials_provider(Arc::new(EnvironmentVariableCredentialsProvider::new()));
+    if !endpoint.is_empty() {
+        config = config.with_endpoint(&endpoint);
+    }
+    let client = Client::new(&config)?;
 
     // Example 1: Upload object
     println!("Example 1: Upload Object");

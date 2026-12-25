@@ -8,6 +8,5 @@ publish = false
 
 [dependencies]
 alibabacloud-oss-v2 = { path = "../../.." }
-oss-samples-api = { path = "../../api" }
 futures-util = "0.3"
 tokio = { version = "1.38.0", features = ["rt-multi-thread", "macros"] }

@@ -748,14 +748,15 @@ impl GetObjectResult {
         self.headers.get("x-oss-object-type").unwrap_or("")
     }
 
-    /// The position for the next append operation.
-    /// If the type of the object is Appendable, this header is included in the
-    /// response.
-    ///
-    /// Returns "" when the server did not return this value.
+    /// The next append position, or `None` if the response header is missing, invalid, or negative.
     #[inline]
-    pub fn next_append_position(&self) -> &str {
-        self.headers.get("x-oss-next-append-position").unwrap_or("")
+    pub fn next_append_position(&self) -> Option<i64> {
+        let position = self
+            .headers
+            .get("x-oss-next-append-position")?
+            .parse()
+            .ok()?;
+        (position >= 0).then_some(position)
     }
 
     /// The 64-bit CRC value of the object.
@@ -1122,14 +1123,15 @@ impl HeadObjectResult {
         self.headers.get("x-oss-object-type").unwrap_or("")
     }
 
-    /// The position for the next append operation.
-    /// If the type of the object is Appendable, this header is included in the
-    /// response.
-    ///
-    /// Returns "" when the server did not return this value.
+    /// The next append position, or `None` if the response header is missing, invalid, or negative.
     #[inline]
-    pub fn next_append_position(&self) -> &str {
-        self.headers.get("x-oss-next-append-position").unwrap_or("")
+    pub fn next_append_position(&self) -> Option<i64> {
+        let position = self
+            .headers
+            .get("x-oss-next-append-position")?
+            .parse()
+            .ok()?;
+        (position >= 0).then_some(position)
     }
 
     /// The 64-bit CRC value of the object.

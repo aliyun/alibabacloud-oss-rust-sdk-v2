@@ -1217,7 +1217,7 @@ mod tests {
         assert_eq!(result.server_side_data_encryption(), "SM4");
         assert_eq!(result.sse_kms_key_id(), "key-id");
         assert_eq!(result.object_type(), "Normal");
-        assert_eq!(result.next_append_position(), "1024");
+        assert_eq!(result.next_append_position(), Some(1024));
         assert_eq!(result.hash_crc64(), "1234567890");
         assert_eq!(result.expiration(), "expiry-date=\"...\"");
         assert_eq!(result.restore(), "ongoing-request=\"true\"");
@@ -1333,7 +1333,7 @@ mod tests {
         assert_eq!(result.server_side_data_encryption(), "SM4");
         assert_eq!(result.sse_kms_key_id(), "key-id");
         assert_eq!(result.object_type(), "Normal");
-        assert_eq!(result.next_append_position(), "1024");
+        assert_eq!(result.next_append_position(), Some(1024));
         assert_eq!(result.hash_crc64(), "1234567890");
         assert_eq!(result.expiration(), "expiry-date=\"...\"");
         assert_eq!(result.restore(), "ongoing-request=\"true\"");
@@ -1344,6 +1344,28 @@ mod tests {
         assert_eq!(result.sealed_time(), "sealed");
         assert_eq!(result.transition_time(), "transition");
         assert_eq!(result.last_access_time(), "access");
+    }
+
+    #[test]
+    fn get_and_head_object_parse_next_append_position_consistently() {
+        for (header, expected) in [
+            (None, None),
+            (Some("0"), Some(0)),
+            (Some("9223372036854775807"), Some(i64::MAX)),
+            (Some("9223372036854775808"), None),
+            (Some(""), None),
+            (Some("-1"), None),
+            (Some("invalid"), None),
+        ] {
+            let output = || match header {
+                Some(value) => output_with_headers([("x-oss-next-append-position", value)]),
+                None => output_with_headers([]),
+            };
+            let get = to_get_object(output()).unwrap();
+            let head = to_head_object(output()).unwrap();
+            assert_eq!(get.next_append_position(), expected, "GET {header:?}");
+            assert_eq!(head.next_append_position(), expected, "HEAD {header:?}");
+        }
     }
 
     // ===== delete_object =====

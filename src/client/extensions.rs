@@ -16,7 +16,10 @@ use crate::ClientError;
 use crate::FileContent;
 use crate::OperationOptions;
 use crate::ServiceError;
-use crate::fs::{CreateOptions, OpenOptions, ReadOnlyFile, WriteCheckpoint, WriteOnlyFile};
+use crate::fs::{
+    AppendOnlyFile, AppendOptions, CreateOptions, OpenOptions, ReadOnlyFile, WriteCheckpoint,
+    WriteOnlyFile,
+};
 use crate::models::{
     GetBucketAclRequest, GetObjectMetaRequest, GetObjectRequest, PutObjectRequest, PutObjectResult,
 };
@@ -696,6 +699,26 @@ impl super::Client {
         options: &OpenOptions,
     ) -> Result<ReadOnlyFile, Box<dyn std::error::Error + Send + Sync>> {
         ReadOnlyFile::open(self.clone(), bucket, key, options).await
+    }
+
+    /// Opens an Appendable object for async writing at its end, with lazy creation on the first append.
+    pub async fn open_appendable_object(
+        &self,
+        bucket: &str,
+        key: &str,
+    ) -> Result<AppendOnlyFile, Box<dyn std::error::Error + Send + Sync>> {
+        self.open_appendable_object_with_options(bucket, key, &AppendOptions::default())
+            .await
+    }
+
+    /// Opens an Appendable object with custom creation parameters and request options.
+    pub async fn open_appendable_object_with_options(
+        &self,
+        bucket: &str,
+        key: &str,
+        options: &AppendOptions,
+    ) -> Result<AppendOnlyFile, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(AppendOnlyFile::open(self.clone(), bucket, key, options).await?)
     }
 
     /// Creates a handle that writes a Normal object through sequential multipart uploads.

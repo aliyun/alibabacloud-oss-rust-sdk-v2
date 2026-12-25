@@ -1,6 +1,6 @@
 // Integration tests for the seekable object reader: opening an object, moving
 // the cursor, prefetched reads, and the version an open selects. Also for the
-// sequential writer: publishing, part uploads, checkpoints, and resuming.
+// sequential writers: multipart publishing, checkpoint recovery, and append visibility.
 
 use std::error::Error as _;
 use std::io::{ErrorKind, SeekFrom};
@@ -9,13 +9,15 @@ use std::time::Duration;
 use crate::common::*;
 use crate::env_config_or_skip;
 
-use alibabacloud_oss_v2::RequestBody;
 use alibabacloud_oss_v2::client::Client;
-use alibabacloud_oss_v2::fs::{CreateOptions, OpenOptions, WriteCheckpoint};
+use alibabacloud_oss_v2::fs::{AppendOptions, CreateOptions, OpenOptions, WriteCheckpoint};
 use alibabacloud_oss_v2::models::{
     GetBucketVersioningRequest, GetObjectTaggingRequest, HeadObjectRequest,
     PutBucketVersioningRequest, PutObjectRequest, VersioningConfiguration,
 };
+use alibabacloud_oss_v2::utils::calc_crc64;
+use alibabacloud_oss_v2::{ByteStream, RequestBody};
+use bytes::Bytes;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 /// Deterministic bytes of a `len`-long object.
@@ -75,6 +77,99 @@ async fn test_open_object_reads_the_whole_object() {
         0,
         "reading past the end answers nothing"
     );
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_open_appendable_object_writes_directly_and_reopens() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("append-file");
+    create_bucket(&client, &bucket).await;
+
+    let mut file = client.open_appendable_object(&bucket, &key).await.unwrap();
+    assert_eq!(file.position(), 0);
+    file.write_all(b"first").await.unwrap();
+    file.flush().await.unwrap();
+    assert_eq!(file.position(), 5);
+
+    let mut reader = client.open_object(&bucket, &key).await.unwrap();
+    let mut data = Vec::new();
+    reader.read_to_end(&mut data).await.unwrap();
+    assert_eq!(data, b"first");
+    drop(file);
+
+    let mut file = client.open_appendable_object(&bucket, &key).await.unwrap();
+    assert_eq!(file.position(), 5);
+    assert_eq!(
+        tokio::io::copy(&mut &b" second"[..], &mut file)
+            .await
+            .unwrap(),
+        7
+    );
+    file.shutdown().await.unwrap();
+    assert_eq!(file.position(), 12);
+
+    let mut reader = client.open_object(&bucket, &key).await.unwrap();
+    data.clear();
+    reader.read_to_end(&mut data).await.unwrap();
+    assert_eq!(data, b"first second");
+
+    remove_object(&client, &bucket, &key).await;
+    delete_bucket(&client, &bucket).await;
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn test_appendable_object_direct_write_stream() {
+    let cfg = env_config_or_skip!();
+    let client = default_client(&cfg);
+    let bucket = unique_bucket_name(&cfg.bucket_prefix);
+    let key = unique_key("append-stream");
+    create_bucket(&client, &bucket).await;
+
+    let options = AppendOptions::default().direct(true);
+    let mut file = client
+        .open_appendable_object_with_options(&bucket, &key, &options)
+        .await
+        .expect("open_appendable_object failed");
+    assert_eq!(file.position(), 0);
+
+    let batches: [[&[u8]; 2]; 2] = [[b"first ", b"stream"], [b" then ", b"second"]];
+    let mut position = 0;
+    for chunks in batches {
+        let len: usize = chunks.iter().map(|chunk| chunk.len()).sum();
+        let stream = futures_util::stream::iter(
+            chunks
+                .into_iter()
+                .map(|chunk| Ok(Bytes::from_static(chunk))),
+        );
+        let body = RequestBody::from_stream(ByteStream::new(stream), Some(len as u64));
+        assert_eq!(
+            file.write_stream(body).await.expect("write_stream failed"),
+            len
+        );
+        position += len as u64;
+        assert_eq!(file.position(), position);
+    }
+
+    let expected = b"first stream then second";
+    let head = client
+        .head_object(
+            &HeadObjectRequest::default()
+                .with_bucket(&bucket)
+                .with_key(&key),
+        )
+        .await
+        .expect("head_object failed");
+    assert_eq!(head.next_append_position(), Some(expected.len() as i64));
+    assert_eq!(head.content_length(), expected.len() as i64);
+    assert_eq!(head.hash_crc64(), calc_crc64(0, expected).to_string());
+    assert_eq!(get_data(&client, &bucket, &key).await, expected);
 
     remove_object(&client, &bucket, &key).await;
     delete_bucket(&client, &bucket).await;

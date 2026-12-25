@@ -2072,7 +2072,7 @@ impl GetObjectMetaResult {
 ///     .with_bucket("example-bucket")
 ///     .with_key("example-object");
 /// ```
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct AppendObjectRequest {
     /// The name of the bucket.
     pub bucket: Option<String>,

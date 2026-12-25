@@ -122,6 +122,8 @@ my-bucket --key my-object`.
 | [create_writable_object.rs](src/bin/create_writable_object.rs) | WriteOnlyFile through `create_writable_object` (sequential write, published on close) |
 | [create_writable_object_with_options.rs](src/bin/create_writable_object_with_options.rs) | WriteOnlyFile through `create_writable_object_with_options` (part size, concurrency, object attributes, checkpoint) |
 | [open_writable_object.rs](src/bin/open_writable_object.rs) | WriteOnlyFile through `open_writable_object_with_options` (resume from a WriteCheckpoint) |
+| [open_appendable_object.rs](src/bin/open_appendable_object.rs) | AppendOnlyFile through `open_appendable_object` (append at the end, reopen, read back) |
+| [open_appendable_object_with_options.rs](src/bin/open_appendable_object_with_options.rs) | AppendOnlyFile through `open_appendable_object_with_options` (creation attributes, confirmed writes, streamed body) |
 
 ## Generic
 

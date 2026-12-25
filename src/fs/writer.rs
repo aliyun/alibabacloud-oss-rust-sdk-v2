@@ -368,7 +368,7 @@ impl<'a> Writer<'a> {
                 client,
                 bucket: bucket.to_owned(),
                 key: key.to_owned(),
-                template: options.create_parameter.clone(),
+                template: options.create_parameter.clone().unwrap_or_default(),
                 options: options.operation_options.clone(),
             }),
             part_size: options.part_size,

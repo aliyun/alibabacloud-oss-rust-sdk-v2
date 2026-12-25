@@ -534,6 +534,10 @@ impl futures_util::io::AsyncWrite for WriteOnlyFile {
 }
 
 /// Options for opening an [`AppendOnlyFile`].
+///
+/// The default handle appends through [`tokio::io::AsyncWrite`]; [`AppendOptions::direct`]
+/// switches it to the confirmed [`AppendOnlyFile::write_bytes`] and
+/// [`AppendOnlyFile::write_stream`] calls.
 #[derive(Clone, Default)]
 pub struct AppendOptions {
     create_parameter: Option<AppendObjectRequest>,
@@ -551,13 +555,19 @@ impl std::fmt::Debug for AppendOptions {
 }
 
 impl AppendOptions {
-    /// Enables confirmed `write_bytes` and `write_stream` calls and disables `AsyncWrite`; defaults to `false`.
+    /// Appends only after OSS confirms each call through `write_bytes` and `write_stream`, and
+    /// makes the `AsyncWrite` methods return `Unsupported`; defaults to `false`.
     pub fn direct(mut self, enabled: bool) -> Self {
         self.direct = enabled;
         self
     }
 
-    /// Sets the creation request template; its `x-oss-request-payer` header applies to all requests.
+    /// Sets the request that creates the object.
+    ///
+    /// Object attributes, custom headers and `metadata` travel with the append that creates the
+    /// object, and an object that already exists ignores them. `bucket`, `key`, `position`, `body`,
+    /// `content_length`, `content_md5` and `init_hash_crc64` are dropped from the template. Its
+    /// `x-oss-request-payer` header applies to the opening HEAD and to every append.
     pub fn create_parameter(mut self, request: AppendObjectRequest) -> Self {
         let mut template = AppendObjectRequest {
             bucket: None,
@@ -577,21 +587,49 @@ impl AppendOptions {
         self
     }
 
-    /// Sets operation options for HEAD and append requests; one-shot bodies are not retried.
+    /// Sets operation options for the opening HEAD and every append request. A body that cannot be
+    /// replayed is sent once, whatever the retry budget says.
     pub fn operation_options(mut self, options: OperationOptions) -> Self {
         self.operation_options = options;
         self
     }
 }
 
-/// An append writer; Tokio and futures `AsyncWrite` return `Unsupported` in direct mode.
+/// An append-only handle over an Appendable object; every write goes to the end of the object.
+///
+/// Opening sends one HEAD request and starts at the offset OSS reports. A missing object starts at
+/// 0 and the first append creates it with the attributes from
+/// [`AppendOptions::create_parameter`](AppendOptions::create_parameter); an object that is not
+/// Appendable is rejected.
+///
+/// Each write issues one AppendObject request, so a caller that wants fewer requests batches its
+/// data first. In the default mode the [`tokio::io::AsyncWrite`] methods accept a write once the
+/// previous append is confirmed, `flush` waits for a response, and `shutdown` flushes and closes
+/// the handle. In direct mode [`AppendOnlyFile::write_bytes`] and [`AppendOnlyFile::write_stream`]
+/// return after OSS confirms their append, and the `AsyncWrite` methods return `Unsupported`.
+/// [`AppendOnlyFile::position`] counts confirmed bytes only.
+///
+/// A write that OSS rejects is reported by the call that waits for the response. In direct mode
+/// the handle stays usable and the next call retries from the same position. On the
+/// [`tokio::io::AsyncWrite`] path a failure ends the session, and later writes return `BrokenPipe`
+/// until the file is reopened. One case recovers on its own: after a lost response, the handle
+/// checks HEAD and counts the append as confirmed when the object already ends where it would
+/// have.
+///
+/// Dropping the handle sends no request. An append that was already in flight can still land, so
+/// the object can end up longer than the last observed position.
+///
+/// While the upload CRC64 check is on, each append continues the CRC64 of the previous one, which
+/// lets the client report a mismatched object. [`ObjectMetadata`] keeps the HEAD snapshot taken
+/// when the file was opened and is never refreshed.
 pub struct AppendOnlyFile {
     metadata: ObjectMetadata,
     appender: Appender<'static>,
 }
 
 impl AppendOnlyFile {
-    /// Returns the opening HEAD snapshot (empty headers and no length if the object was missing); appends never refresh it.
+    /// Returns the HEAD snapshot taken when this file was opened; a missing object leaves the
+    /// headers empty and the length absent. Appends never refresh it.
     pub fn metadata(&self) -> &ObjectMetadata {
         &self.metadata
     }
@@ -606,17 +644,23 @@ impl AppendOnlyFile {
         Ok(Self { metadata, appender })
     }
 
-    /// Returns the last absolute offset confirmed by OSS.
+    /// Returns the end offset OSS has confirmed, which is the position the next append uses.
     pub fn position(&self) -> u64 {
         self.appender.position()
     }
 
-    /// Writes bytes; direct mode waits for OSS confirmation, otherwise call `flush` before dropping the file.
+    /// Appends the bytes and returns how many the handle accepted.
+    ///
+    /// An empty slice sends nothing. In direct mode the call returns after OSS confirms the
+    /// append; otherwise `flush` waits for the response.
     pub async fn write_bytes(&mut self, data: &[u8]) -> io::Result<usize> {
         self.appender.write_bytes(data).await
     }
 
-    /// Appends a stream in direct mode without requiring its length; if the confirmed count exceeds `usize::MAX`, the cursor advances but this returns an error.
+    /// Appends a stream and returns the byte count OSS confirmed.
+    ///
+    /// The stream needs no known length. This call needs direct mode, and a confirmed count above
+    /// `usize::MAX` advances the position while the call returns an error.
     pub async fn write_stream(&mut self, content: Arc<dyn ByteContent>) -> io::Result<usize> {
         self.appender.write_stream(content).await
     }

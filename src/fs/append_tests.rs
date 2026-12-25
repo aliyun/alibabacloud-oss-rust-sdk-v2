@@ -1126,7 +1126,6 @@ async fn dropping_a_writer_does_not_finish_the_in_flight_append() {
             ..State::default()
         }),
         first_append_gate: Some(gate.clone()),
-        ..Mock::default()
     });
     let client = client(mock.clone());
     let mut file = client.open_appendable_object(BUCKET, KEY).await.unwrap();
@@ -1151,4 +1150,93 @@ async fn dropping_a_writer_does_not_finish_the_in_flight_append() {
     );
     mock.assert_appends(&[(4, b"once"), (4, b"fresh")]);
     mock.assert_visible(Some(b"basefresh"));
+}
+
+#[tokio::test]
+async fn the_first_append_after_reopen_continues_the_crc64_from_head() {
+    let mock = Mock::new(State {
+        object: Some(b"base".to_vec()),
+        append_crc_override: Some(calc_crc64(0, b"base")),
+        ..State::default()
+    });
+    let client = client(mock.clone());
+    let options = AppendOptions::default().direct(true);
+    let mut file = client
+        .open_appendable_object_with_options(BUCKET, KEY, &options)
+        .await
+        .unwrap();
+    assert_eq!(file.position(), 4);
+
+    let err = file.write_bytes(b"tail").await.unwrap_err();
+    let err = err
+        .get_ref()
+        .unwrap()
+        .downcast_ref::<ClientError>()
+        .unwrap();
+    assert_eq!(err.code(), "CRCInconsistent");
+    assert_eq!(
+        err.message(),
+        format!(
+            "crc is inconsistent, client {}, server {}",
+            calc_crc64(0, b"basetail"),
+            calc_crc64(0, b"base")
+        )
+    );
+    assert_eq!(file.position(), 4);
+    mock.assert_appends(&[(4, b"tail")]);
+}
+
+#[tokio::test]
+async fn a_missing_head_crc64_leaves_the_append_unchecked() {
+    let mock = Mock::new(State {
+        object: Some(b"base".to_vec()),
+        head_override: Some(Head {
+            crc64: None,
+            ..Head::appendable(b"base")
+        }),
+        append_crc_override: Some(42),
+        ..State::default()
+    });
+    let client = client(mock.clone());
+    let options = AppendOptions::default().direct(true);
+    let mut file = client
+        .open_appendable_object_with_options(BUCKET, KEY, &options)
+        .await
+        .unwrap();
+    assert_eq!(file.position(), 4);
+
+    assert_eq!(file.write_bytes(b"tail").await.unwrap(), 4);
+    assert_eq!(file.position(), 8);
+    mock.assert_appends(&[(4, b"tail")]);
+    mock.assert_visible(Some(b"basetail"));
+}
+
+#[tokio::test]
+async fn an_append_past_the_position_limit_is_rejected_before_the_request() {
+    for direct in [false, true] {
+        let mock = Mock::new(State {
+            head_override: Some(Head {
+                next: Some(i64::MAX as u64 - 1),
+                ..Head::appendable(b"base")
+            }),
+            ..State::default()
+        });
+        let client = client(mock.clone());
+        let options = AppendOptions::default().direct(direct);
+        let mut file = client
+            .open_appendable_object_with_options(BUCKET, KEY, &options)
+            .await
+            .unwrap();
+        assert_eq!(file.position(), i64::MAX as u64 - 1);
+
+        let err = if direct {
+            file.write_bytes(b"tail").await
+        } else {
+            tokio::io::AsyncWriteExt::write(&mut file, b"tail").await
+        }
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "direct {direct}");
+        assert_eq!(file.position(), i64::MAX as u64 - 1, "direct {direct}");
+        assert_eq!(mock.ops(), [Op::Head], "direct {direct}");
+    }
 }

@@ -701,7 +701,48 @@ impl super::Client {
         ReadOnlyFile::open(self.clone(), bucket, key, options).await
     }
 
-    /// Opens an Appendable object for async writing at its end, with lazy creation on the first append.
+    /// Opens an Appendable object, creating it on the first append if it does not exist.
+    ///
+    /// Opening fetches the current end with HEAD.
+    ///
+    /// This method uses the default mode (`direct(false)`), which supports `AsyncWrite`. A write
+    /// may return before OSS confirms it; call `flush` to wait for confirmation. Use
+    /// [`Self::open_appendable_object_with_options`] to enable direct mode.
+    ///
+    /// # Arguments
+    ///
+    /// * `bucket` - The name of the bucket.
+    /// * `key` - The name of the object.
+    ///
+    /// # Returns
+    ///
+    /// Returns an [`AppendOnlyFile`] positioned at the confirmed end of the object.
+    ///
+    /// # Errors
+    ///
+    /// An error if the bucket or key is invalid, if the HEAD request fails, or if the object exists
+    /// and is not Appendable.
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use tokio::io::AsyncWriteExt;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let mut file = client
+    ///     .open_appendable_object("example-bucket", "journal.log")
+    ///     .await
+    ///     .unwrap();
+    ///
+    /// file.write_all(b"first line\n").await.unwrap();
+    /// // A successful write can return before OSS confirms it.
+    /// file.flush().await.unwrap();
+    /// println!("object length: {}", file.position());
+    /// # })
+    /// ```
     pub async fn open_appendable_object(
         &self,
         bucket: &str,
@@ -711,7 +752,73 @@ impl super::Client {
             .await
     }
 
-    /// Opens an Appendable object with custom creation parameters and request options.
+    /// Opens an Appendable object, creating it on the first append if it does not exist.
+    ///
+    /// As with [`Self::open_appendable_object`], opening uses HEAD. Creation parameters apply only
+    /// to the append that creates a missing object.
+    ///
+    /// - **Default (`direct(false)`):** Use Tokio or futures `AsyncWrite`, or
+    ///   [`AppendOnlyFile::write_bytes`]. A write can return before OSS confirms it, but the next
+    ///   write waits for the previous append. Use `flush` to wait for confirmation, or `shutdown`
+    ///   (Tokio) or `close` (futures) to also close the handle. `write_stream` is unsupported.
+    /// - **Direct (`direct(true)`):** [`AppendOnlyFile::write_bytes`] and
+    ///   [`AppendOnlyFile::write_stream`] wait for OSS confirmation before returning success.
+    ///   `AsyncWrite` is unsupported, including `flush`, `shutdown`, and `close`.
+    ///
+    /// In both modes, [`AppendOnlyFile::position`] reports the last end offset confirmed by OSS.
+    ///
+    /// # Arguments
+    ///
+    /// * `bucket` - The name of the bucket.
+    /// * `key` - The name of the object.
+    /// * `options` - The [`AppendOptions`] selecting the write mode, creation request, and request settings.
+    ///
+    /// # Returns
+    ///
+    /// Returns an [`AppendOnlyFile`] positioned at the confirmed end of the object.
+    ///
+    /// # Errors
+    ///
+    /// The same errors as [`Self::open_appendable_object`].
+    ///
+    /// # Example
+    ///
+    /// ```no_run
+    /// # use alibabacloud_oss_v2::client::Client;
+    /// # use alibabacloud_oss_v2::config::Config;
+    /// # use alibabacloud_oss_v2::fs::AppendOptions;
+    /// # use alibabacloud_oss_v2::models::AppendObjectRequest;
+    /// # use alibabacloud_oss_v2::OperationOptions;
+    /// # use alibabacloud_oss_v2::RequestBody;
+    /// # use std::time::Duration;
+    /// #
+    /// # tokio_test::block_on(async {
+    /// let client = Client::new(&Config::default()).unwrap();
+    /// let options = AppendOptions::default()
+    ///     .direct(true)
+    ///     .create_parameter(
+    ///         AppendObjectRequest::default()
+    ///             .with_content_type("text/plain")
+    ///             .with_cache_control("no-cache"),
+    ///     )
+    ///     .operation_options(
+    ///         OperationOptions::default()
+    ///             .with_read_write_timeout(Duration::from_secs(30))
+    ///             .with_retry_max_attempts(3),
+    ///     );
+    /// let mut file = client
+    ///     .open_appendable_object_with_options("example-bucket", "journal.log", &options)
+    ///     .await
+    ///     .unwrap();
+    ///
+    /// // Each call waits for OSS confirmation; there is no flush step.
+    /// file.write_bytes(b"first line\n").await.unwrap();
+    /// file.write_stream(RequestBody::from_file("next-lines.log"))
+    ///     .await
+    ///     .unwrap();
+    /// println!("object length: {}", file.position());
+    /// # })
+    /// ```
     pub async fn open_appendable_object_with_options(
         &self,
         bucket: &str,

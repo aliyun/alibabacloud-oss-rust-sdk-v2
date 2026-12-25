@@ -22,16 +22,16 @@ and accept an optional `--endpoint`.
 
 ```bash
 cd samples/scenario/cancellation
-cargo run --bin cancel_inflight_request -- --region cn-hangzhou --bucket my-bucket --key large-object.bin --cancel-after-ms 100
+cargo run --bin cancel_inflight_request -- --region cn-hangzhou --bucket my-bucket --key large-object.bin --cancel-after-ms 1
 cargo run --bin request_timeout -- --region cn-hangzhou --bucket my-bucket --timeout-ms 5000
 cargo run --bin read_write_timeout -- --region cn-hangzhou --bucket my-bucket --key large-object.bin --read-write-timeout-ms 1000 --timeout-ms 30000
 ```
 
-The cancellation timer starts after OSS responds. Use a large object: a small
-or fast download can finish before cancellation. Aborting the task stops
-client-side reads; it does not guarantee that OSS stopped work it had already
-received. A caller deadline expires independently of the SDK's per-attempt
-timeout.
+The cancellation timer starts after OSS responds. Use a large object and look
+for `Cancelled the download task` to confirm cancellation. A small or fast
+download can finish before cancellation. Aborting the task stops client-side
+reads; it does not guarantee that OSS stopped work it had already received.
+A caller deadline expires independently of the SDK's per-attempt timeout.
 
 For `read_write_timeout`, choose an object larger than 64 KiB; the default
 transport may buffer smaller responses before returning. The defaults are

@@ -66,19 +66,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         ..Default::default()
     };
 
-    match client.put_object(&put_request).await {
-        Ok(result) => {
-            println!("   Upload successful!");
-            println!("   ETag: {:?}", result.headers().get("etag"));
-            println!(
-                "   Request ID: {}",
-                result.headers().get("x-oss-request-id").unwrap_or("N/A")
-            );
-        }
-        Err(e) => {
-            println!("   Upload failed: {}", e);
-        }
-    }
+    let result = client.put_object(&put_request).await?;
+    println!("   Upload successful!");
+    println!("   ETag: {:?}", result.headers().get("etag"));
+    println!(
+        "   Request ID: {}",
+        result.headers().get("x-oss-request-id").unwrap_or("N/A")
+    );
     println!();
 
     // Example 2: Download object
@@ -89,33 +83,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         ..Default::default()
     };
 
-    match client.get_object(&get_request).await {
-        Ok(mut result) => {
-            println!("   Download successful!");
-            // The body is a stream; each chunk is taken from the stream the result keeps.
-            let mut data: Vec<u8> = Vec::new();
-            let mut whole = true;
-            loop {
-                match result.body_mut().try_next().await {
-                    Ok(Some(chunk)) => data.extend_from_slice(&chunk),
-                    Ok(None) => break,
-                    Err(e) => {
-                        println!("   Failed to read content: {}", e);
-                        whole = false;
-                        break;
-                    }
-                }
-            }
-            // The bytes are the whole object only after the read reached the end.
-            if whole {
-                println!("   Content: {}", String::from_utf8_lossy(&data));
-                println!("   Size: {} bytes", data.len());
-            }
-        }
-        Err(e) => {
-            println!("   Download failed: {}", e);
-        }
+    let mut result = client.get_object(&get_request).await?;
+    let mut data = Vec::new();
+    while let Some(chunk) = result.body_mut().try_next().await? {
+        data.extend_from_slice(&chunk);
     }
+    println!("   Download successful!");
+    println!("   Content: {}", String::from_utf8_lossy(&data));
+    println!("   Size: {} bytes", data.len());
     println!();
 
     // Example 3: Get bucket information
@@ -125,19 +100,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         ..Default::default()
     };
 
-    match client.get_bucket_info(&info_request).await {
-        Ok(result) => {
-            println!("   Successfully retrieved bucket information!");
-            if let Some(info) = result.bucket_info.as_ref() {
-                println!("   Bucket name: {:?}", info.name);
-                println!("   Creation date: {:?}", info.creation_date);
-                println!("   Storage class: {:?}", info.storage_class);
-                println!("   Location: {:?}", info.location);
-            }
-        }
-        Err(e) => {
-            println!("   Failed to get bucket information: {}", e);
-        }
+    let result = client.get_bucket_info(&info_request).await?;
+    println!("   Successfully retrieved bucket information!");
+    if let Some(info) = result.bucket_info.as_ref() {
+        println!("   Bucket name: {:?}", info.name);
+        println!("   Creation date: {:?}", info.creation_date);
+        println!("   Storage class: {:?}", info.storage_class);
+        println!("   Location: {:?}", info.location);
     }
     println!();
 

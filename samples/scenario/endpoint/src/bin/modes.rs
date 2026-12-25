@@ -35,12 +35,6 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     if endpoint.is_some() && !matches!(mode, "custom" | "cname" | "path-style") {
         return Err("--endpoint is only used by custom, cname, and path-style".into());
     }
-    if endpoint
-        .and_then(|endpoint| endpoint.split_once("://"))
-        .is_some_and(|(scheme, _)| !scheme.eq_ignore_ascii_case("https"))
-    {
-        return Err("the endpoint must use HTTPS".into());
-    }
 
     let config = Config::default()
         .with_region(&region)
@@ -50,11 +44,14 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         "dual-stack" => config.with_use_dual_stack_endpoint(true),
         "internal" => config.with_use_internal_endpoint(true),
         "accelerate" => config.with_use_accelerate_endpoint(true),
-        "custom" | "cname" => config
-            .with_endpoint(
-                endpoint.ok_or_else(|| format!("--mode {mode} requires --endpoint <host>"))?,
-            )
-            .with_use_cname(mode == "cname"),
+        "custom" => {
+            let endpoint = endpoint.ok_or("--mode custom requires --endpoint <endpoint>")?;
+            config.with_endpoint(endpoint)
+        }
+        "cname" => {
+            let endpoint = endpoint.ok_or("--mode cname requires --endpoint <endpoint>")?;
+            config.with_endpoint(endpoint).with_use_cname(true)
+        }
         "path-style" => {
             let config = config.with_use_path_style(true);
             match endpoint {

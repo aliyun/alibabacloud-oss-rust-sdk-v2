@@ -44,7 +44,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = PutAgenticBucketStorageQuotaRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -106,7 +106,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = PutAgenticBucketStorageQuotaRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -175,7 +175,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = GetAgenticBucketStorageQuotaRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -235,7 +235,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = GetAgenticBucketStorageQuotaRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -299,7 +299,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = DeleteAgenticBucketStorageQuotaRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -356,7 +356,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = DeleteAgenticBucketStorageQuotaRequest {
     ///     bucket: Some("example-agentic".to_string()),

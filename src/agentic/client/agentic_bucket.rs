@@ -48,7 +48,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = CreateAgenticBucketRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -105,7 +105,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = CreateAgenticBucketRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -166,7 +166,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = DeleteAgenticBucketRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -217,7 +217,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = DeleteAgenticBucketRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -278,7 +278,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = GetAgenticBucketRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -334,7 +334,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = GetAgenticBucketRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -401,7 +401,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = PutAgenticBucketStatusRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -457,7 +457,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = PutAgenticBucketStatusRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -525,7 +525,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = ListAgenticBucketsRequest {
     ///     max_keys: Some(100),
@@ -578,7 +578,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = ListAgenticBucketsRequest {
     ///     max_keys: Some(100),

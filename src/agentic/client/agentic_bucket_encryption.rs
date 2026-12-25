@@ -48,7 +48,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = PutAgenticBucketEncryptionRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -112,7 +112,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = PutAgenticBucketEncryptionRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -183,7 +183,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = GetAgenticBucketEncryptionRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -242,7 +242,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = GetAgenticBucketEncryptionRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -306,7 +306,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = DeleteAgenticBucketEncryptionRequest {
     ///     bucket: Some("example-agentic".to_string()),
@@ -363,7 +363,7 @@ impl super::AgenticBucketClient {
     /// let config = Config::new()
     ///     .with_region("cn-hangzhou")
     ///     .with_account_id("1234567890123456");
-    /// let client = AgenticBucketClient::new(&config).unwrap();
+    /// let client = AgenticBucketClient::from_config(&config);
     ///
     /// let request = DeleteAgenticBucketEncryptionRequest {
     ///     bucket: Some("example-agentic".to_string()),

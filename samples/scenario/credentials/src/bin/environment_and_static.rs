@@ -28,12 +28,12 @@ async fn main() -> Result<(), SampleError> {
         config = config.with_endpoint(&endpoint);
     }
     let client_with = |provider: Arc<dyn CredentialsProvider>| {
-        Client::new(&config.clone().with_credentials_provider(provider))
+        Client::from_config(&config.clone().with_credentials_provider(provider))
     };
 
     // The provider every other sample uses: it reads OSS_ACCESS_KEY_ID and
     // OSS_ACCESS_KEY_SECRET when a request is signed.
-    let from_env = client_with(Arc::new(EnvironmentVariableCredentialsProvider::new()))?;
+    let from_env = client_with(Arc::new(EnvironmentVariableCredentialsProvider::new()));
     from_env
         .put_object(
             &PutObjectRequest::default()
@@ -50,7 +50,7 @@ async fn main() -> Result<(), SampleError> {
     let secret = std::env::var("OSS_ACCESS_KEY_SECRET").unwrap_or_default();
     let token = std::env::var("OSS_SESSION_TOKEN").unwrap_or_default();
     let provider = StaticCredentialsProvider::new(&id, &secret, &[token.as_str()]);
-    let from_static = client_with(Arc::new(provider))?;
+    let from_static = client_with(Arc::new(provider));
     let mut get = from_static
         .get_object(
             &GetObjectRequest::default()
@@ -82,7 +82,7 @@ async fn main() -> Result<(), SampleError> {
 
     // A source that hands back nothing fails in the client: no request is sent, and the
     // error is a ClientError with no request id.
-    let empty = client_with(Arc::new(StaticCredentialsProvider::new("", "", &[])))?;
+    let empty = client_with(Arc::new(StaticCredentialsProvider::new("", "", &[])));
     match empty
         .get_object(
             &GetObjectRequest::default()
@@ -110,7 +110,7 @@ async fn main() -> Result<(), SampleError> {
         "OSS_ACCESS_KEY_ID_NOT_ISSUED",
         "the secret that goes with it",
         &[],
-    )))?;
+    )));
     match unknown
         .get_bucket_info(&GetBucketInfoRequest::default().with_bucket(&bucket))
         .await

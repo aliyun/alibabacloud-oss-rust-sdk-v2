@@ -115,13 +115,13 @@ async fn main() -> Result<(), SampleError> {
         config = config.with_endpoint(&endpoint);
     }
     let client_with = |provider: Arc<dyn CredentialsProvider>| {
-        Client::new(&config.clone().with_credentials_provider(provider))
+        Client::from_config(&config.clone().with_credentials_provider(provider))
     };
     let id = std::env::var("OSS_ACCESS_KEY_ID").unwrap_or_default();
     let secret = std::env::var("OSS_ACCESS_KEY_SECRET").unwrap_or_default();
     let token = std::env::var("OSS_SESSION_TOKEN").unwrap_or_default();
 
-    client_with(Arc::new(EnvironmentVariableCredentialsProvider::new()))?
+    client_with(Arc::new(EnvironmentVariableCredentialsProvider::new()))
         .put_object(
             &PutObjectRequest::default()
                 .with_bucket(&bucket)
@@ -134,7 +134,7 @@ async fn main() -> Result<(), SampleError> {
     // A provider is consulted for every signing attempt, which puts its cost on the
     // cost of a request.
     let vault = Vault::new(&id, &secret, &token, Life::NoExpiry);
-    read_rounds(&client_with(vault.clone())?, &bucket).await?;
+    read_rounds(&client_with(vault.clone()), &bucket).await?;
     if vault.reads() != ROUNDS {
         return Err(format!(
             "the vault was read {} times for {} calls",
@@ -159,7 +159,7 @@ async fn main() -> Result<(), SampleError> {
             options.expired_factor = 0.8;
         },
     );
-    read_rounds(&client_with(Arc::new(cached))?, &bucket).await?;
+    read_rounds(&client_with(Arc::new(cached)), &bucket).await?;
     if vault.reads() != 1 {
         return Err(format!(
             "the cached vault was read {} times, expected one read for {} calls",
@@ -184,7 +184,7 @@ async fn main() -> Result<(), SampleError> {
             options.expired_factor = 0.8;
         },
     );
-    read_rounds(&client_with(Arc::new(cached))?, &bucket).await?;
+    read_rounds(&client_with(Arc::new(cached)), &bucket).await?;
     if vault.reads() != ROUNDS {
         return Err(format!(
             "expired credentials were read {} times, expected one read per call",

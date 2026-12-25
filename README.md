@@ -92,7 +92,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .with_region("cn-hangzhou")
         .with_credentials_provider(Arc::new(EnvironmentVariableCredentialsProvider::new()))
         .with_signature_version(SignatureVersion::V4);
-    let client = Client::new(&config)?;
+    let client = Client::from_config(&config);
     let bucket = "your-bucket-name";
 
     // Upload an object, as a struct literal; the chained setters build the same request

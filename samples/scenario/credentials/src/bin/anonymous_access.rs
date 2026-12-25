@@ -26,10 +26,10 @@ async fn main() -> Result<(), SampleError> {
         config = config.with_endpoint(&endpoint);
     }
     let client_with = |provider: Arc<dyn CredentialsProvider>| {
-        Client::new(&config.clone().with_credentials_provider(provider))
+        Client::from_config(&config.clone().with_credentials_provider(provider))
     };
-    let signed = client_with(Arc::new(EnvironmentVariableCredentialsProvider::new()))?;
-    let anonymous = client_with(Arc::new(AnonymousCredentialsProvider::new()))?;
+    let signed = client_with(Arc::new(EnvironmentVariableCredentialsProvider::new()));
+    let anonymous = client_with(Arc::new(AnonymousCredentialsProvider::new()));
 
     signed
         .put_object(

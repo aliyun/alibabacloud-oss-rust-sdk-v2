@@ -69,7 +69,7 @@ pub fn create_client(args: &Args) -> Client {
     if !args.endpoint.is_empty() {
         config = config.with_endpoint(&args.endpoint);
     }
-    Client::new(&config).expect("failed to create OSS client")
+    Client::from_config(&config)
 }
 
 /// Prints an operation failure with the OSS error code, message, EC and

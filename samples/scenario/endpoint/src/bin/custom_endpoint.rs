@@ -53,12 +53,12 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
         ("bare host", host, false),
         ("explicit HTTPS with disable_ssl", explicit.as_str(), true),
     ] {
-        let client = Client::new(
+        let client = Client::from_config(
             &config
                 .clone()
                 .with_endpoint(endpoint)
                 .with_disable_ssl(disable_ssl),
-        )?;
+        );
         let result = client.list_objects_v2(&request).await?;
         println!(
             "{label}: {} objects, request ID {}",

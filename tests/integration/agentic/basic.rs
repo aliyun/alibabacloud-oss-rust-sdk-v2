@@ -10,8 +10,9 @@ use crate::common::service_error;
 
 use alibabacloud_oss_v2::ClientError;
 use alibabacloud_oss_v2::agentic::{
-    AgenticBucketStatus, CreateAgenticBucketConfiguration, GetAgenticBucketRequest,
-    ListAgenticBucketsRequest, ListBucketSpacesRequest, PutAgenticBucketStatusRequest,
+    AgenticBucketClient, AgenticBucketStatus, CreateAgenticBucketConfiguration,
+    GetAgenticBucketRequest, ListAgenticBucketsRequest, ListBucketSpacesRequest,
+    PutAgenticBucketStatusRequest,
 };
 use alibabacloud_oss_v2::paginator::Paginator;
 
@@ -21,7 +22,7 @@ use alibabacloud_oss_v2::paginator::Paginator;
 #[serial_test::serial]
 async fn test_create_and_get_agentic_bucket() {
     let env = agentic_env_or_skip!();
-    let client = env.client();
+    let client = AgenticBucketClient::from_config(&env.config);
     let bucket = crate::agentic::create_bucket_with(
         &env,
         Some(CreateAgenticBucketConfiguration {

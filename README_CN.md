@@ -91,7 +91,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         .with_region("cn-hangzhou")
         .with_credentials_provider(Arc::new(EnvironmentVariableCredentialsProvider::new()))
         .with_signature_version(SignatureVersion::V4);
-    let client = Client::new(&config)?;
+    let client = Client::from_config(&config);
     let bucket = "your-bucket-name";
 
     // 上传对象，用结构体字面量；链式写法也能构造同样的请求

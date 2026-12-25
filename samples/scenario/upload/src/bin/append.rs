@@ -36,7 +36,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     if let Some(endpoint) = endpoint {
         config = config.with_endpoint(&endpoint);
     }
-    let client = Client::new(&config)?;
+    let client = Client::from_config(&config);
     let mut position = 0;
     let mut crc64 = 0;
     let records: [&[u8]; 2] = [b"first record\n", b"second record\n"];

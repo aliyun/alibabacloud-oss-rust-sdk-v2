@@ -1,4 +1,5 @@
 use std::any::TypeId;
+use std::error::Error;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
@@ -12,7 +13,10 @@ use crate::credential::AnonymousCredentialsProvider;
 use crate::log::{Logger, StandardLogPrinter, StandardLogger};
 use crate::retry::{Retryer, Standard as StandardRetryer};
 use crate::signer::{Signer, SignerV1, SignerV4};
-use crate::transport::{HttpTransport, RequestMessage, ReqwestHttpTransport, TransportConfig};
+use crate::transport::{
+    HttpTransport, RequestMessage, RequestOptions, ReqwestHttpTransport, ResponseMessage,
+    TransportConfig,
+};
 use crate::utils::{
     EndpointKind, add_endpoint_scheme, default_user_agent, endpoint_from_region,
     is_valid_account_id, is_valid_endpoint, is_valid_region, lookup_mime_type, url_encode,
@@ -82,19 +86,27 @@ pub(crate) struct ClientImpl {
 }
 
 impl ClientImpl {
-    /// Resolves the configuration into client options, applies the client-option
-    /// functional modifiers (`fns`) in order, and assembles the executor stack.
-    /// All construction logic lives here; the `Client` facade only wraps the
-    /// resulting `Arc<ClientImpl>`.
     pub(crate) fn new(
         config: &Config,
         fns: &[ClientOptionsFn],
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        // Resolve the configuration into concrete option values, then assemble
-        // the options.
+        let http_transport = resolve_http_transport(config)?;
+        Ok(Self::assemble(config, fns, http_transport))
+    }
+
+    pub(crate) fn from_config(config: &Config, fns: &[ClientOptionsFn]) -> Self {
+        let http_transport = resolve_http_transport(config)
+            .unwrap_or_else(|error| Arc::new(FailedTransport(Arc::from(error))));
+        Self::assemble(config, fns, http_transport)
+    }
+
+    fn assemble(
+        config: &Config,
+        fns: &[ClientOptionsFn],
+        http_transport: Arc<dyn HttpTransport>,
+    ) -> Self {
         let endpoint = resolve_endpoint(config);
         let retryer = resolve_retryer(config);
-        let http_transport = resolve_http_transport(config)?;
         let signer = resolve_signer(config);
         let url_style = resolve_url_style(config, endpoint.as_deref());
         let feature_flags = resolve_feature_flags(config);
@@ -174,11 +186,11 @@ impl ClientImpl {
         // no locking.
         stack.apply();
 
-        Ok(Self {
+        Self {
             options,
             inner_options,
             execute_stack: stack,
-        })
+        }
     }
 
     /// Invokes an operation on the Alibaba Cloud OSS service.
@@ -761,6 +773,23 @@ fn resolve_retryer(config: &Config) -> Arc<dyn Retryer> {
         retryer = retryer.with_max_attempts(max_attempts);
     }
     Arc::new(retryer)
+}
+
+struct FailedTransport(Arc<dyn Error + Send + Sync>);
+
+#[async_trait::async_trait]
+impl HttpTransport for FailedTransport {
+    async fn send(
+        &self,
+        _request: &mut RequestMessage,
+        _options: &RequestOptions,
+    ) -> Result<ResponseMessage, Box<dyn Error + Send + Sync>> {
+        Err(Box::new(ClientError::with_source(
+            "InvalidConfiguration",
+            "HTTP transport initialization failed",
+            self.0.clone(),
+        )))
+    }
 }
 
 /// Resolves the HTTP transport: the configured one, else a new transport

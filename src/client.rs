@@ -43,12 +43,20 @@ pub struct Client {
 }
 
 impl Client {
-    /// Creates a client from the configuration.
-    ///
-    /// The facade holds only a shared `Arc<ClientImpl>`; all resolution and
-    /// executor-stack assembly live in `ClientImpl::new`.
+    /// Creates a client from the configuration, returning an error if initialization fails.
     pub fn new(config: &Config) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
         Self::new_with_fns(config, &[])
+    }
+
+    /// Creates a client directly from the configuration without returning an error.
+    pub fn from_config(config: &Config) -> Self {
+        Self::from_config_with_fns(config, &[])
+    }
+
+    pub(crate) fn from_config_with_fns(config: &Config, fns: &[ClientOptionsFn]) -> Self {
+        Self {
+            inner: Arc::new(internal::ClientImpl::from_config(config, fns)),
+        }
     }
 
     /// Creates a client from the configuration plus client-option functional
@@ -66,6 +74,63 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ClientError;
+    use crate::credential::StaticCredentialsProvider;
+    use crate::models::GetObjectRequest;
+    use crate::retry::{Retryer, Standard};
+
+    #[tokio::test]
+    async fn from_config_defers_non_retryable_transport_error() {
+        let config = Config::default()
+            .with_region("cn-hangzhou")
+            .with_proxy_host("mailto:invalid");
+        let init_error = Client::new(&config).err().unwrap();
+        assert!(init_error.to_string().contains("invalid proxy URL"));
+
+        let client = Client::from_config(&config);
+        let request = GetObjectRequest::default()
+            .with_bucket("bucket")
+            .with_key("key");
+        for _ in 0..2 {
+            let options = crate::OperationOptions::default().with_retry_max_attempts(5);
+            let error = client
+                .get_object_with_options(&request, options)
+                .await
+                .err()
+                .unwrap();
+            let client_error = error.downcast_ref::<ClientError>().unwrap();
+            assert_eq!(client_error.code(), "InvalidConfiguration");
+            assert_eq!(error.source().unwrap().to_string(), init_error.to_string());
+            assert!(!Standard::new().is_error_retryable(error.as_ref()));
+        }
+    }
+
+    #[tokio::test]
+    async fn from_config_can_presign_after_transport_initialization_fails() {
+        let config = Config::default()
+            .with_region("cn-hangzhou")
+            .with_proxy_host("mailto:invalid")
+            .with_credentials_provider(Arc::new(StaticCredentialsProvider::new(
+                "test-id",
+                "test-secret",
+                &[],
+            )));
+        assert!(Client::new(&config).is_err());
+
+        let client = Client::from_config(&config);
+        let request = GetObjectRequest::default()
+            .with_bucket("bucket")
+            .with_key("key");
+        let result = client
+            .presign(&request, PresignOptions::default())
+            .await
+            .unwrap();
+        let url = url::Url::parse(&result.url).unwrap();
+        assert!(
+            url.query_pairs()
+                .any(|(name, value)| { name == "x-oss-signature" && !value.is_empty() })
+        );
+    }
 
     #[test]
     fn client_is_send_and_sync() {

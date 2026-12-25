@@ -49,7 +49,7 @@ async fn main() -> Result<(), Box<dyn Error + Send + Sync>> {
     if let Some(endpoint) = endpoint {
         config = config.with_endpoint(&endpoint);
     }
-    let client = Client::new(&config)?;
+    let client = Client::from_config(&config);
     let parent = output
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())

@@ -1074,6 +1074,7 @@ async fn only_supported_template_settings_follow_the_upload_path() {
             content_type: Some("application/custom".into()),
             object_acl: Some("private".into()),
             body: Some(RequestBody::empty()),
+            progress: Some(Arc::new(|_, _, _| {})),
             content_length: Some(1),
             content_md5: Some("ignored-md5".into()),
             callback: Some("ignored-callback".into()),
@@ -1084,12 +1085,21 @@ async fn only_supported_template_settings_follow_the_upload_path() {
         attributes.metadata.insert("owner".into(), "sample".into());
         attributes.set_header("X-OSS-Request-Payer", "requester");
         attributes.set_header("X-Template-Header", "ignored");
+        attributes.set_header("Content-Length", "1");
+        attributes.set_header("Content-MD5", "ignored-md5");
         attributes.set_parameter("template-query", "ignored");
         let timeout = Duration::from_secs(7);
-        let options = CreateOptions::default()
+        let options = CreateOptions::default();
+        assert!(options.create_parameter.is_none());
+        let options = options
             .part_size(PART_SIZE)
             .create_parameter(attributes)
             .operation_options(OperationOptions::default().with_read_write_timeout(timeout));
+        let template = options.create_parameter.as_ref().unwrap();
+        assert!(template.progress.is_none());
+        assert!(template.get_parameters().is_empty());
+        assert_eq!(template.get_headers().len(), 1);
+        assert_eq!(template.get_headers()["x-oss-request-payer"], "requester");
         let mut file = client(mock.clone())
             .create_writable_object_with_options(BUCKET, KEY, &options)
             .unwrap();

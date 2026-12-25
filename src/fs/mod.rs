@@ -294,7 +294,7 @@ pub struct CreateOptions {
     part_size: usize,
     parallel_num: usize,
     background_io: bool,
-    create_parameter: PutObjectRequest,
+    create_parameter: Option<PutObjectRequest>,
     operation_options: OperationOptions,
 }
 
@@ -315,7 +315,7 @@ impl Default for CreateOptions {
             part_size: DEFAULT_PART_SIZE,
             parallel_num: DEFAULT_PARALLEL_NUM,
             background_io: true,
-            create_parameter: PutObjectRequest::default(),
+            create_parameter: None,
             operation_options: OperationOptions::default(),
         }
     }
@@ -346,31 +346,35 @@ impl CreateOptions {
 
     /// Keeps supported object attributes and `x-oss-request-payer`; ignores other request settings.
     pub fn create_parameter(mut self, request: PutObjectRequest) -> Self {
+        const ALLOWED_HEADERS: &[&str] = &["x-oss-request-payer"];
+
         let mut template = PutObjectRequest {
-            cache_control: request.cache_control,
-            content_disposition: request.content_disposition,
-            content_encoding: request.content_encoding,
-            content_type: request.content_type,
-            expires: request.expires,
-            forbid_overwrite: request.forbid_overwrite,
-            server_side_encryption: request.server_side_encryption,
-            server_side_data_encryption: request.server_side_data_encryption,
-            server_side_encryption_key_id: request.server_side_encryption_key_id,
-            tagging: request.tagging,
-            object_acl: request.object_acl,
-            storage_class: request.storage_class,
-            metadata: request.metadata,
-            ..Default::default()
+            bucket: None,
+            key: None,
+            body: None,
+            progress: None,
+            content_length: None,
+            content_md5: None,
+            callback: None,
+            callback_var: None,
+            traffic_limit: None,
+            common: Default::default(),
+            ..request
         };
-        if let Some((_, payer)) = request
-            .common
-            .headers
-            .into_iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case("x-oss-request-payer"))
-        {
-            template.set_header("x-oss-request-payer", payer);
+        for (name, value) in request.common.headers {
+            if let Some(header) = ALLOWED_HEADERS
+                .iter()
+                .copied()
+                .find(|header| name.eq_ignore_ascii_case(header))
+            {
+                template
+                    .common
+                    .headers
+                    .entry(header.to_owned())
+                    .or_insert(value);
+            }
         }
-        self.create_parameter = template;
+        self.create_parameter = Some(template);
         self
     }
 

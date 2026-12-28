@@ -29,7 +29,11 @@ mod tests {
     #[test]
     fn test_default_user_agent() {
         let expected = format!(
-            "alibabacloud-rust-sdk-v2/1.0.0-dev ({}/-/{};-)",
+            concat!(
+                "alibabacloud-rust-sdk-v2/",
+                env!("CARGO_PKG_VERSION"),
+                " ({}/-/{};-)"
+            ),
             std::env::consts::OS,
             std::env::consts::ARCH
         );

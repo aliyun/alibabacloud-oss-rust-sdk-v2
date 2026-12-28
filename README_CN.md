@@ -40,19 +40,18 @@ alibabacloud-oss-rust-sdk-v2 是 OSS 在 Rust 编程语言下的第二版 SDK（
 
 ### 在您的项目中使用
 
-以 git 依赖方式引入：
+从 crates.io 添加依赖，将 `<version>` 替换为要使用的版本：
 
 ```toml
 [dependencies]
-alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git" }
+alibabacloud-oss-v2 = "<version>" # 例如 "1.0.0"
 futures-util = "0.3"      # 读取流式响应体
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-cargo 默认从仓库的默认分支读取 crate。`rev`（提交号）或 `tag` 把依赖固定在仓库的某一个状态上，不随分支移动：
+也可以直接依赖 GitHub 上的 SDK 源码。将 `<tag>` 替换为仓库中实际存在的标签：
 
 ```toml
-alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git", rev = "<commit>" }
 alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git", tag = "<tag>" }
 ```
 

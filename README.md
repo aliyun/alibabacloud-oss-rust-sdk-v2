@@ -40,20 +40,19 @@ alibabacloud-oss-rust-sdk-v2 is the developer preview for the v2 of the OSS SDK 
 
 ### Use in your project
 
-Add the crate as a git dependency:
+Add the crate from crates.io, replacing `<version>` with the version you want to use:
 
 ```toml
 [dependencies]
-alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git" }
+alibabacloud-oss-v2 = "<version>" # e.g. "1.0.0"
 futures-util = "0.3"      # reading a streamed response body
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-Cargo reads the crate from the default branch of the repository. A `rev` or a
-`tag` pins one of its states in place of a branch that moves:
+You can also depend directly on the SDK source on GitHub. Replace `<tag>` with
+an existing tag in the repository:
 
 ```toml
-alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git", rev = "<commit>" }
 alibabacloud-oss-v2 = { git = "https://github.com/aliyun/alibabacloud-oss-rust-sdk-v2.git", tag = "<tag>" }
 ```
 

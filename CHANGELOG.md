@@ -1,0 +1,42 @@
+# ChangeLog - Alibaba Cloud OSS SDK for Rust v2
+
+## 版本号：1.0.0 日期：待发布
+### 变更内容
+- Feature：Add credentials provider
+- Feature：Add retryer
+- Feature：Add signer v1 and signer v4
+- Feature：Add reqwest http transport
+- Feature：Add service api
+- Feature：Add bucket basic api
+- Feature：Add bucket acl api
+- Feature：Add bucket versioning api
+- Feature：Add bucket referer api
+- Feature：Add bucket cors api
+- Feature：Add bucket tagging api
+- Feature：Add bucket policy api
+- Feature：Add bucket encryption api
+- Feature：Add bucket logging api
+- Feature：Add bucket request payment api
+- Feature：Add bucket access monitor api
+- Feature：Add bucket transfer acceleration api
+- Feature：Add bucket resource group api
+- Feature：Add bucket https config api
+- Feature：Add bucket archive direct read api
+- Feature：Add public access block api
+- Feature：Add object basic api
+- Feature：Add object multipart api
+- Feature：Add object acl api
+- Feature：Add object tagging api
+- Feature：Add object symlink api
+- Feature：Add object process api
+- Feature：Add presigner
+- Feature：Add paginator
+- Feature：Add `AsyncRead` / `AsyncSeek` support for seekable object reads with automatic recovery and optional concurrent prefetch
+- Feature：Add `AsyncWrite` support for resumable multipart uploads and appending to objects
+- Feature：Add local file uploads
+- Feature：Add local file downloads
+- Feature：Add agentic bucket api
+- Feature：Add generic operation api
+- Feature：Add object and bucket existence checks
+- Feature：Add upload progress callback and CRC64 verification
+- Feature：Add streaming and buffered downloads
